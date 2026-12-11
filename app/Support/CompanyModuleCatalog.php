@@ -77,6 +77,14 @@ final class CompanyModuleCatalog
                 ],
             ],
             [
+                'key' => 'merchandising',
+                'name' => 'Merchandising',
+                'description' => 'Product assortment, promotional campaigns, display placement and approval control.',
+                'submodules' => [
+                    ['key' => 'campaigns', 'name' => 'Campaigns & assortment plans', 'route' => 'merchandising.campaigns.index', 'view' => ['crud.merchandising.campaigns.read'], 'legacyView' => ['merchandising.view'], 'permissions' => ['merchandising.view', 'merchandising.create', 'merchandising.manage', 'merchandising.approve', 'approval.manage.merchandising']],
+                ],
+            ],
+            [
                 'key' => 'sales',
                 'name' => 'Sales & Point of Sale',
                 'description' => 'Sales orders, customer pricing, POS, returns and delivery operations.',
@@ -273,6 +281,7 @@ final class CompanyModuleCatalog
             '/finance/receipts' => ['finance','receipts'], '/finance/credit-notes' => ['finance','credit-notes'],
             '/finance/debit-notes' => ['finance','credit-notes'], '/finance/refunds' => ['finance','credit-notes'],
             '/finance' => ['finance','overview'],
+            '/merchandising/campaigns' => ['merchandising','campaigns'],
             '/sales/orders' => ['sales','orders'], '/sales/price-lists' => ['sales','pricing'],
             '/sales/pos' => ['sales','pos'], '/sales/returns' => ['sales','returns'],
             '/sales/delivery-runs' => ['sales','delivery'], '/sales/dispatches' => ['sales','delivery'],
