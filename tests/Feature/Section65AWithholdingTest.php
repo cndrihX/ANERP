@@ -109,6 +109,33 @@ final class Section65AWithholdingTest extends TestCase
         $this->actingAs($approver)->withSession($this->sessionData($company, $approver))
             ->get(route('finance.gst-summary', ['from' => '2026-12-01', 'to' => '2026-12-01']))
             ->assertOk()->assertSee('Section 65A GST remitted to IRC')->assertSee('9.09');
+
+        // Raw query-builder and bulk-update paths need explicit domain snapshots,
+        // not only the generic SQL operation metadata.
+        $this->assertDomainAuditSnapshot(
+            $company->id, $creator->id, 'finance.section65a.notices.store',
+            'supplier_gst_withholding_notices', 'insert', $notice->id
+        );
+        $this->assertDomainAuditSnapshot(
+            $company->id, $creator->id, 'finance.section65a.notices.activate',
+            'supplier_gst_withholding_notices', 'approve', $notice->id
+        );
+        $this->assertDomainAuditSnapshot(
+            $company->id, $creator->id, 'finance.section65a.remittances.store',
+            'supplier_gst_remittances', 'insert', $remittance->id
+        );
+        $this->assertDomainAuditSnapshot(
+            $company->id, $approver->id, 'finance.section65a.remittances.post',
+            'supplier_gst_withholdings', 'update', $withholding->id
+        );
+        $this->assertDomainAuditSnapshot(
+            $company->id, $approver->id, 'finance.section65a.remittances.post',
+            'supplier_gst_remittances', 'post', $remittance->id
+        );
+        $this->assertDomainAuditSnapshot(
+            $company->id, $approver->id, 'finance.section65a.remittances.advice',
+            'supplier_gst_withholdings', 'update', $withholding->id
+        );
     }
 
     public function test_overlapping_section_65a_notices_for_the_same_supplier_cannot_both_be_activated(): void
@@ -163,6 +190,37 @@ final class Section65AWithholdingTest extends TestCase
         );
         self::assertNull(
             $service->applicableNotice($company->id, $supplier->id, '2026-11-16')
+        );
+    }
+
+    private function assertDomainAuditSnapshot(
+        int $companyId,
+        int $actorId,
+        string $routeName,
+        string $table,
+        string $operation,
+        int $recordId
+    ): void {
+        $event = DB::table('audit_events')
+            ->where('company_id', $companyId)
+            ->where('user_id', $actorId)
+            ->where('route_name', $routeName)
+            ->latest('id')
+            ->first();
+
+        self::assertNotNull($event, "Missing audit event for {$routeName}.");
+        $after = json_decode((string) $event->after_data, true);
+        $snapshots = $after['domain_write_snapshots'] ?? [];
+        $snapshot = collect($snapshots)->first(
+            static fn (array $row): bool => ($row['table'] ?? null) === $table
+                && ($row['operation'] ?? null) === $operation
+                && in_array($recordId, $row['record_ids'] ?? [], true)
+        );
+
+        self::assertNotNull(
+            $snapshot,
+            "Missing {$operation} domain snapshot for {$table}#{$recordId} on {$routeName}. "
+            . json_encode($snapshots, JSON_UNESCAPED_SLASHES)
         );
     }
 
