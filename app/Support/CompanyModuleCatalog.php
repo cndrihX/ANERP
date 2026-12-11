@@ -137,6 +137,7 @@ final class CompanyModuleCatalog
                     ['key' => 'users', 'name' => 'User & membership audit', 'route' => 'audit.users', 'view' => ['audit.view.users'], 'permissions' => ['audit.view.users']],
                     ['key' => 'system', 'name' => 'System & security audit', 'route' => 'audit.system', 'view' => ['audit.view.system'], 'permissions' => ['audit.view.system']],
                     ['key' => 'reports', 'name' => 'Reporting & export audit', 'route' => 'audit.reports', 'view' => ['audit.view.reports'], 'permissions' => ['audit.view.reports']],
+                    ['key' => 'merchandising', 'name' => 'Merchandising audit', 'route' => 'audit.merchandising', 'view' => ['audit.view.merchandising'], 'permissions' => ['audit.view.merchandising']],
                 ],
             ],
             [
@@ -188,7 +189,7 @@ final class CompanyModuleCatalog
     /** Audit departments that can be independently delegated to auditor roles. */
     public static function auditScopes(): array
     {
-        return ['finance', 'hr', 'payroll', 'sales', 'inventory', 'procurement', 'users', 'system', 'reports'];
+        return ['finance', 'hr', 'payroll', 'sales', 'inventory', 'procurement', 'users', 'system', 'reports', 'merchandising'];
     }
 
     /** @return list<string> */
@@ -250,7 +251,7 @@ final class CompanyModuleCatalog
     public static function moduleScopeForPath(string $path): ?array
     {
         $map = [
-            '/audit/finance' => ['audit','finance'], '/audit/hr' => ['audit','hr'],
+            '/audit/merchandising' => ['audit','merchandising'], '/audit/finance' => ['audit','finance'], '/audit/hr' => ['audit','hr'],
             '/audit/payroll' => ['audit','payroll'], '/audit/sales' => ['audit','sales'],
             '/audit/inventory' => ['audit','inventory'], '/audit/procurement' => ['audit','procurement'],
             '/audit/users' => ['audit','users'], '/audit/system' => ['audit','system'],
