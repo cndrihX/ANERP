@@ -38,7 +38,7 @@ Default approver role: merchandising_hod. The submitter cannot approve or reject
 Each create/update/submit/approval/rejection/activation/completion/cancellation/deletion captures a structured domain snapshot containing before and after campaign and assortment rows. Sensitive attributes are still redacted by the shared audit middleware. The department audit page is role-scoped.
 
 ## Migration and tests
-Migration: 2026_12_11_000087_create_merchandising_campaigns.php.
+Migrations: 2026_12_11_000087_create_merchandising_campaigns.php and 2026_12_11_000090_add_merchandising_campaign_to_sales_lines.php.
 
 Feature coverage: tests/Feature/MerchandisingCampaignWorkflowTest.php, tests/Feature/MerchandisingPromotionPricingTest.php and the Merchandising default-policy case in tests/Feature/CompanyApprovalPolicyDefaultsTest.php. The pricing tests cover fixed prices, percentage promotions, branch isolation and campaign traceability through invoice creation.
 
