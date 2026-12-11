@@ -1,0 +1,11 @@
+[Unit]
+Description=Refresh ANERP host log snapshots every five minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+Persistent=true
+Unit=anerp-host-log-snapshot.service
+
+[Install]
+WantedBy=timers.target

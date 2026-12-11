@@ -42,6 +42,29 @@ class ProductController extends Controller {
   });
   return redirect()->route('inventory.products.index')->with('status','Product created with '.count($codes).' barcode identifier(s).');
  }
+ public function update(Request $request, Product $product) {
+  CompanyAuthorizer::requirePermission($request,'inventory.manage');
+  $companyId=CompanyAuthorizer::activeCompanyId($request);
+  abort_unless((int)$product->company_id===$companyId,404);
+
+  $data=$request->validate([
+   'sku'=>['required','string','max:80',Rule::unique('products')->where(fn($q)=>$q->where('company_id',$companyId))->ignore($product->id)],
+   'name'=>['required','string','max:255'],
+   'unit'=>['required','string','max:30'],
+   'standard_cost'=>['required','numeric','min:0'],
+   'selling_price'=>['required','numeric','min:0'],
+   'weight_kg'=>['nullable','numeric','gt:0'],
+   'volume_m3'=>['nullable','numeric','gt:0'],
+   'track_stock'=>['sometimes','boolean'],
+   'is_active'=>['sometimes','boolean'],
+  ]);
+  $data['track_stock']=$request->boolean('track_stock');
+  $data['is_active']=$request->boolean('is_active');
+  $product->fill($data)->save();
+
+  return redirect()->route('inventory.products.index')->with('status','Product catalogue details updated.');
+ }
+
  private static function validGtin(string $value): bool {
   if(!preg_match('/^(\d{8}|\d{12}|\d{13}|\d{14})$/',$value)) return false;
   $digits=array_map('intval',str_split($value)); $check=array_pop($digits); $sum=0;

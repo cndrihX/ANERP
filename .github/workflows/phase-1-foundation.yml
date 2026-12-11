@@ -25,7 +25,19 @@ jobs:
           bash -n deploy/bootstrap.sh
           bash -n deploy/upgrade.sh
           bash -n deploy/export-esxi-ova.sh
+          bash -n deploy/import-esxi-test-ova.sh
           bash -n deploy/tests/upgrade-failure-recovery.sh
+          bash -n deploy/host-log-snapshot.sh
+          bash -n deploy/backup-appliance.sh
+          bash -n deploy/tests/appliance-backup-smoke.sh
+          bash -n deploy/restore-appliance-backup.sh
+          bash -n deploy/tests/appliance-restore-smoke.sh
+
+      - name: Smoke-test encrypted whole-appliance backup packaging
+        run: bash deploy/tests/appliance-backup-smoke.sh
+
+      - name: Smoke-test isolated appliance restore verification
+        run: bash deploy/tests/appliance-restore-smoke.sh
 
       - name: Smoke-test OVF to OVA packaging with a mock ESXi export
         run: |
@@ -50,6 +62,63 @@ jobs:
           PATH="$RUNNER_TEMP/mock-bin:$PATH" GOVC_URL='https://esxi-ci.invalid/sdk' GOVC_USERNAME=ci GOVC_PASSWORD=ci ANERP_ESXI_VM=ANERP-CI bash deploy/export-esxi-ova.sh "$RUNNER_TEMP/ova"
           test -s "$RUNNER_TEMP/ova/ANERP-CI.ova"
           (cd "$RUNNER_TEMP/ova" && sha256sum -c ANERP-CI.ova.sha256)
+
+      - name: Smoke-test safe ESXi OVA import workflow with mock govc
+        run: |
+          mkdir -p "$RUNNER_TEMP/mock-bin" "$RUNNER_TEMP/import-fixture"
+          printf 'mock OVA bytes\n' > "$RUNNER_TEMP/import-fixture/anerp-test.ova"
+          (cd "$RUNNER_TEMP/import-fixture" && sha256sum anerp-test.ova > anerp-test.ova.sha256)
+          printf '{"NetworkMapping":[]}' > "$RUNNER_TEMP/import-fixture/import-options.json"
+          cat > "$RUNNER_TEMP/mock-bin/govc" <<'MOCK'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          command="${1:-}"
+          shift || true
+          case "$command" in
+            about|datastore.info|pool.info) exit 0 ;;
+            vm.info)
+              [[ -f "$GOVC_MOCK_IMPORTED" ]] && exit 0
+              exit 1
+              ;;
+            import.ova)
+              [[ "$*" == *"-name=ANERP-TEST-CI"* ]]
+              [[ "$*" == *"-ds=CI-DATASTORE"* ]]
+              [[ "$*" == *"-pool=CI-POOL"* ]]
+              printf '%s\n' "$*" > "$GOVC_MOCK_IMPORTED"
+              exit 0
+              ;;
+            vm.power)
+              [[ "${1:-}" == "-on" && "${2:-}" == "ANERP-TEST-CI" ]]
+              touch "$GOVC_MOCK_POWERED_ON"
+              exit 0
+              ;;
+            *) echo "Unexpected govc command: $command $*" >&2; exit 2 ;;
+          esac
+          MOCK
+          chmod +x "$RUNNER_TEMP/mock-bin/govc"
+          PATH="$RUNNER_TEMP/mock-bin:$PATH" \
+          GOVC_URL='https://esxi-ci.invalid/sdk' GOVC_USERNAME=ci GOVC_PASSWORD=ci \
+          GOVC_MOCK_IMPORTED="$RUNNER_TEMP/imported.txt" \
+          GOVC_MOCK_POWERED_ON="$RUNNER_TEMP/powered-on" \
+          ANERP_TEST_OVA="$RUNNER_TEMP/import-fixture/anerp-test.ova" \
+          ANERP_ESXI_VM_NAME=ANERP-TEST-CI ANERP_ESXI_DATASTORE=CI-DATASTORE \
+          ANERP_ESXI_RESOURCE_POOL=CI-POOL \
+          ANERP_ESXI_IMPORT_OPTIONS="$RUNNER_TEMP/import-fixture/import-options.json" \
+          ANERP_ESXI_IMPORT_CONFIRMATION="IMPORT AND POWER ON ANERP-TEST-CI" \
+          bash deploy/import-esxi-test-ova.sh
+          grep -q 'ANERP-TEST-CI' "$RUNNER_TEMP/imported.txt"
+          test -f "$RUNNER_TEMP/powered-on"
+          if PATH="$RUNNER_TEMP/mock-bin:$PATH" GOVC_URL=ci GOVC_USERNAME=ci GOVC_PASSWORD=ci \
+             GOVC_MOCK_IMPORTED="$RUNNER_TEMP/imported.txt" GOVC_MOCK_POWERED_ON="$RUNNER_TEMP/powered-on" \
+             ANERP_TEST_OVA="$RUNNER_TEMP/import-fixture/anerp-test.ova" \
+             ANERP_ESXI_VM_NAME=ANERP-PROD-DO-NOT-IMPORT ANERP_ESXI_DATASTORE=CI-DATASTORE \
+             ANERP_ESXI_RESOURCE_POOL=CI-POOL \
+             ANERP_ESXI_IMPORT_OPTIONS="$RUNNER_TEMP/import-fixture/import-options.json" \
+             ANERP_ESXI_IMPORT_CONFIRMATION="IMPORT AND POWER ON ANERP-PROD-DO-NOT-IMPORT" \
+             bash deploy/import-esxi-test-ova.sh; then
+            echo "Unsafe production-like VM name was unexpectedly accepted." >&2
+            exit 1
+          fi
 
       - name: Validate Docker Compose configuration
         run: |

@@ -1,0 +1,14 @@
+[Unit]
+Description=Create encrypted off-appliance ANERP backup
+Wants=network-online.target
+After=network-online.target docker.service remote-fs.target
+Requires=docker.service
+ConditionPathIsExecutable=/opt/anerp/deploy/backup-appliance.sh
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/anerp
+EnvironmentFile=/etc/anerp/backup.env
+ExecStartPre=/usr/bin/findmnt --target ${ANERP_BACKUP_DESTINATION}
+ExecStart=/opt/anerp/deploy/backup-appliance.sh

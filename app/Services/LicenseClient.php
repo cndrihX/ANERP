@@ -232,6 +232,39 @@ class LicenseClient
         return $claims;
     }
 
+    /**
+     * Fail closed when central licence validation has been unavailable longer
+     * than the configured offline grace period. The signed entitlement must
+     * still pass signature, expiry, audience and installation checks first.
+     */
+    private function offlineResult(array $state, array $claims, string $reason): array
+    {
+        $graceHours = max(0, min(720, (int) config('anerp.offline_grace_hours', 72)));
+        $lastValidated = strtotime((string) ($state['lastValidatedAt'] ?? '')) ?: 0;
+        $elapsed = $lastValidated > 0 ? max(0, time() - $lastValidated) : PHP_INT_MAX;
+        $remainingSeconds = max(0, ($graceHours * 3600) - $elapsed);
+
+        if ($graceHours === 0 || $lastValidated === 0 || $elapsed > ($graceHours * 3600)) {
+            return [
+                'active' => false,
+                'reason' => 'The central licensing service has been unavailable beyond the configured offline grace period. Reconnect this OVA to the ANERP licensing service to revalidate the subscription.',
+                'claims' => null,
+                'offline' => true,
+                'controlPolicy' => $state['controlPolicy'] ?? [],
+                'offlineGraceRemainingHours' => 0,
+            ];
+        }
+
+        return [
+            'active' => true,
+            'reason' => $reason,
+            'claims' => $claims,
+            'offline' => true,
+            'controlPolicy' => $state['controlPolicy'] ?? [],
+            'offlineGraceRemainingHours' => (int) ceil($remainingSeconds / 3600),
+        ];
+    }
+
     private function refresh(array $state, array $claims): array
     {
         try {
@@ -246,7 +279,7 @@ class LicenseClient
                 return ['active' => false, 'reason' => (string) ($response->json('error') ?: 'The central licensing service has locked this installation.'), 'claims' => null];
             }
             if (!$response->successful()) {
-                return ['active' => true, 'reason' => 'Central validation is temporarily unavailable; the signed offline entitlement remains valid.', 'claims' => $claims, 'offline' => true, 'controlPolicy' => $state['controlPolicy'] ?? []];
+                return $this->offlineResult($state, $claims, 'Central validation is temporarily unavailable; the signed offline entitlement is within its configured grace period.');
             }
 
             $token = (string) $response->json('entitlementToken');
@@ -263,10 +296,10 @@ class LicenseClient
 
             return ['active' => true, 'reason' => null, 'claims' => $newClaims, 'offline' => false, 'controlPolicy' => $state['controlPolicy']];
         } catch (ConnectionException) {
-            return ['active' => true, 'reason' => 'The licensing server is unreachable; the signed offline entitlement remains valid.', 'claims' => $claims, 'offline' => true, 'controlPolicy' => $state['controlPolicy'] ?? []];
+            return $this->offlineResult($state, $claims, 'The licensing server is unreachable; the signed offline entitlement is within its configured grace period.');
         } catch (Throwable $exception) {
             report($exception);
-            return ['active' => true, 'reason' => 'Central validation could not complete; the signed offline entitlement remains valid.', 'claims' => $claims, 'offline' => true, 'controlPolicy' => $state['controlPolicy'] ?? []];
+            return $this->offlineResult($state, $claims, 'Central validation could not complete; the signed offline entitlement is within its configured grace period.');
         }
     }
 
@@ -282,18 +315,78 @@ class LicenseClient
             return ['active' => false, 'reason' => 'The signed entitlement is expired, invalid or does not match this installation.', 'claims' => null];
         }
 
+        $graceHours = max(0, min(720, (int) config('anerp.offline_grace_hours', 72)));
+        $lastValidatedTimestamp = strtotime((string) ($state['lastValidatedAt'] ?? '')) ?: 0;
+        $offlineAgeSeconds = $lastValidatedTimestamp > 0 ? max(0, time() - $lastValidatedTimestamp) : PHP_INT_MAX;
+        $graceExceeded = $graceHours === 0 || $lastValidatedTimestamp === 0 || $offlineAgeSeconds > ($graceHours * 3600);
+
         $defaultIntervalHours = max(1, (int) ceil(((int) config('anerp.validation_interval_seconds', 21600)) / 3600));
         $policyIntervalHours = max(1, min(168, (int) ($state['controlPolicy']['updateCheckIntervalHours'] ?? $defaultIntervalHours)));
         $interval = max(300, $policyIntervalHours * 3600);
         $lastValidated = strtotime((string) ($state['lastValidatedAt'] ?? '')) ?: 0;
-        if ($refreshIfDue && time() - $lastValidated >= $interval) {
+        if ($refreshIfDue && (time() - $lastValidated >= $interval || $graceExceeded)) {
             $result = $this->refresh($state, $claims);
             if (!$result['active']) return $result;
             $claims = $result['claims'] ?? $claims;
-            return ['active' => true, 'reason' => $result['reason'] ?? null, 'claims' => $claims, 'offline' => (bool) ($result['offline'] ?? false), 'controlPolicy' => $result['controlPolicy'] ?? $state['controlPolicy'] ?? []];
+            return [
+                'active' => true,
+                'reason' => $result['reason'] ?? null,
+                'claims' => $claims,
+                'offline' => (bool) ($result['offline'] ?? false),
+                'controlPolicy' => $result['controlPolicy'] ?? $state['controlPolicy'] ?? [],
+                'offlineGraceRemainingHours' => $result['offlineGraceRemainingHours'] ?? null,
+            ];
+        }
+
+        if ($graceExceeded) {
+            return $this->offlineResult($state, $claims, 'The central licensing service has been unavailable beyond the configured offline grace period.');
+        }
+        if (!$refreshIfDue && time() - $lastValidated >= $interval) {
+            return $this->offlineResult($state, $claims, 'Central validation is overdue; the signed offline entitlement remains within its configured grace period.');
         }
 
         return ['active' => true, 'reason' => null, 'claims' => $claims, 'offline' => false, 'controlPolicy' => $state['controlPolicy'] ?? []];
+    }
+
+    /**
+     * Return operator-safe licence diagnostics. Activation secrets, signed
+     * entitlement tokens and device fingerprint material are never exposed.
+     */
+    public function diagnostics(): array
+    {
+        $state = $this->readState() ?? [];
+        $status = $this->status(false);
+        $claims = is_array($status['claims'] ?? null) ? $status['claims'] : [];
+
+        $intervalHours = max(1, min(168, (int) ($state['controlPolicy']['updateCheckIntervalHours'] ?? ceil(((int) config('anerp.validation_interval_seconds', 21600)) / 3600))));
+        $lastValidatedAt = (string) ($state['lastValidatedAt'] ?? '');
+        $lastValidatedTimestamp = $lastValidatedAt !== '' ? strtotime($lastValidatedAt) : false;
+        $validationDue = $lastValidatedTimestamp === false || (time() - $lastValidatedTimestamp) >= ($intervalHours * 3600);
+
+        $plan = $claims['planName'] ?? $claims['plan'] ?? $claims['tier'] ?? null;
+        if (!is_string($plan) || trim($plan) === '') {
+            $plan = null;
+        }
+
+        return [
+            'active' => (bool) ($status['active'] ?? false),
+            'installation_id' => isset($state['installationId']) ? (string) $state['installationId'] : null,
+            'license_id' => isset($state['licenseId']) ? (string) $state['licenseId'] : (isset($claims['sub']) ? (string) $claims['sub'] : null),
+            'licensed_company_id' => isset($claims['companyId']) ? (string) $claims['companyId'] : (isset($state['companyId']) ? (string) $state['companyId'] : null),
+            'licensed_company_name' => isset($claims['companyName']) && is_string($claims['companyName']) ? $claims['companyName'] : null,
+            'subscription_plan' => $plan,
+            'expires_at' => isset($claims['licenseExpiresAt']) ? (string) $claims['licenseExpiresAt'] : (isset($claims['exp']) && is_numeric($claims['exp']) ? date(DATE_ATOM, (int) $claims['exp']) : null),
+            'last_successful_validation_at' => $lastValidatedAt !== '' ? $lastValidatedAt : null,
+            'central_validation_due' => $validationDue,
+            'central_validation_state' => !($status['active'] ?? false)
+                ? 'Offline grace exhausted; central revalidation required'
+                : (!empty($status['offline'])
+                    ? 'Central validation unavailable; signed offline grace is active'
+                    : ($validationDue ? 'Revalidation due' : 'Recently validated')),
+            'offline_grace_hours' => (int) config('anerp.offline_grace_hours', 72),
+            'offline_grace_remaining_hours' => $status['offlineGraceRemainingHours'] ?? max(0, (int) ceil((((int) config('anerp.offline_grace_hours', 72) * 3600) - max(0, time() - ($lastValidatedTimestamp ?: 0))) / 3600)),
+            'reason' => isset($status['reason']) && is_string($status['reason']) ? $status['reason'] : null,
+        ];
     }
 
     public function forceValidate(): array

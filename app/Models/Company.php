@@ -8,5 +8,5 @@ class Company extends Model {
     use SoftDeletes;
     protected $guarded = [];
     public function branches(): HasMany { return $this->hasMany(Branch::class); }
-    public function users(): BelongsToMany { return $this->belongsToMany(User::class)->withPivot(['branch_id','role_code','is_active'])->withTimestamps(); }
+    public function users(): BelongsToMany { return $this->belongsToMany(User::class)->withPivot(['branch_id','role_code','is_active','resigned_from_role_code'])->withTimestamps(); }
 }

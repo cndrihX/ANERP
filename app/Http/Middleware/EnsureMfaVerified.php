@@ -26,7 +26,12 @@ class EnsureMfaVerified
         $privileged = in_array($role, self::PRIVILEGED_ROLES, true);
         $enabled = (bool) $user->mfa_enabled_at;
 
-        if ($enabled && (int) $request->session()->get('mfa_verified_user_id') !== (int) $user->id) {
+        $sessionVerifiedUserId = (int) $request->session()->get('mfa_verified_user_id');
+        $approvalReplayVerifiedUserId = (int) $request->attributes->get('approval_replay_mfa_verified_user_id', 0);
+
+        if ($enabled
+            && $sessionVerifiedUserId !== (int) $user->id
+            && $approvalReplayVerifiedUserId !== (int) $user->id) {
             if ($request->routeIs('mfa.challenge', 'mfa.challenge.verify')) {
                 return $next($request);
             }

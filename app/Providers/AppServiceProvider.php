@@ -7,6 +7,7 @@ use App\Http\Middleware\AuditCompanyActivity;
 use App\Http\Middleware\EnsureCompanyAccess;
 use App\Http\Middleware\EnsureMfaVerified;
 use App\Models\CustomerInvoice;
+use Illuminate\Database\Eloquent\Model;
 use App\Models\SalesOrder;
 use App\Services\CustomerCreditPolicy;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -22,6 +23,41 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        Model::created(static function (Model $model): void {
+            $request = app('request');
+            if (!$request instanceof Request || !$request->attributes->get('anerp.audit.capture_created_models', false)) {
+                return;
+            }
+
+            $companyId = (int) ($request->attributes->get('activeCompany')?->id ?? 0);
+            $attributes = $model->getAttributes();
+            if ($companyId <= 0
+                || !array_key_exists('company_id', $attributes)
+                || (int) $attributes['company_id'] !== $companyId) {
+                return;
+            }
+
+            $excludedTables = [
+                'audit_events', 'company_notifications', 'company_notification_attempts',
+                'appliance_task_runs', 'failed_jobs', 'job_batches', 'sessions',
+                'personal_access_tokens', 'password_reset_tokens',
+            ];
+            $table = $model->getTable();
+            if (in_array($table, $excludedTables, true) || $model->getKey() === null) {
+                return;
+            }
+
+            $created = $request->attributes->get('anerp.audit.created_models', []);
+            $key = $table . ':' . (string) $model->getKey();
+            $created[$key] = [
+                'class' => $model::class,
+                'table' => $table,
+                'id' => $model->getKey(),
+                'company_id' => $companyId,
+            ];
+            $request->attributes->set('anerp.audit.created_models', $created);
+        });
+
         RateLimiter::for('login', function (Request $request) {
             $key = Str::transliterate(Str::lower((string) $request->input('email')).'|'.$request->ip());
             return Limit::perMinute(5)->by($key);

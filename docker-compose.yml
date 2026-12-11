@@ -19,7 +19,44 @@ services:
       start_period: 20s
     volumes:
       - storage_data:/var/www/html/storage
+      - ${ANERP_ARCHIVE_HOST_PATH:-./data/account-archives}:${ANERP_ACCOUNT_ARCHIVE_EXTERNAL_PATH:-/var/anerp-account-archives}
+      - ${ANERP_HOST_LOG_SNAPSHOT_PATH:-./data/host-logs}:/var/www/html/storage/app/private/host-logs:ro
     networks: [anerp]
+
+  worker:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+      target: app
+    env_file: .env
+    restart: unless-stopped
+    command: ["php", "artisan", "queue:work", "--sleep=3", "--tries=3", "--timeout=180", "--max-time=3600"]
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - storage_data:/var/www/html/storage
+    networks: [anerp]
+
+  scheduler:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+      target: app
+    env_file: .env
+    restart: unless-stopped
+    command: ["php", "artisan", "schedule:work"]
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - storage_data:/var/www/html/storage
+    networks: [anerp]
+
   web:
     build:
       context: .
@@ -40,6 +77,7 @@ services:
     volumes:
       - storage_data:/var/www/html/storage:ro
     networks: [anerp]
+
   db:
     image: postgres:17-alpine
     env_file: .env
@@ -52,6 +90,7 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     networks: [anerp]
+
   redis:
     image: redis:7-alpine
     restart: unless-stopped
@@ -64,10 +103,12 @@ services:
     volumes:
       - redis_data:/data
     networks: [anerp]
+
 volumes:
   postgres_data:
   redis_data:
   storage_data:
+
 networks:
   anerp:
     name: anerp
