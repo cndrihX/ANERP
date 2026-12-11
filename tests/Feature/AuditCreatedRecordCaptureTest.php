@@ -62,6 +62,20 @@ final class AuditCreatedRecordCaptureTest extends TestCase
                     'is_active' => true,
                 ]);
 
+                // Exercise the query-builder path used by several ERP workflows.
+                $queryBuilderBranchId = DB::table('branches')->insertGetId([
+                    'company_id' => $company->id,
+                    'code' => 'AUDIT-QB',
+                    'name' => 'Query Builder Branch',
+                    'is_active' => true,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+                DB::table('branches')->where('id', $queryBuilderBranchId)->update([
+                    'name' => 'Query Builder Branch Updated',
+                    'updated_at' => now(),
+                ]);
+
                 return new Response('created', 201);
             }
         );
@@ -91,5 +105,17 @@ final class AuditCreatedRecordCaptureTest extends TestCase
         self::assertSame('[REDACTED]', $after['request_payload']['bank_account_no'] ?? null);
         self::assertSame('[REDACTED]', $after['request_payload']['tax_file_number'] ?? null);
         self::assertSame('[REDACTED]', $after['request_payload']['medical_diagnosis'] ?? null);
+
+        $databaseWrites = $after['database_writes'] ?? [];
+        self::assertNotEmpty($databaseWrites);
+        self::assertGreaterThanOrEqual(2, (int) ($after['database_write_count'] ?? 0));
+        self::assertTrue(collect($databaseWrites)->contains(
+            fn (array $write): bool => ($write['operation'] ?? null) === 'insert' && ($write['table'] ?? null) === 'branches'
+        ));
+        self::assertTrue(collect($databaseWrites)->contains(
+            fn (array $write): bool => ($write['operation'] ?? null) === 'update' && ($write['table'] ?? null) === 'branches'
+        ));
+        self::assertStringNotContainsString('Query Builder Branch', (string) $event->after_data);
+        self::assertStringNotContainsString('AUDIT-QB', (string) $event->after_data);
     }
 }
