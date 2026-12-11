@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { query } from "@/lib/db";
 import { getPlatformUser } from "@/lib/platform-auth";
 import { encryptPlatformSecret } from "@/lib/platform-crypto";
-import { getAdminSafePlatformSettings, readStoredPlatformSettings } from "@/lib/platform-settings";
+import { getAdminSafePlatformSettings, getPlatformRuntimeSettings, readStoredPlatformSettings } from "@/lib/platform-settings";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

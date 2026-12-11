@@ -98,7 +98,7 @@ function StatusLine({ ok, label }: { ok: boolean; label: string }) {
   </span>;
 }
 
-function PanelCard({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
+function PanelCard({ title, description, children }: { title: string; description?: string; children?: ReactNode }) {
   return <section className="platform-card space-y-4">
     <div><h2 className="text-sm font-semibold text-white">{title}</h2>{description && <p className="mt-1 text-[11px] leading-5 text-slate-500">{description}</p>}</div>
     {children}
