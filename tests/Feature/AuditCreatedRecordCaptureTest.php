@@ -241,7 +241,7 @@ final class AuditCreatedRecordCaptureTest extends TestCase
         self::assertStringNotContainsString('cte-insert', json_encode($writes));
         self::assertStringNotContainsString('rolled-back-write', json_encode($writes));
         self::assertSame(
-            'A query may later be rolled back; this is not proof of a committed row change. Row-level before/after snapshots still require Eloquent binding or an explicit audited domain hook.',
+            'Query-builder and raw SQL mutation attempts are listed by table and operation using value-free fingerprints. A query may later be rolled back; this is not proof of a committed row change. Row-level before/after snapshots still require Eloquent binding or an explicit audited domain hook.',
             $after['database_write_coverage_note'] ?? null
         );
     }
