@@ -108,6 +108,29 @@ final class MerchandisingPromotionPricingTest extends TestCase
         $this->assertSame($campaignId, (int) $line->merchandising_campaign_id);
     }
 
+    public function test_expired_and_draft_campaigns_do_not_affect_sales_order_prices(): void
+    {
+        [$company, $branch, $warehouse, $customer, $product, $creator, $approver] = $this->fixture();
+        $expired = $this->campaign($company, $branch, $product, $creator, $approver, 0, 80);
+        DB::table('merchandising_campaigns')->where('id', $expired)->update(['ends_on' => '2026-12-14']);
+        $draft = $this->campaign($company, $branch, $product, $creator, $approver, 0, 70);
+        DB::table('merchandising_campaigns')->where('id', $draft)->update(['status' => 'draft']);
+
+        $this->actingAs($creator)->withSession($this->sessionData($company, $creator))
+            ->post(route('sales.orders.store'), [
+                'warehouse_id' => $warehouse->id,
+                'customer_id' => $customer->id,
+                'order_number' => 'SO-MCH-INACTIVE-001',
+                'order_date' => '2026-12-15',
+                'gst_treatment' => 'out_of_scope',
+                'lines' => [['product_id' => $product->id, 'quantity' => 1, 'unit_price' => 100]],
+            ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $line = SalesOrder::where('order_number', 'SO-MCH-INACTIVE-001')->firstOrFail()->lines()->firstOrFail();
+        $this->assertSame(100.0, (float) $line->unit_price);
+        $this->assertNull($line->merchandising_campaign_id);
+    }
+
     private function fixture(): array
     {
         $company = Company::create(['name' => 'Merchandising Pricing Co', 'is_active' => true, 'gst_registered' => true]);
