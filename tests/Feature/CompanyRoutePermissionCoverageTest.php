@@ -22,7 +22,7 @@ final class CompanyRoutePermissionCoverageTest extends TestCase
         self::assertGreaterThan(0, $routes->count(), 'No company-permission middleware routes were discovered.');
 
         $specialReadPrefixes = ['/audit', '/company/audit'];
-        $specialMutatingPrefixes = ['/approvals', '/notifications'];
+        $specialMutatingPrefixes = ['/approvals', '/notifications', '/workspace'];
         $unmapped = [];
 
         foreach ($routes as $route) {
