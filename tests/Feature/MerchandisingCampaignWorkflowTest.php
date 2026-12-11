@@ -98,6 +98,30 @@ final class MerchandisingCampaignWorkflowTest extends TestCase
             ->post(route('merchandising.campaigns.approve', $campaignId))->assertNotFound();
     }
 
+    public function test_campaign_submitter_cannot_self_approve_even_when_the_submitter_is_a_merchandising_hod(): void
+    {
+        [$company, , $product, , $hod] = $this->fixture();
+        $payload = $this->payload($product);
+        $this->actingAs($hod)->withSession($this->companySession($company, $hod))
+            ->post(route('merchandising.campaigns.store'), $payload)->assertRedirect();
+        $campaignId = (int) DB::table('merchandising_campaigns')->value('id');
+
+        $this->actingAs($hod)->withSession($this->companySession($company, $hod))
+            ->post(route('merchandising.campaigns.submit', $campaignId))->assertRedirect();
+        $this->assertDatabaseHas('merchandising_campaigns', ['id' => $campaignId, 'status' => 'submitted']);
+
+        $this->actingAs($hod)->withSession($this->companySession($company, $hod))
+            ->post(route('merchandising.campaigns.approve', $campaignId))->assertForbidden();
+
+        $secondHod = $this->user($company, 'merchandising_hod', 'second-hod');
+        $this->actingAs($secondHod)->withSession($this->companySession($company, $secondHod))
+            ->post(route('merchandising.campaigns.approve', $campaignId), ['approval_note' => 'Independent HOD approval'])
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('merchandising_campaigns', [
+            'id' => $campaignId, 'status' => 'approved', 'approved_by' => $secondHod->id,
+        ]);
+    }
+
     public function test_authorised_manager_can_edit_and_cancel_only_a_draft_campaign(): void
     {
         [$company, , $product, $staff, $hod] = $this->fixture();
