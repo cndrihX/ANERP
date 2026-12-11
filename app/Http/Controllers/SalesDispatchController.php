@@ -453,7 +453,7 @@ class SalesDispatchController extends Controller
                     $request, 'sales_dispatch_variances', 'update', $companyId, $branchId, [(int) $record->id],
                     ['status' => $record->status, 'quantity' => (float) $record->quantity],
                     ['status' => 'rejected', 'reviewed_by' => (int) $request->user()->id,
-                     'review_notes' => $data['review_notes'], 'quantity' => (float) $record->quantity],
+                     'review_notes_recorded' => trim((string) $data['review_notes']) !== '', 'quantity' => (float) $record->quantity],
                     'sales_dispatch_variance:'.$record->id
                 );
                 return;
@@ -638,7 +638,7 @@ class SalesDispatchController extends Controller
             DB::table('sales_dispatch_variances')->where('id', $record->id)->update([
                 'status' => 'approved', 'revised_line_quantity' => $revisedQuantity,
                 'reviewed_by' => $request->user()->id, 'reviewed_at' => $now,
-                'review_notes' => $data['review_notes'], 'stock_quarantine_case_id' => $quarantineCaseId,
+                'review_notes_recorded' => trim((string) $data['review_notes']) !== '', 'stock_quarantine_case_id' => $quarantineCaseId,
                 'customer_credit_note_id' => $creditNoteId,
                 'updated_at' => $now,
             ]);
