@@ -333,6 +333,7 @@ Route::middleware(['auth', EnsureCompanyAccess::class, EnsureMfaVerified::class,
     Route::post('/merchandising/campaigns', [MerchandisingCampaignController::class, 'store'])->name('merchandising.campaigns.store');
     Route::get('/merchandising/campaigns/{campaign}/edit', [MerchandisingCampaignController::class, 'edit'])->whereNumber('campaign')->name('merchandising.campaigns.edit');
     Route::post('/merchandising/campaigns/{campaign}/cancel', [MerchandisingCampaignController::class, 'cancel'])->whereNumber('campaign')->name('merchandising.campaigns.cancel');
+    Route::delete('/merchandising/campaigns/{campaign}', [MerchandisingCampaignController::class, 'destroy'])->whereNumber('campaign')->name('merchandising.campaigns.destroy');
     Route::put('/merchandising/campaigns/{campaign}', [MerchandisingCampaignController::class, 'update'])->whereNumber('campaign')->name('merchandising.campaigns.update');
     Route::post('/merchandising/campaigns/{campaign}/submit', [MerchandisingCampaignController::class, 'submit'])->whereNumber('campaign')->name('merchandising.campaigns.submit');
     Route::post('/merchandising/campaigns/{campaign}/approve', [MerchandisingCampaignController::class, 'approve'])->whereNumber('campaign')->name('merchandising.campaigns.approve');
