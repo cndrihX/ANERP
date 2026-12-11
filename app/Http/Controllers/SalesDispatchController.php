@@ -719,8 +719,10 @@ class SalesDispatchController extends Controller
                 ->where('sales_dispatch_id', $manifest->id)->whereNotNull('warehouse_bin_id')
                 ->selectRaw('warehouse_bin_id, product_id, SUM(quantity) AS quantity')
                 ->groupBy('warehouse_bin_id', 'product_id')->get();
+            $completionMovementIds = [];
+            $completionMovements = [];
             foreach ($pickedBins as $pickedBin) {
-                DB::table('stock_bin_movements')->insert([
+                $movementId = DB::table('stock_bin_movements')->insertGetId([
                     'company_id' => $companyId, 'warehouse_id' => $order->warehouse_id,
                     'warehouse_bin_id' => $pickedBin->warehouse_bin_id, 'product_id' => $pickedBin->product_id,
                     'movement_type' => 'dispatch_complete', 'quantity' => $pickedBin->quantity,
@@ -728,15 +730,36 @@ class SalesDispatchController extends Controller
                     'created_by' => $request->user()->id, 'occurred_at' => now(),
                     'created_at' => now(), 'updated_at' => now(),
                 ]);
+                $completionMovementIds[] = (int) $movementId;
+                $completionMovements[] = [
+                    'id' => (int) $movementId, 'warehouse_bin_id' => (int) $pickedBin->warehouse_bin_id,
+                    'product_id' => (int) $pickedBin->product_id, 'quantity' => (float) $pickedBin->quantity,
+                    'movement_type' => 'dispatch_complete',
+                ];
             }
 
             $this->reconcileInvoiceForDispatch($manifest, $order, (int) $request->user()->id);
 
+            $manifestBefore = ['status' => $manifest->status, 'dispatch_number' => $manifest->dispatch_number];
             $manifest->update([
                 'status' => 'dispatched',
                 'dispatched_by' => $request->user()->id,
                 'dispatched_at' => now(),
             ]);
+            app(\App\Services\CompanyAuditRecorder::class)->record(
+                $request, 'sales_dispatches', 'post', $companyId, $branchId, [(int) $manifest->id],
+                $manifestBefore,
+                ['status' => 'dispatched', 'dispatched_by' => (int) $request->user()->id,
+                 'dispatch_number' => $manifest->dispatch_number, 'journal_entries_created' => true],
+                'sales_dispatch:'.$manifest->id
+            );
+            if ($completionMovementIds !== []) {
+                app(\App\Services\CompanyAuditRecorder::class)->record(
+                    $request, 'stock_bin_movements', 'insert', $companyId, $branchId, $completionMovementIds, null,
+                    ['sales_dispatch_id' => (int) $manifest->id, 'movements' => $completionMovements],
+                    'sales_dispatch:'.$manifest->id
+                );
+            }
         });
 
         return back()->with('status', 'Picked quantities dispatched and issued from inventory. The manifest is now awaiting proof of delivery.');
@@ -957,6 +980,10 @@ class SalesDispatchController extends Controller
             if ($activeRunStop && $activeRunStop->status !== 'arrived') {
                 throw ValidationException::withMessages(['pod' => 'Record arrival at this delivery stop before submitting proof of delivery.']);
             }
+            $manifestBefore = [
+                'status' => $manifest->status,
+                'pod_reference_recorded' => (bool) $manifest->pod_reference,
+            ];
             $manifest->update([
                 'status' => 'delivered', 'received_by' => $data['received_by'],
                 'pod_reference' => $data['pod_reference'] ?? null,
@@ -964,6 +991,15 @@ class SalesDispatchController extends Controller
                 'pod_recorded_by' => $request->user()->id,
                 'delivered_at' => $data['delivered_at'] ?? now(),
             ]);
+            app(\App\Services\CompanyAuditRecorder::class)->record(
+                $request, 'sales_dispatches', 'update', $companyId, $branchId, [(int) $manifest->id],
+                $manifestBefore,
+                ['status' => 'delivered', 'pod_reference_recorded' => !empty($data['pod_reference']),
+                 'pod_notes_recorded' => !empty($data['pod_notes']),
+                 'received_by_recorded' => !empty($data['received_by']),
+                 'delivered_at' => ($data['delivered_at'] ?? now())->toString()],
+                'sales_dispatch:'.$manifest->id
+            );
             $deliveredAt = $data['delivered_at'] ?? now();
             DB::table('sales_delivery_run_stops')->where('sales_dispatch_id', $manifest->id)
                 ->whereIn('status', ['pending', 'arrived'])
@@ -977,21 +1013,35 @@ class SalesDispatchController extends Controller
             if ($request->hasFile('signature_image')) {
                 $file = $request->file('signature_image');
                 $path = $file->store("sales-dispatch-pod/{$companyId}/{$manifest->id}", 'local');
-                DB::table('sales_dispatch_pod_attachments')->insert([
+                $attachmentId = DB::table('sales_dispatch_pod_attachments')->insertGetId([
                     'company_id' => $companyId, 'sales_dispatch_id' => $manifest->id,
                     'evidence_type' => 'signature', 'original_filename' => $file->getClientOriginalName(),
                     'storage_path' => $path, 'mime_type' => $file->getMimeType(), 'file_size' => $file->getSize(),
                     'uploaded_by' => $request->user()->id, 'uploaded_at' => now(), 'created_at' => now(), 'updated_at' => now(),
                 ]);
+                app(\App\Services\CompanyAuditRecorder::class)->record(
+                    $request, 'sales_dispatch_pod_attachments', 'insert', $companyId, $branchId, [(int) $attachmentId], null,
+                    ['id' => (int) $attachmentId, 'sales_dispatch_id' => (int) $manifest->id,
+                     'evidence_type' => 'signature', 'mime_type' => (string) $file->getMimeType(),
+                     'file_size' => (int) $file->getSize()],
+                    'sales_dispatch:'.$manifest->id
+                );
             }
             foreach ($request->file('pod_files', []) as $file) {
                 $path = $file->store("sales-dispatch-pod/{$companyId}/{$manifest->id}", 'local');
-                DB::table('sales_dispatch_pod_attachments')->insert([
+                $attachmentId = DB::table('sales_dispatch_pod_attachments')->insertGetId([
                     'company_id' => $companyId, 'sales_dispatch_id' => $manifest->id,
                     'evidence_type' => 'document', 'original_filename' => $file->getClientOriginalName(),
                     'storage_path' => $path, 'mime_type' => $file->getMimeType(), 'file_size' => $file->getSize(),
                     'uploaded_by' => $request->user()->id, 'uploaded_at' => now(), 'created_at' => now(), 'updated_at' => now(),
                 ]);
+                app(\App\Services\CompanyAuditRecorder::class)->record(
+                    $request, 'sales_dispatch_pod_attachments', 'insert', $companyId, $branchId, [(int) $attachmentId], null,
+                    ['id' => (int) $attachmentId, 'sales_dispatch_id' => (int) $manifest->id,
+                     'evidence_type' => 'document', 'mime_type' => (string) $file->getMimeType(),
+                     'file_size' => (int) $file->getSize()],
+                    'sales_dispatch:'.$manifest->id
+                );
             }
         });
 
