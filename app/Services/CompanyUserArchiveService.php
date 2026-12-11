@@ -490,7 +490,9 @@ final class CompanyUserArchiveService
                         $nullable = (bool) ($relationshipCoverage['user_reference_nullable_columns'][$tableName][$columnName]
                             ?? $relationshipCoverage['user_foreign_key_nullable_columns'][$tableName][$columnName]
                             ?? false);
-                        $isHistoricalAttribution = preg_match(
+                        $isHistoricalAttribution = (
+                            $tableName === 'audit_events' && $columnName === 'user_id'
+                        ) || preg_match(
                             '/(^|_)(created_by|updated_by|approved_by|posted_by|received_by|dispatched_by|reconciled_by|reviewed_by|processed_by|performed_by|submitted_by|verified_by|confirmed_by|completed_by|cancelled_by|reversed_by|prepared_by|checked_by|counted_by|actor_id|operator_id|cashier_id|reviewer_id|approver_id|initiator_user_id|requested_by|invited_by|issued_by|fulfilled_by|voided_by|deleted_by)(?:_user_id)?$/i',
                             (string) $columnName
                         ) === 1;
