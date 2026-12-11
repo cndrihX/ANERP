@@ -135,7 +135,7 @@ final class CompanyHelpController extends Controller
                 'purpose' => 'Reports provide company- and branch-scoped financial and operational views. Audit pages provide read-only evidence for the departments assigned to the user.',
                 'tasks' => [
                     'Confirm the company, branch and date range before reviewing a report.',
-                    'Use the report's supporting records to investigate unexpected totals.',
+                    'Use the supporting records for a report to investigate unexpected totals.',
                     'Review the approval and transaction history when investigating an exception.',
                     'Export only the information required for an authorised business purpose.',
                 ],
