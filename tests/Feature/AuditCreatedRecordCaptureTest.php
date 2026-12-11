@@ -40,6 +40,7 @@ final class AuditCreatedRecordCaptureTest extends TestCase
         $request->setRouteResolver(static fn () => null);
         self::assertSame('POST', $request->method());
         self::assertSame('inventory/warehouses', $request->path());
+        self::assertSame($user->id, $request->user()?->id);
         app()->instance('request', $request);
 
         $created = null;
@@ -66,7 +67,10 @@ final class AuditCreatedRecordCaptureTest extends TestCase
             ->latest('id')
             ->first();
 
-        self::assertNotNull($event);
+        self::assertNotNull(
+            $event,
+            json_encode(DB::table('audit_events')->get(['id', 'company_id', 'user_id', 'route_name', 'http_method', 'event'])->all())
+        );
         self::assertNull($event->before_data);
         $after = json_decode((string) $event->after_data, true);
         $key = 'created:branches:' . $created->id;
