@@ -38,6 +38,18 @@ final class AuditCompanyActivity
             return $next($request);
         }
 
+        // Capture the authenticated actor and their membership before the
+        // controller runs. Account/role mutations must not erase the identity
+        // or role that initiated the operation from the audit record.
+        $company = $request->attributes->get('activeCompany');
+        $actorId = $request->user()?->id;
+        $actor = $company && $actorId
+            ? DB::table('company_user')
+                ->where('company_id', $company->id)
+                ->where('user_id', $actorId)
+                ->first(['role_code', 'branch_id'])
+            : null;
+
         [$recordIds, $boundModels] = $this->captureBoundModels($request);
         $request->attributes->set('anerp.audit.created_models', []);
         $request->attributes->set('anerp.audit.capture_created_models', true);
@@ -50,7 +62,7 @@ final class AuditCompanyActivity
                 ? $exception->getStatusCode()
                 : 500;
 
-            $this->writeEvent($request, $routeName, $method, $status, 'denied', $exception::class, $recordIds, $boundModels);
+            $this->writeEvent($request, $routeName, $method, $actorId, $actor, $status, 'denied', $exception::class, $recordIds, $boundModels);
             throw $exception;
         }
 
@@ -60,7 +72,7 @@ final class AuditCompanyActivity
             ? 'pending_approval'
             : ($status >= 400 ? 'rejected' : 'completed');
 
-        $this->writeEvent($request, $routeName, $method, $status, $outcome, null, $recordIds, $boundModels);
+        $this->writeEvent($request, $routeName, $method, $actorId, $actor, $status, $outcome, null, $recordIds, $boundModels);
 
         return $response;
     }
@@ -177,6 +189,8 @@ final class AuditCompanyActivity
         Request $request,
         string $routeName,
         string $method,
+        ?int $actorId,
+        ?object $actor,
         int $status,
         string $outcome,
         ?string $exceptionClass,
@@ -186,15 +200,6 @@ final class AuditCompanyActivity
         $company = $request->attributes->get('activeCompany');
         $path = '/' . ltrim($request->path(), '/');
         $scope = CompanyModuleCatalog::auditModuleForPath($path);
-        $actor = null;
-
-        if ($company && $request->user()) {
-            $actor = DB::table('company_user')
-                ->where('company_id', $company->id)
-                ->where('user_id', $request->user()->id)
-                ->first(['role_code', 'branch_id']);
-        }
-
         $payload = $this->redactPayload($request->except([
             '_token', '_method', 'password', 'password_confirmation', 'current_password',
             'new_password', 'new_password_confirmation', 'token', 'api_token', 'access_token',
@@ -251,7 +256,7 @@ final class AuditCompanyActivity
 
         DB::table('audit_events')->insert([
             'company_id' => $company?->id,
-            'user_id' => $request->user()?->id,
+            'user_id' => $actorId,
             'event' => $method . ' ' . $routeName . ' [' . $outcome . ']',
             'module_key' => $scope['module'] ?? 'system',
             'submodule_key' => $scope['submodule'] ?? 'unmapped',
