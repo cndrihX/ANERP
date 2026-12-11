@@ -47,7 +47,14 @@ final class AuditCreatedRecordCaptureTest extends TestCase
         $created = null;
         $response = app(AuditCompanyActivity::class)->handle(
             $request,
-            static function () use ($company, &$created): Response {
+            static function () use ($company, $request, &$created): Response {
+                // The real HTTP kernel binds the active request in the
+                // container. Rebind it explicitly for this direct middleware
+                // test so the global Eloquent created listener sees the same
+                // audit-capture context as the middleware.
+                app()->instance('request', $request);
+                self::assertSame($request, app('request'));
+                self::assertTrue((bool) app('request')->attributes->get('anerp.audit.capture_created_models'));
                 $created = Branch::create([
                     'company_id' => $company->id,
                     'code' => 'AUDIT-HQ',
