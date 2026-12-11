@@ -56,5 +56,31 @@ final class CompanyUserArchiveRelationshipDiscoveryTest extends TestCase
         self::assertSame($user->id, (int) ($records['archive_identity_link_fixture'][0]['operator_id'] ?? 0));
         self::assertContains('approved_by_user_id', $coverage['user_heuristic_columns']['archive_identity_link_fixture'] ?? []);
         self::assertContains('operator_id', $coverage['user_heuristic_columns']['archive_identity_link_fixture'] ?? []);
+
+        $restoredUser = User::create([
+            'name' => 'Restored Archive Target',
+            'email' => 'restored-archive-relationship-' . uniqid() . '@example.test',
+            'password' => 'test-password',
+        ]);
+        $restoreSnapshot = [
+            'records' => $records,
+            'relationship_coverage' => $coverage,
+        ];
+        $restoreMethod = new \ReflectionMethod(app(\App\Services\CompanyUserArchiveRestoreService::class), 'restoreRelatedRecords');
+        $restoreMethod->setAccessible(true);
+        $summary = $restoreMethod->invoke(
+            app(\App\Services\CompanyUserArchiveRestoreService::class),
+            $restoreSnapshot,
+            $company->id,
+            $user->id,
+            $restoredUser->id
+        );
+
+        self::assertGreaterThanOrEqual(1, $summary['relinked']);
+        $this->assertDatabaseHas('archive_identity_link_fixture', [
+            'company_id' => $company->id,
+            'approved_by_user_id' => $restoredUser->id,
+            'operator_id' => $restoredUser->id,
+        ]);
     }
 }
