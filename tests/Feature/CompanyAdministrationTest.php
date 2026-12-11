@@ -179,6 +179,7 @@ final class CompanyAdministrationTest extends TestCase
     {
         [$owner, $company] = $this->workspace();
         $member = $this->member($company, 'hr_staff');
+        $originalPasswordHash = $member->password;
         DB::table('workspace_favorites')->insert([
             'company_id' => $company->id,
             'user_id' => $member->id,
@@ -207,8 +208,14 @@ final class CompanyAdministrationTest extends TestCase
             'id' => $member->id,
             'name' => 'Former employee #' . $member->id,
             'email' => 'former-user-' . $member->id . '@invalid.anerp',
-            'is_active' => false,
         ]);
+        // This schema has no users.is_active column. The retained tombstone is
+        // prevented from logging in by pseudonymising the email and rotating
+        // its password; authentication tokens and MFA credentials are cleared.
+        $formerIdentity = User::findOrFail($member->id);
+        self::assertNotSame($originalPasswordHash, $formerIdentity->password);
+        self::assertNull($formerIdentity->mfa_secret);
+        self::assertNull($formerIdentity->mfa_enabled_at);
         $this->assertDatabaseMissing('company_user', [
             'company_id' => $company->id,
             'user_id' => $member->id,
