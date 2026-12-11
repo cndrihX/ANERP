@@ -997,7 +997,7 @@ class SalesDispatchController extends Controller
                 ['status' => 'delivered', 'pod_reference_recorded' => !empty($data['pod_reference']),
                  'pod_notes_recorded' => !empty($data['pod_notes']),
                  'received_by_recorded' => !empty($data['received_by']),
-                 'delivered_at' => ($data['delivered_at'] ?? now())->toString()],
+                 'delivered_at' => \\Illuminate\\Support\\Carbon::parse($data['delivered_at'] ?? now())->toISOString()],
                 'sales_dispatch:'.$manifest->id
             );
             $deliveredAt = $data['delivered_at'] ?? now();
