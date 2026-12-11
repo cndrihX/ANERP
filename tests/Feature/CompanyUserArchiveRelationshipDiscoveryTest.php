@@ -51,7 +51,7 @@ final class CompanyUserArchiveRelationshipDiscoveryTest extends TestCase
         );
 
         self::assertSame(1, $counts['archive_identity_link_fixture'] ?? 0);
-        self::assertSame(1, $total > 0 ? $counts['archive_identity_link_fixture'] : 0);
+        self::assertGreaterThan(0, $total);
         self::assertSame($user->id, (int) ($records['archive_identity_link_fixture'][0]['approved_by_user_id'] ?? 0));
         self::assertSame($user->id, (int) ($records['archive_identity_link_fixture'][0]['operator_id'] ?? 0));
         self::assertContains('approved_by_user_id', $coverage['user_heuristic_columns']['archive_identity_link_fixture'] ?? []);
