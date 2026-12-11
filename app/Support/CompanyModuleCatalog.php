@@ -55,6 +55,14 @@ final class CompanyModuleCatalog
                 ],
             ],
             [
+                'key' => 'merchandising',
+                'name' => 'Merchandising',
+                'description' => 'Campaign planning, product assortments, promotional placement and controlled approvals.',
+                'submodules' => [
+                    ['key' => 'campaigns', 'name' => 'Campaigns & assortment plans', 'route' => 'merchandising.campaigns.index', 'view' => ['merchandising.view'], 'legacyView' => ['merchandising.view'], 'permissions' => ['merchandising.view', 'merchandising.create', 'merchandising.manage', 'merchandising.approve', 'approval.manage.merchandising']],
+                ],
+            ],
+            [
                 'key' => 'finance',
                 'name' => 'Finance & Accounting',
                 'description' => 'General ledger, accounts payable/receivable, banking and PNG tax workflows.',
