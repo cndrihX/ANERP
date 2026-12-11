@@ -42,11 +42,11 @@
                 <span class="rounded-full bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700">{{ $activeCompany->name ?? 'Company workspace' }} · PGK</span>
                 @if($license)<span class="rounded-full bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700">Company-wide coverage · Valid until {{ \Illuminate\Support\Carbon::parse($license['licenseExpiresAt'])->format('d M Y') }}</span>@endif
                 <span class="text-sm text-slate-500">{{ auth()->user()->name }}</span>
-                <a href="{{ route('approvals.index') }}" class="rounded-full bg-white px-4 py-2 text-sm shadow-sm">Approvals</a>
-                <a href="{{ route('notifications.index') }}" class="rounded-full bg-white px-4 py-2 text-sm shadow-sm">Notifications{{ $unreadNotifications ? ' · ' . $unreadNotifications : '' }}</a>
-                <a href="{{ route('help.index') }}" class="rounded-full bg-white px-4 py-2 text-sm shadow-sm">Guides & Help</a>
-                <a href="{{ route('mfa.settings') }}" class="rounded-full bg-white px-4 py-2 text-sm shadow-sm">Account security</a>
-                <form method="POST" action="{{ route('logout') }}">@csrf<button class="rounded-full bg-white px-4 py-2 text-sm shadow-sm">Sign out</button></form>
+                <a href="{{ route('approvals.index') }}" class="rounded-full bg-white px-4 py-2 text-sm ">Approvals</a>
+                <a href="{{ route('notifications.index') }}" class="rounded-full bg-white px-4 py-2 text-sm ">Notifications{{ $unreadNotifications ? ' · ' . $unreadNotifications : '' }}</a>
+                <a href="{{ route('help.index') }}" class="rounded-full bg-white px-4 py-2 text-sm ">Guides & Help</a>
+                <a href="{{ route('mfa.settings') }}" class="rounded-full bg-white px-4 py-2 text-sm ">Account security</a>
+                <form method="POST" action="{{ route('logout') }}">@csrf<button class="rounded-full bg-white px-4 py-2 text-sm ">Sign out</button></form>
             </div>
         </header>
         @if(session('status'))<div class="mb-4 rounded-2xl bg-blue-50 p-4 text-sm text-blue-800">{{ session('status') }}</div>@endif
