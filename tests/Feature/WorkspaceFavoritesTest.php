@@ -37,7 +37,7 @@ final class WorkspaceFavoritesTest extends TestCase
             ->assertOk()
             ->assertSee('Quick find a module or task')
             ->assertSee('My pinned shortcuts')
-            ->assertSee('Products &amp; catalogue');
+            ->assertSee('Products & catalogue');
     }
 
     public function test_user_cannot_pin_a_route_not_in_their_permission_filtered_workspace(): void
