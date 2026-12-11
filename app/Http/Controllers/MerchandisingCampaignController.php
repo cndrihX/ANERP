@@ -60,8 +60,9 @@ final class MerchandisingCampaignController extends Controller
     private function campaignSnapshot(int $companyId, int $campaignId): array
     {
         $campaign = DB::table('merchandising_campaigns')->where('company_id', $companyId)->where('id', $campaignId)->first();
-        $items = DB::table('merchandising_campaign_items')->where('company_id', $companyId)->where('campaign_id', $campaignId)->orderBy('display_order')->get();
-        return ['campaign' => $campaign, 'items' => $items];
+        $items = DB::table('merchandising_campaign_items')->where('company_id', $companyId)->where('campaign_id', $campaignId)
+            ->orderBy('display_order')->get()->map(static fn ($item) => (array) $item)->all();
+        return ['campaign' => $campaign ? (array) $campaign : null, 'items' => $items];
     }
 
     public function edit(Request $request, int $campaign)
