@@ -83,3 +83,29 @@ The audit log redacts sensitive payroll, banking, tax, identity and health infor
 ## Release position
 
 The exact tested hardening commit passed its application, image, security and clean-install/restore smoke workflows before merge. This is a strong source-level and automated deployment baseline, **not** production certification. Do not claim ANERP is production-certified, legally certified, or deployed on ESXi until the external acceptance evidence above is complete.
+
+
+## Reconciliation after 11 December inbox/dashboard delivery
+
+The following changes are now merged after the hardening baseline described above:
+
+- ANERP OVA PR #7, merge `244ac2133771bf9c0152789255d297ee5db86417`: company/user-scoped notification inbox search, category/read-state/date filters; approval inbox requester/role/action/note, module/status/date filters. Existing department-scoped audit investigation filters remain in place.
+- ANERP-WEB PR #7 (advanced multi-condition table query), PR #9 (dashboard invoice/activity explorer), and PR #4 (mobile navigation shadow correction) are merged in the companion repository. The Web dashboard explorer supports search, date filtering, pagination and filtered CSV export; role-sensitive invoice balances remain excluded for roles without the relevant data permission.
+- Exact-head GitHub Actions for OVA merge `244ac213` report ANERP CI and security checks successful; the container build also completed successfully. The exact-head Web Platform workflow for Web merge `106ef199` completed successfully. Vercel Preview did not create a deployment for that head because the account hit its daily deployment rate limit; source CI success is not a hosted-preview acceptance.
+- The OVA sequential approval-stage migration `2026_12_11_000086_add_sequential_approval_stages.php`, policy/controller handling, and replay regression test are present in main. The regression test verifies ordered HR stages, denies out-of-order approval, and prevents execution before the final stage.
+
+## Additional product gap confirmed during catalogue inspection
+
+The current OVA executable `CompanyModuleCatalog` has no Merchandising module or submodule routes, controller, or workflow, even though the permission map contains merchandising permission codes and the Web role matrix names merchandising roles. Treat Merchandising as **not implemented end-to-end**; do not present those permission strings or role labels as a delivered module. A proper implementation still needs tenant-scoped merchandising entities, CRUD screens/routes, explicit permission and approval integration, audit coverage, demo parity/fixtures, and feature tests.
+
+## Current release gates (not completed by source merges)
+
+1. Real powered-off VMware ESXi/vCenter OVA export, separate-inventory import, guest boot/network/persistence validation, rollback and actual appliance backup/restore. The existing automated OVF/OVA and import tests use mocked `govc`, not a real hypervisor.
+2. Independent PNG accountant/payroll/tax-adviser review of PAYE, superannuation, GST, Section 65A and G1 outputs, followed by IRC/ITAS filing-readiness assessment. The application prepares records/forms; it does not electronically file statutory returns.
+3. Named EFTPOS acquirer/terminal sandbox and certification for live authorisation, settlement and reversal.
+4. Live SMTP and SMS provider credentials, callback acceptance, and delivery/failure/retry reconciliation.
+5. Independent penetration test, production load test, private-storage retention/malware controls, monitoring/alerting and secret-rotation evidence.
+6. Customer opening-balance/stock migration reconciliation and formal business UAT/sign-off.
+7. Hosted Web Preview must reach Vercel READY and pass authenticated route/role tests; GitHub Actions success alone does not satisfy this gate.
+
+These gates require external infrastructure, credentials, independent reviewers or customer sign-off. They cannot be truthfully marked complete by repository changes or mocked CI. Until their evidence is attached to the release record, ANERP remains **source/automated-test ready with external acceptance outstanding**, not production-certified.
