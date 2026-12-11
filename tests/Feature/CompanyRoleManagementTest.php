@@ -133,7 +133,7 @@ final class CompanyRoleManagementTest extends TestCase
             'is_active' => true,
         ]);
 
-        self::assertTrue(CompanyPermissionMap::allows('hr_staff', 'hr.view', (int) $company->id));
+        self::assertTrue(CompanyPermissionMap::allows('hr_staff', 'hr.people.view', (int) $company->id));
         self::assertFalse(CompanyPermissionMap::allows('hr_staff', 'payroll.view', (int) $company->id));
     }
 
@@ -162,7 +162,8 @@ final class CompanyRoleManagementTest extends TestCase
 
         $this->actingAs($itManager)
             ->withSession($this->companySession($itManager, $company))
-            ->post(route('company.users.invite'), [
+            ->post(route('company.users.create'), [
+                'name' => 'Finance HOD',
                 'email' => 'finance-hod-' . uniqid() . '@example.test',
                 'role_code' => 'finance_hod',
             ])
@@ -172,6 +173,67 @@ final class CompanyRoleManagementTest extends TestCase
             'company_id' => $company->id,
             'role_code' => 'custom_delegated_payroll_approver',
         ]);
+    }
+
+    public function test_create_read_update_and_delete_are_independent_role_permissions(): void
+    {
+        [$owner, $company] = $this->workspace();
+
+        $this->actingAs($owner)
+            ->withSession($this->companySession($owner, $company))
+            ->post(route('company.roles.store'), [
+                'name' => 'HR Employee Data Clerk',
+                'description' => 'Can create and read employee records but cannot edit or delete.',
+                'permissions' => [
+                    'crud.hr.people.read',
+                    'crud.hr.people.create',
+                ],
+            ])
+            ->assertRedirect(route('company.roles.index'));
+
+        $roleCode = 'custom_hr_employee_data_clerk';
+        self::assertTrue(CompanyPermissionMap::allows($roleCode, 'crud.hr.people.read', (int) $company->id));
+        self::assertTrue(CompanyPermissionMap::allows($roleCode, 'crud.hr.people.create', (int) $company->id));
+        self::assertFalse(CompanyPermissionMap::allows($roleCode, 'crud.hr.people.update', (int) $company->id));
+        self::assertFalse(CompanyPermissionMap::allows($roleCode, 'crud.hr.people.delete', (int) $company->id));
+        self::assertFalse(CompanyPermissionMap::allows($roleCode, 'crud.hr.leave.read', (int) $company->id));
+    }
+
+    public function test_hr_staff_with_only_employee_read_cannot_open_leave_or_attendance(): void
+    {
+        [$owner, $company, $branch] = $this->workspace();
+        $staff = User::create([
+            'name' => 'HR Staff Read Only',
+            'email' => 'hr-read-only-' . uniqid() . '@example.test',
+            'password' => 'test-password',
+        ]);
+        $staff->forceFill(['mfa_enabled_at' => now(), 'mfa_secret' => 'test-encrypted-secret'])->save();
+        $staff->companies()->attach($company->id, [
+            'role_code' => 'hr_staff',
+            'branch_id' => $branch->id,
+            'is_active' => true,
+        ]);
+
+        $session = $this->companySession($staff, $company);
+        $this->actingAs($staff)->withSession($session)
+            ->get(route('hr.index'))
+            ->assertOk();
+        $this->get(route('hr.leave.index'))->assertForbidden();
+        $this->get(route('hr.attendance.index'))->assertForbidden();
+
+        self::assertTrue(CompanyPermissionMap::allows('hr_staff', 'crud.hr.people.read', (int) $company->id));
+        self::assertFalse(CompanyPermissionMap::allows('hr_staff', 'crud.hr.people.update', (int) $company->id));
+        self::assertFalse(CompanyPermissionMap::allows('hr_staff', 'crud.hr.leave.read', (int) $company->id));
+    }
+
+    public function test_manager_write_is_queued_for_department_hod_while_hod_can_act_directly(): void
+    {
+        [$owner, $company] = $this->workspace();
+        $policies = app(\App\Services\CompanyApprovalPolicyService::class);
+
+        self::assertTrue($policies->shouldQueue((int) $company->id, 'hr_manager', 'hr', 'people', 'update'));
+        self::assertFalse($policies->shouldQueue((int) $company->id, 'hr_hod', 'hr', 'people', 'update'));
+        self::assertSame(['hr_hod'], $policies->approverRoles((int) $company->id, 'hr', 'people', 'update'));
     }
 
     public function test_builtin_owner_and_admin_security_profiles_cannot_be_edited(): void

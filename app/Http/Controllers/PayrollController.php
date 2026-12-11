@@ -99,6 +99,9 @@ class PayrollController extends Controller {
             $lockedRun=PayrollRun::where('company_id',$companyId)->lockForUpdate()->findOrFail($run->id);
             CompanyAuthorizer::requireCompanyWideAccess($request);
             CompanyAuthorizer::requirePermission($request,'payroll.approve');
+            // The middleware defers this route's generic CRUD check until after
+            // the tenant-safe row lookup; enforce the Payroll runs Update grant here.
+            CompanyAuthorizer::requirePermission($request,'crud.payroll.runs.update');
             abort_unless($lockedRun->status==='draft',422,'Only draft payroll runs can be approved.');
             abort_if((int)$lockedRun->created_by===(int)$request->user()->id,403,'The payroll creator cannot approve their own run.');
             abort_if($lockedRun->lines()->count()===0,422,'Payroll run has no employee lines.');

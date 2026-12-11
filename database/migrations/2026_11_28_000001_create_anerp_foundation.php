@@ -92,7 +92,7 @@ return new class extends Migration {
         });
         Schema::create('audit_events', function (Blueprint $t) {
             $t->id(); $t->foreignId('company_id')->nullable()->constrained()->nullOnDelete();
-            $t->foreignId('user_id')->nullable()->constrained()->nullOnDelete();
+            $t->unsignedBigInteger('user_id')->nullable(); // Actor ID is a historical snapshot; no FK may mutate append-only audit rows.
             $t->string('event'); $t->string('auditable_type')->nullable();
             $t->unsignedBigInteger('auditable_id')->nullable(); $t->jsonb('before_data')->nullable();
             $t->jsonb('after_data')->nullable(); $t->ipAddress('ip_address')->nullable();

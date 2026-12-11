@@ -5,14 +5,13 @@
 <main class="mx-auto max-w-7xl space-y-6">
 <header class="flex flex-wrap items-center justify-between gap-3 rounded-3xl bg-white p-6 shadow-sm">
   <div><a href="{{ route('company.users.index') }}" class="text-sm text-blue-600">← Company access</a><h1 class="mt-2 text-2xl font-bold">Role & module designer</h1><p class="text-sm text-slate-500">{{ $company->name }} · Company-defined roles and submodule access</p></div>
-  <a href="{{ route('company.audit') }}" class="rounded-full bg-slate-100 px-5 py-3 text-sm font-semibold">Audit history</a>
 </header>
 @if(session('status'))<div class="rounded-2xl bg-blue-50 p-4 text-sm text-blue-800">{{ session('status') }}</div>@endif
 @if($errors->any())<div class="rounded-2xl bg-red-50 p-4 text-sm text-red-700">{{ $errors->first() }}</div>@endif
 
 <section class="rounded-3xl border border-blue-100 bg-blue-50/70 p-5">
   <h2 class="font-semibold text-blue-950">How role customisation works</h2>
-  <p class="mt-2 text-sm leading-6 text-blue-900">Choose a role name and description, then allow or deny the registered permissions for each module and submodule. The OVA uses the same permission checks on its server routes, not just the navigation menu. Built-in profiles can be renamed and tailored; Company Owner and Company Administrator remain protected. You can create additional roles such as Finance HOD, Payroll HOD, HR HOD, IT Manager or branch-specific positions.</p>
+  <p class="mt-2 text-sm leading-6 text-blue-900">Choose a role name and description, then customise module visibility and each submodule's Create, Read, Update and Delete operations independently. Read access does not automatically grant write access. Approval and posting permissions remain separate protected business controls. Built-in profiles can be renamed and tailored; Company Owner and Company Administrator remain protected. You can create additional roles such as Finance HOD, Payroll HOD, HR HOD, IT Manager or branch-specific positions.</p>
   <p class="mt-2 text-xs leading-5 text-blue-800">A permission can only expose a route and operation already implemented in ANERP. New application functionality must first be added to the OVA route/controller catalogue. High-risk actions such as posting, approvals, role management and audit access remain explicit permissions.</p>
 </section>
 
@@ -34,9 +33,13 @@
           <div class="rounded-xl bg-slate-50 p-3">
             <div class="text-xs font-semibold text-slate-800">{{ $submodule['name'] }}</div>
             <div class="mt-2 space-y-2">
+              <p class="text-[10px] leading-4 text-slate-500">The Read permission below also grants access to open this submodule.</p>
               @foreach($submodule['permissions'] as $permission)
-              <label class="flex items-start gap-2 text-[11px] text-slate-600"><input type="checkbox" name="permissions[]" value="{{ $permission }}" class="mt-0.5"><span>{{ str($permission)->replace('.',' · ')->replace('_',' ')->title() }}</span></label>
+                @if(!in_array($permission, $submodule['view'], true) && !in_array($permission, $submodule['legacyView'] ?? [], true))
+                <label class="flex items-start gap-2 text-[11px] text-slate-600"><input type="checkbox" name="permissions[]" value="{{ $permission }}" class="mt-0.5"><span>{{ str($permission)->replace('.',' · ')->replace('_',' ')->title() }}</span></label>
+                @endif
               @endforeach
+              @include('companies.partials.role-crud-permissions')
             </div>
           </div>
           @endforeach
@@ -85,10 +88,14 @@
             <div class="rounded-xl bg-slate-50 p-3">
               <div class="text-xs font-semibold text-slate-800">{{ $submodule['name'] }}</div>
               <div class="mt-2 space-y-2">
+                <p class="text-[10px] leading-4 text-slate-500">The Read permission below also grants access to open this submodule.</p>
                 @foreach($submodule['permissions'] as $permission)
-                <label class="flex items-start gap-2 text-[11px] text-slate-600"><input type="checkbox" name="permissions[]" value="{{ $permission }}" class="mt-0.5" @checked(in_array($permission,$role['permissions'],true))><span>{{ str($permission)->replace('.',' · ')->replace('_',' ')->title() }}</span></label>
+                  @if(!in_array($permission, $submodule['view'], true) && !in_array($permission, $submodule['legacyView'] ?? [], true))
+                  <label class="flex items-start gap-2 text-[11px] text-slate-600"><input type="checkbox" name="permissions[]" value="{{ $permission }}" class="mt-0.5" @checked(in_array($permission,$role['permissions'],true))><span>{{ str($permission)->replace('.',' · ')->replace('_',' ')->title() }}</span></label>
+                  @endif
                 @endforeach
               </div>
+              @include('companies.partials.role-crud-permissions')
             </div>
             @endforeach
           </div>

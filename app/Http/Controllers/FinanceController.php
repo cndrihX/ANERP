@@ -122,6 +122,10 @@ class FinanceController extends Controller {
                 ->lockForUpdate()->findOrFail($journal);
             $this->financeRole($request);
             CompanyAuthorizer::requirePermission($request,'finance.post');
+            // This route intentionally bypasses the generic CRUD middleware so
+            // the tenant-safe row lookup can happen first. Enforce the exact
+            // journals submodule update right here before posting.
+            CompanyAuthorizer::requirePermission($request,'crud.finance.journals.update');
             abort_unless($entry->status==='draft',409,'Only draft journals can be posted.');
             abort_if((int)$entry->created_by===(int)$request->user()->id,403,'The journal creator cannot post their own journal.');
             $lines=$entry->lines()->get();

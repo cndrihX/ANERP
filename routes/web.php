@@ -1,11 +1,20 @@
 <?php
 
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
+use App\Http\Controllers\Auth\PasswordResetController;
 use App\Http\Controllers\CompanySelectionController;
 use App\Http\Controllers\CompanyAdministrationController;
 use App\Http\Controllers\CompanyRoleController;
+use App\Http\Controllers\AuditModuleController;
+use App\Http\Controllers\CompanySystemSettingsController;
+use App\Http\Controllers\CompanySystemOperationsController;
+use App\Http\Controllers\CompanyHostConfigurationController;
+use App\Http\Controllers\CompanyApprovalPolicyController;
+use App\Http\Controllers\ApprovalController;
+use App\Http\Controllers\CompanyNotificationController;
+use App\Support\CompanyModuleCatalog;
+use App\Http\Middleware\ApplyCompanyMailSettings;
 use App\Http\Controllers\EftposProviderConnectionController;
-use App\Http\Controllers\CompanyInvitationController;
 use App\Http\Controllers\FinanceController;
 use App\Http\Controllers\ForeignExchangeRateController;
 use App\Http\Controllers\SalesOrderController;
@@ -34,6 +43,7 @@ use App\Http\Controllers\MfaController;
 use App\Http\Controllers\HumanResourcesController;
 use App\Http\Controllers\PayrollController;
 use App\Http\Controllers\ReportingController;
+use App\Http\Controllers\WorkspaceController;
 use App\Http\Controllers\ProductController;
 use App\Http\Controllers\PurchaseOrderController;
 use App\Http\Controllers\StockMovementController;
@@ -51,6 +61,7 @@ use App\Http\Middleware\EnsureMfaVerified;
 use App\Http\Middleware\EnsureCompanyAccess;
 use App\Http\Middleware\EnsureLicenseActive;
 use App\Http\Middleware\EnsureCompanyPermission;
+use App\Http\Middleware\ApprovalWorkflowMiddleware;
 use App\Http\Controllers\LicenseRenewalController;
 use App\Http\Controllers\CompanyHelpController;
 use Illuminate\Support\Facades\Route;
@@ -58,16 +69,24 @@ use Illuminate\Support\Facades\Route;
 Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthenticatedSessionController::class, 'create'])->name('login');
     Route::post('/login', [AuthenticatedSessionController::class, 'store'])->middleware('throttle:login');
+    Route::get('/forgot-password', [PasswordResetController::class, 'requestForm'])->name('password.request');
+    Route::post('/forgot-password', [PasswordResetController::class, 'sendResetLink'])->middleware('throttle:5,1')->name('password.email');
+    Route::get('/reset-password/{token}', [PasswordResetController::class, 'resetForm'])->name('password.reset');
+    Route::post('/reset-password', [PasswordResetController::class, 'reset'])->middleware('throttle:5,1')->name('password.update');
 });
 Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])->middleware('auth')->name('logout');
 Route::post('/company/select', [CompanySelectionController::class, 'store'])->middleware('auth')->name('company.select');
-Route::get('/invitations/{token}', [CompanyInvitationController::class, 'show'])->middleware('throttle:10,1')->name('invitations.accept');
-Route::post('/invitations/{token}', [CompanyInvitationController::class, 'accept'])->middleware('throttle:10,1')->name('invitations.accept.store');
 
 Route::middleware(['auth', 'throttle:10,1'])->group(function () {
     Route::get('/mfa/challenge', [MfaController::class, 'challenge'])->name('mfa.challenge');
     Route::post('/mfa/challenge', [MfaController::class, 'verifyChallenge'])->name('mfa.challenge.verify');
 });
+
+Route::post('/webhooks/notifications/{company}/delivery', [CompanyNotificationController::class, 'providerReceipt'])
+    ->whereNumber('company')
+    ->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class])
+    ->middleware('throttle:30,1')
+    ->name('webhooks.notifications.delivery');
 
 Route::post('/webhooks/eftpos/connections/{endpointKey}', [\App\Http\Controllers\PosEftposWebhookController::class, 'receiveConnection'])
     ->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class])
@@ -88,32 +107,76 @@ Route::middleware(['auth', EnsureCompanyAccess::class, EnsureMfaVerified::class]
 
 Route::middleware(['auth', EnsureCompanyAccess::class, EnsureMfaVerified::class])->get('/help', [CompanyHelpController::class, 'index'])->name('help.index');
 
-Route::middleware(['auth', EnsureCompanyAccess::class, EnsureMfaVerified::class, EnsureLicenseActive::class, EnsureCompanyPermission::class, AuditCompanyActivity::class])->group(function () {
+Route::middleware(['auth', EnsureCompanyAccess::class, EnsureMfaVerified::class, EnsureLicenseActive::class, ApplyCompanyMailSettings::class, EnsureCompanyPermission::class, ApprovalWorkflowMiddleware::class, AuditCompanyActivity::class])->group(function () {
     Route::get('/security/mfa', [MfaController::class, 'settings'])->name('mfa.settings');
     Route::post('/security/mfa/setup', [MfaController::class, 'setup'])->name('mfa.setup');
     Route::post('/security/mfa/confirm', [MfaController::class, 'confirm'])->name('mfa.confirm');
     Route::post('/security/mfa/disable', [MfaController::class, 'disable'])->name('mfa.disable');
-    Route::get('/', fn () => view('dashboard'))->name('dashboard');
+    Route::get('/', [WorkspaceController::class, 'index'])->name('dashboard');
+    Route::post('/workspace/favorites', [WorkspaceController::class, 'storeFavorite'])->name('workspace.favorites.store');
+    Route::delete('/workspace/favorites/{favorite}', [WorkspaceController::class, 'destroyFavorite'])->whereNumber('favorite')->name('workspace.favorites.destroy');
     Route::get('/settings/eftpos-providers', [EftposProviderConnectionController::class, 'index'])->name('settings.eftpos-providers.index');
     Route::post('/settings/eftpos-providers', [EftposProviderConnectionController::class, 'store'])->name('settings.eftpos-providers.store');
     Route::patch('/settings/eftpos-providers/{connection}', [EftposProviderConnectionController::class, 'update'])->name('settings.eftpos-providers.update');
     Route::post('/settings/eftpos-providers/{connection}/rotate-endpoint', [EftposProviderConnectionController::class, 'rotateEndpoint'])->name('settings.eftpos-providers.rotate-endpoint');
     Route::post('/settings/eftpos-providers/{connection}/certify', [EftposProviderConnectionController::class, 'certify'])->name('settings.eftpos-providers.certify');
 
+    Route::get('/company/system-settings', [CompanySystemSettingsController::class, 'index'])->name('company.system-settings.index');
+    Route::post('/company/system-settings', [CompanySystemSettingsController::class, 'update'])->name('company.system-settings.update');
+    Route::post('/company/system-settings/test-smtp', [CompanySystemSettingsController::class, 'testSmtp'])->name('company.system-settings.test-smtp');
+    Route::get('/company/approval-policies', [CompanyApprovalPolicyController::class, 'index'])->name('company.approval-policies.index');
+    Route::post('/company/approval-policies', [CompanyApprovalPolicyController::class, 'update'])->name('company.approval-policies.update');
+
+    Route::get('/approvals', [ApprovalController::class, 'index'])->name('approvals.index');
+    Route::get('/approvals/{approval}', [ApprovalController::class, 'show'])->whereNumber('approval')->name('approvals.show');
+    Route::get('/approvals/{approval}/attachments/{filename}', [ApprovalController::class, 'downloadAttachment'])->whereNumber('approval')->where('filename', '[A-Fa-f0-9-]{36}\\.enc')->name('approvals.attachments.download');
+    Route::post('/approvals/{approval}/approve', [ApprovalController::class, 'approve'])->whereNumber('approval')->name('approvals.approve');
+    Route::post('/approvals/{approval}/reject', [ApprovalController::class, 'reject'])->whereNumber('approval')->name('approvals.reject');
+    Route::post('/approvals/{approval}/cancel', [ApprovalController::class, 'cancel'])->whereNumber('approval')->name('approvals.cancel');
+    Route::post('/approvals/{approval}/reverse', [ApprovalController::class, 'reverse'])->whereNumber('approval')->name('approvals.reverse');
+
+    Route::get('/notifications', [CompanyNotificationController::class, 'index'])->name('notifications.index');
+    Route::patch('/notifications/{notification}/read', [CompanyNotificationController::class, 'markRead'])->whereNumber('notification')->name('notifications.read');
+    Route::patch('/notifications/read-all', [CompanyNotificationController::class, 'markAllRead'])->name('notifications.read-all');
+    Route::post('/company/system-operations/backup', [CompanySystemOperationsController::class, 'backup'])->name('company.system-operations.backup');
+    Route::post('/company/system-operations/restore', [CompanySystemOperationsController::class, 'restore'])->name('company.system-operations.restore');
+    Route::post('/company/system-operations/repair', [CompanySystemOperationsController::class, 'repair'])->name('company.system-operations.repair');
+    Route::post('/company/system-operations/clear-cache', [CompanySystemOperationsController::class, 'clearCache'])->name('company.system-operations.clear-cache');
+    Route::post('/company/system-operations/ping', [CompanySystemOperationsController::class, 'ping'])->name('company.system-operations.ping');
+    Route::post('/company/system-operations/license/revalidate', [CompanySystemOperationsController::class, 'revalidateLicense'])->name('company.system-operations.license-revalidate');
+    Route::get('/company/system-operations/host-config', [CompanyHostConfigurationController::class, 'download'])->name('company.system-operations.host-config');
+    Route::get('/company/system-operations/schedule', [CompanySystemOperationsController::class, 'schedule'])->name('company.system-operations.schedule');
+    Route::get('/company/system-operations/logs', [CompanySystemOperationsController::class, 'logs'])->name('company.system-operations.logs');
+
+    Route::get('/audit', [AuditModuleController::class, 'index'])->name('audit.index');
+    foreach (CompanyModuleCatalog::auditScopes() as $auditScope) {
+        Route::get('/audit/' . $auditScope . '/export', [AuditModuleController::class, 'export'])
+            ->defaults('scope', $auditScope)->name('audit.' . $auditScope . '.export');
+        Route::get('/audit/' . $auditScope, [AuditModuleController::class, 'show'])
+            ->defaults('scope', $auditScope)->name('audit.' . $auditScope);
+    }
+
     Route::get('/company/roles', [CompanyRoleController::class, 'index'])->name('company.roles.index');
     Route::post('/company/roles', [CompanyRoleController::class, 'store'])->name('company.roles.store');
     Route::patch('/company/roles/{roleCode}', [CompanyRoleController::class, 'update'])->name('company.roles.update');
     Route::delete('/company/roles/{roleCode}', [CompanyRoleController::class, 'destroy'])->name('company.roles.destroy');
     Route::get('/company/users', [CompanyAdministrationController::class, 'index'])->name('company.users.index');
-    Route::post('/company/users/invitations', [CompanyAdministrationController::class, 'invite'])->name('company.users.invite');
+    Route::get('/company/users/archives', [CompanyAdministrationController::class, 'accountArchives'])->name('company.users.archives');
+    Route::get('/company/users/archives/{archive}/download', [CompanyAdministrationController::class, 'downloadAccountArchive'])->whereNumber('archive')->name('company.users.archives.download');
+    Route::post('/company/users/archives/{archive}/restore', [CompanyAdministrationController::class, 'restoreAccountArchive'])->whereNumber('archive')->name('company.users.archives.restore');
+    Route::post('/company/users', [CompanyAdministrationController::class, 'createAccount'])->name('company.users.create');
     Route::patch('/company/users/{user}', [CompanyAdministrationController::class, 'updateMembership'])->name('company.users.update');
+    Route::post('/company/users/{user}/resign-role', [CompanyAdministrationController::class, 'resignRole'])->whereNumber('user')->name('company.users.resign-role');
+    Route::delete('/company/users/{user}', [CompanyAdministrationController::class, 'destroyAccount'])->whereNumber('user')->name('company.users.destroy');
     Route::patch('/company/users/{user}/permissions', [CompanyAdministrationController::class, 'updatePermissions'])->name('company.users.permissions');
     Route::delete('/company/invitations/{invitation}', [CompanyAdministrationController::class, 'revokeInvitation'])->name('company.invitations.revoke');
     Route::get('/company/audit', [CompanyAdministrationController::class, 'audit'])->name('company.audit');
     Route::get('/inventory/products', [ProductController::class, 'index'])->name('inventory.products.index');
     Route::post('/inventory/products', [ProductController::class, 'store'])->name('inventory.products.store');
+    Route::patch('/inventory/products/{product}', [ProductController::class, 'update'])->whereNumber('product')->name('inventory.products.update');
     Route::get('/inventory/warehouses', [WarehouseController::class, 'index'])->name('inventory.warehouses.index');
     Route::post('/inventory/warehouses', [WarehouseController::class, 'store'])->name('inventory.warehouses.store');
+    Route::patch('/inventory/warehouses/{warehouse}', [WarehouseController::class, 'update'])->whereNumber('warehouse')->name('inventory.warehouses.update');
     Route::get('/inventory/replenishment', [WarehouseReplenishmentController::class, 'index'])->name('inventory.replenishment.index');
     Route::post('/inventory/replenishment/levels', [WarehouseReplenishmentController::class, 'saveLevel'])->name('inventory.replenishment.levels');
     Route::post('/inventory/replenishment/purchase-order', [WarehouseReplenishmentController::class, 'createPurchaseOrder'])->name('inventory.replenishment.purchase-order');
@@ -159,8 +222,12 @@ Route::middleware(['auth', EnsureCompanyAccess::class, EnsureMfaVerified::class,
     Route::post('/procurement/matching/{bill}', [SupplierInvoiceMatchingController::class, 'match'])->name('procurement.matching.match');
     Route::post('/procurement/matching/{bill}/approve', [SupplierInvoiceMatchingController::class, 'approve'])->name('procurement.matching.approve');
 
-    Route::get('/hr', [HumanResourcesController::class, 'index'])->name('hr.index');
+    Route::get('/hr', [HumanResourcesController::class, 'index'])->defaults('section', 'people')->name('hr.index');
+    Route::get('/hr/leave', [HumanResourcesController::class, 'index'])->defaults('section', 'leave')->name('hr.leave.index');
+    Route::get('/hr/attendance', [HumanResourcesController::class, 'index'])->defaults('section', 'attendance')->name('hr.attendance.index');
     Route::post('/hr/employees', [HumanResourcesController::class, 'storeEmployee'])->name('hr.employees.store');
+    Route::patch('/hr/employees/{employee}', [HumanResourcesController::class, 'updateEmployee'])->whereNumber('employee')->name('hr.employees.update');
+    Route::delete('/hr/employees/{employee}', [HumanResourcesController::class, 'deactivateEmployee'])->whereNumber('employee')->name('hr.employees.deactivate');
     Route::post('/hr/super-participation', [HumanResourcesController::class, 'setVoluntarySuperParticipation'])->name('hr.super-participation.store');
     Route::post('/hr/leave-types', [HumanResourcesController::class, 'storeLeaveType'])->name('hr.leave-types.store');
     Route::post('/hr/leave', [HumanResourcesController::class, 'storeLeave'])->name('hr.leave.store');

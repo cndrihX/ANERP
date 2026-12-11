@@ -125,15 +125,15 @@ The designer supports:
 
 - Creating company-specific roles with a unique name and description (for example, Branch IT Manager, Finance Supervisor or Payroll Viewer).
 - Renaming and editing the description of built-in profiles such as Finance HOD, HR HOD, Payroll HOD, Payroll Manager and IT Manager.
-- Allowing or removing registered permissions for each module and submodule, such as viewing, creating, receiving, matching, managing, approving, posting and exporting.
-- Assigning the role to invitations and existing members through Company access. The selected role applies to the member's company membership; branch assignment remains a separate data-scope control.
+- Independently allowing Read, Create, Update and Delete for each registered module and submodule. Workflow permissions such as receive, match, approve, post and export remain separate controls.
+- Provisioning new company accounts or assigning existing accounts directly from Company access. The selected role applies to the company membership; branch assignment remains a separate data-scope control. New accounts receive a time-limited password setup link through company SMTP.
 - Removing a custom role only when no active member or pending invitation uses it. Built-in Owner and Administrator profiles cannot be deleted or edited.
 
 **Security boundary:** a role manager can delegate only permissions already granted to their own company role. A delegated IT Manager cannot grant themselves Finance posting or Payroll approval unless those permissions have first been granted by a Company Owner/Administrator. The role editor also preserves the OVA's route-level checks: hiding a menu entry does not replace server-side authorisation. Role changes are written to the company audit log.
 
 The executable navigation catalogue is `app/Support/CompanyModuleCatalog.php`. It maps each current module/submodule to an existing Laravel named route and registered permission codes. To add a genuinely new software module or submodule, a maintainer must add its page/controller and named route, register its permissions and add the route-to-permission mapping before the company role designer can grant access to it. The company admin can then allow or disallow those registered capabilities per role; the UI cannot invent arbitrary routes or bypass route middleware.
 
-Tenant role permissions are resolved by `CompanyRoleService` and `CompanyPermissionMap`. Existing per-user permission overrides remain an additive mechanism for ordinary grantable permissions and cannot bypass protected approval/posting boundaries.
+Tenant role permissions are resolved by `CompanyRoleService` and `CompanyPermissionMap`. Per-user overrides are limited to ordinary grantable permissions; they cannot grant Audit scope, approval powers, security/system controls or company-wide administration.
 
 ### Permission enforcement rules
 
@@ -146,11 +146,26 @@ Tenant role permissions are resolved by `CompanyRoleService` and `CompanyPermiss
 
 The implementation source of truth is `CompanyModuleCatalog`, `CompanyRoleService`, `CompanyPermissionMap`, `CompanyAuthorizer`, `EnsureCompanyPermission` and `EnsureCompanyAccess`; this table is a readable role guide, not a substitute for those guards.
 
+### Audit, approval workflows and appliance operations
+
+- **Department Audit:** Open Audit & Investigations at `/audit`. Company Owner/Administrator retain the full company history at `/company/audit`; Audit HOD/Manager/Staff roles see only the `audit.view.<scope>` departments assigned to them. Audit roles are read-only.
+- **Per-action approvals:** Open Company Administration → Approval workflows at `/company/approval-policies`. Configure Require approval, Approver/HOD roles and Direct-action roles separately for each module, submodule and Create/Update/Delete action. CRUD permission is still required before a request can be submitted.
+  Draft/request creation for native workflows (journals, leave, payroll runs, sales orders, purchase orders and stock counts) remains available as a draft/pending request; the existing HOD posting/decision approval controls the actual business transaction so users do not receive two sequential approval queues.
+  Native posting/approval/receiving/dispatch/reconciliation state transitions also stay on their dedicated module authorization paths; the generic CRUD queue does not intercept them a second time.
+- **Notifications:** Approval requests appear in the local notification inbox. Email depends on company SMTP. SMS depends on the enabled HTTPS gateway, credentials and linked employee mobile number.
+- **Files in approvals:** Uploaded evidence is encrypted in private staging and is available to the request owner and assigned approvers while pending or execution-failed. The current limits are 10 files, 25 MiB per file and 50 MiB total.
+- **System settings:** Configure SMTP, guest IP/DNS/hostname, timezone/NTP, archive destination and retention at `/company/system-settings`. Network changes are delivered as a root-run Ubuntu guest script with a 120-second Netplan confirmation/rollback; they are not applied directly by the browser.
+- **Database/system operations:** The Company Admin page provides verified backup, restore with pre-restore safety backup, repair/reindex, cache clear, DNS/ping diagnostics, log view, scheduler view and central license revalidation. Each operation has its own permission.
+- **Midnight schedule:** The dedicated Compose scheduler creates a verified PostgreSQL backup at 00:00 and runs database maintenance at 00:20 PNG time. Maintenance stops if today's verified backup is missing.
+- **Offboarding:** Resign the company role first. The archive-before-delete flow encrypts/checksums associated company records and refuses deletion if the archive cannot be written or the user still has other company memberships.
+
+Detailed operator instructions, role examples, approval behavior, current safeguards and known reversal limits are in [Company Admin, Audit and Approval Operations](docs/COMPANY_ADMIN_AND_APPROVALS.md). Backup, restore and maintenance instructions are in [Operations Backup and Restore](docs/OPERATIONS_BACKUP_RESTORE.md).
+
 ## 4. Browser route catalogue
 
 The production ERP uses Laravel session-based browser routes from `routes/web.php`. The complete operational route surface is listed below. Parameter names in braces correspond to Laravel route parameters. Unless stated otherwise, module routes are protected by the common ERP middleware stack described above.
 
-### Authentication, invitations, MFA and utility routes
+### Authentication, password recovery, MFA and utility routes
 
 | Method | Route | Purpose / access |
 |---|---|---|
@@ -158,7 +173,9 @@ The production ERP uses Laravel session-based browser routes from `routes/web.ph
 | POST | `/login` | Authenticate local user; login throttling enabled. |
 | POST | `/logout` | End authenticated session. |
 | POST | `/company/select` | Select an active company membership for the session. |
-| GET, POST | `/invitations/{token}` | View and accept company invitation; throttled. |
+| GET, POST | `/forgot-password` | Request a time-limited password recovery through the associated company SMTP profile; throttled. |
+| GET | `/reset-password/{token}` | Open the time-limited password reset form. |
+| POST | `/reset-password` | Complete password reset and invalidate active sessions; throttled. |
 | GET, POST | `/mfa/challenge` | Render and verify the authenticated user's MFA challenge; throttled. |
 | GET | `/license/renewal` | Show licence renewal/support path to an authenticated, active-company, MFA-verified user (not inside the operational licence-only group). |
 | GET | `/help` | Company help information for an authenticated, active-company, MFA-verified user. |
@@ -173,11 +190,22 @@ The production ERP uses Laravel session-based browser routes from `routes/web.ph
 | Method | Route | Purpose |
 |---|---|---|
 | GET | `/company/users` | List company memberships and staff. |
-| POST | `/company/users/invitations` | Invite a user to the company. |
-| PATCH | `/company/users/{user}` | Update company membership/user role state. |
+| POST | `/company/users` | Create a company login and assign its role/branch; send a time-limited password setup link through the company's SMTP profile. Public registration is not provided. |
+| PATCH | `/company/users/{user}` | Update company membership, role, branch or active state. |
 | PATCH | `/company/users/{user}/permissions` | Manage permitted user-level permission overrides. |
-| DELETE | `/company/invitations/{invitation}` | Revoke a company invitation. |
-| GET | `/company/audit` | Review company audit activity. |
+| POST | `/company/users/{user}/resign-role` | Resign the user's company role and disable the membership before offboarding. |
+| DELETE | `/company/users/{user}` | Archive the user's related company records, then delete the login. Role resignation and offboarding of other company memberships are required first. |
+| DELETE | `/company/invitations/{invitation}` | Revoke a pending/legacy company invitation. |
+| GET | `/audit` and `/audit/{scope}` | Separate read-only departmental Audit & Investigations pages, gated by scoped Audit role permissions. |
+| GET | `/company/audit` | Owner/Administrator full company audit history. |
+| GET, POST | `/company/system-settings` | View and update SMTP, guest host/network profile, timezone/NTP, backup retention and other local appliance settings. |
+| POST | `/company/system-settings/test-smtp` | Send one test message through the saved company SMTP profile. |
+| GET, POST | `/company/approval-policies` | Configure per-submodule Create/Update/Delete approval and direct-action role policies. |
+| GET | `/approvals` and `/approvals/{approval}` | View the submitting user's requests and authorised approvers' requests. |
+| POST | `/approvals/{approval}/approve`, `/reject`, `/cancel`, `/reverse` | Execute or reject pending changes, cancel own pending request, or run a supported module-specific reversal. |
+| GET | `/notifications` | View company-scoped in-app notifications. |
+| POST | `/company/system-operations/{operation}` | Run permission-gated backup, restore, repair, cache, ping and licence operations. |
+| GET | `/company/system-operations/{schedule,logs,host-config}` | View schedule/logs or download a root-run guest network/NTP script. |
 | GET | `/company/roles` | Open the company-scoped role and module/submodule designer; requires `users.manage`, `roles.manage` and company-wide access. |
 | POST | `/company/roles` | Create a custom named role from registered module permission codes. |
 | PATCH | `/company/roles/{roleCode}` | Rename or update a role's description and module/submodule permissions. Owner/Administrator security profiles are protected. |

@@ -13,6 +13,8 @@ use App\Models\PurchaseOrder;
 use App\Models\Supplier;
 use App\Models\User;
 use App\Models\Warehouse;
+use App\Services\CompanyApprovalPolicyService;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -23,6 +25,7 @@ final class BranchAccessIsolationTest extends TestCase
     public function test_hr_workspace_and_employee_creation_are_limited_to_assigned_branch(): void
     {
         [$user, $company, $branchA, $branchB] = $this->branchUser('hr_manager');
+        $this->allowDirectActionForTest($company->id, 'hr_manager', 'hr', 'people', 'create');
         $employeeA = $this->employee($company, $branchA, 'EMP-A');
         $this->employee($company, $branchB, 'EMP-B');
 
@@ -186,6 +189,25 @@ final class BranchAccessIsolationTest extends TestCase
             ->withSession($this->companySession($user, $company))
             ->get(route('finance.index'))
             ->assertOk();
+    }
+
+    private function allowDirectActionForTest(int $companyId, string $role, string $module, string $submodule, string $action): void
+    {
+        app(CompanyApprovalPolicyService::class)->ensureDefaults($companyId);
+        $row = DB::table('company_approval_policies')
+            ->where('company_id', $companyId)
+            ->where('module_key', $module)
+            ->where('submodule_key', $submodule)
+            ->where('action_key', $action)
+            ->first();
+        $roles = is_array($row->direct_role_codes)
+            ? $row->direct_role_codes
+            : (json_decode((string) $row->direct_role_codes, true) ?: []);
+        $roles[] = $role;
+        DB::table('company_approval_policies')->where('id', $row->id)->update([
+            'direct_role_codes' => json_encode(array_values(array_unique($roles))),
+            'updated_at' => now(),
+        ]);
     }
 
     private function branchUser(string $role): array

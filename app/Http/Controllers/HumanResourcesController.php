@@ -16,9 +16,13 @@ use Illuminate\Validation\ValidationException;
 
 class HumanResourcesController extends Controller
 {
-    public function index(Request $request)
+    public function index(Request $request, string $section = 'people')
     {
         CompanyAuthorizer::requirePermission($request, 'hr.view');
+        $section = in_array($section, ['people', 'leave', 'attendance'], true) ? $section : 'people';
+        $showPeople = $section === 'people';
+        $showLeave = $section === 'leave';
+        $showAttendance = $section === 'attendance';
         $companyId = CompanyAuthorizer::activeCompanyId($request);
         $branchId = CompanyAuthorizer::activeBranchId($request);
 
@@ -29,7 +33,7 @@ class HumanResourcesController extends Controller
             ->pluck('name', 'code')
             ->all();
 
-        $companyUsers = DB::table('company_user')
+        $companyUsers = $showPeople ? DB::table('company_user')
             ->join('users', 'users.id', '=', 'company_user.user_id')
             ->where('company_user.company_id', $companyId)
             ->where('company_user.is_active', true)
@@ -40,17 +44,18 @@ class HumanResourcesController extends Controller
             ->map(function ($user) use ($roleNames) {
                 $user->role_name = $roleNames[$user->role_code] ?? ucwords(str_replace('_', ' ', $user->role_code));
                 return $user;
-            });
+            }) : collect();
 
-        $employees = Employee::where('company_id', $companyId)
+        $employeeQuery = Employee::where('company_id', $companyId)
             ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
-            ->orderBy('last_name')
-            ->paginate(20);
+            ->orderBy('last_name');
+        $employees = $showPeople ? $employeeQuery->paginate(20) : $employeeQuery
+            ->select(['id', 'employee_number', 'first_name', 'last_name', 'branch_id', 'user_id', 'status'])->get();
 
-        $activeMembershipRoles = DB::table('company_user')
+        $activeMembershipRoles = $showPeople ? DB::table('company_user')
             ->where('company_id', $companyId)
             ->where('is_active', true)
-            ->pluck('role_code', 'user_id');
+            ->pluck('role_code', 'user_id') : collect();
 
         $employeeAccessRoleNames = $activeMembershipRoles
             ->mapWithKeys(fn ($roleCode, $userId) => [
@@ -65,16 +70,31 @@ class HumanResourcesController extends Controller
             'employees' => $employees,
             'employeeAccessRoleNames' => $employeeAccessRoleNames,
             'canManageUserAccess' => $canManageUserAccess,
-            'leaveTypes' => LeaveType::where('company_id', $companyId)->where('is_active', true)->orderBy('name')->get(),
-            'leaveApplications' => LeaveApplication::with(['employee', 'leaveType'])
+            'leaveTypes' => $showLeave ? LeaveType::where('company_id', $companyId)->where('is_active', true)->orderBy('name')->get() : collect(),
+            'leaveApplications' => $showLeave ? LeaveApplication::with(['employee', 'leaveType'])
                 ->where('company_id', $companyId)
                 ->when($branchId !== null, fn ($q) => $q->whereHas('employee', fn ($e) => $e->where('branch_id', $branchId)))
-                ->latest()->limit(30)->get(),
-            'attendance' => AttendanceEntry::with('employee')->where('company_id', $companyId)
+                ->latest()->limit(30)->get() : collect(),
+            'attendance' => $showAttendance ? AttendanceEntry::with('employee')->where('company_id', $companyId)
                 ->when($branchId !== null, fn ($q) => $q->whereHas('employee', fn ($e) => $e->where('branch_id', $branchId)))
-                ->whereDate('work_date', today())->latest()->get(),
+                ->whereDate('work_date', today())->latest()->get() : collect(),
             'company' => Company::findOrFail($companyId),
             'companyUsers' => $companyUsers,
+            'section' => $section,
+            'showPeople' => $showPeople,
+            'showLeave' => $showLeave,
+            'showAttendance' => $showAttendance,
+            'canViewPeople' => CompanyAuthorizer::hasPermission($request, 'hr.people.view'),
+            'canViewLeave' => CompanyAuthorizer::hasPermission($request, 'hr.leave.view'),
+            'canViewAttendance' => CompanyAuthorizer::hasPermission($request, 'hr.attendance.view'),
+            'canCreateEmployee' => CompanyAuthorizer::hasPermission($request, 'crud.hr.people.create'),
+            'canUpdateEmployee' => CompanyAuthorizer::hasPermission($request, 'crud.hr.people.update'),
+            'canDeleteEmployee' => CompanyAuthorizer::hasPermission($request, 'crud.hr.people.delete'),
+            'canCreateLeave' => CompanyAuthorizer::hasPermission($request, 'crud.hr.leave.create'),
+            'canManageLeaveTypes' => CompanyAuthorizer::hasPermission($request, 'crud.hr.leave.create'),
+            'canDecideLeave' => CompanyAuthorizer::hasPermission($request, 'hr.leave.approve') && CompanyAuthorizer::hasPermission($request, 'crud.hr.leave.update'),
+            'canRecordAttendance' => CompanyAuthorizer::hasPermission($request, 'crud.hr.attendance.create'),
+            'canManageCompanySuper' => CompanyAuthorizer::hasPermission($request, 'company.settings.manage'),
         ]);
     }
 
@@ -127,9 +147,83 @@ class HumanResourcesController extends Controller
         $data['superannuation_opt_in'] = $request->boolean('superannuation_opt_in');
         $data['superannuation_exempt'] = $request->boolean('superannuation_exempt');
 
-        Employee::create($data);
+        DB::transaction(function () use ($data): void {
+            Employee::create($data);
+        }, 3);
 
         return back()->with('status', 'Employee record created.');
+    }
+
+    public function updateEmployee(Request $request, int $employee)
+    {
+        CompanyAuthorizer::requirePermission($request, 'hr.manage');
+        $companyId = CompanyAuthorizer::activeCompanyId($request);
+        $branchId = CompanyAuthorizer::activeBranchId($request);
+
+        $record = Employee::where('company_id', $companyId)
+            ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
+            ->findOrFail($employee);
+
+        $data = $request->validate([
+            'employee_number' => ['sometimes', 'required', 'string', 'max:50', Rule::unique('employees')->where(fn ($q) => $q->where('company_id', $companyId))->ignore($record->id)],
+            'first_name' => 'sometimes|required|string|max:100',
+            'last_name' => 'sometimes|required|string|max:100',
+            'email' => 'sometimes|nullable|email|max:255',
+            'phone' => 'sometimes|nullable|string|max:50',
+            'department' => 'sometimes|nullable|string|max:120',
+            'job_title' => 'sometimes|nullable|string|max:120',
+            'employment_type' => 'sometimes|nullable|string|max:40',
+            'hire_date' => 'sometimes|nullable|date',
+            'base_salary' => 'sometimes|required|numeric|min:0',
+            'pay_frequency' => 'sometimes|required|in:weekly,fortnightly,monthly',
+            'tax_residency' => 'sometimes|required|in:resident,non_resident',
+            'employment_declaration_received' => 'sometimes|boolean',
+            'annual_dependant_tax_credit' => 'sometimes|nullable|numeric|min:0|max:1050',
+            'superannuation_opt_in' => 'sometimes|boolean',
+            'superannuation_exempt' => 'sometimes|boolean',
+            'superannuation_exempt_reason' => 'sometimes|nullable|string|max:255',
+            'superannuation_fund' => 'sometimes|nullable|string|max:120',
+            'superannuation_member_number' => 'sometimes|nullable|string|max:100',
+        ]);
+
+        foreach (['employment_declaration_received', 'superannuation_opt_in', 'superannuation_exempt'] as $booleanField) {
+            if ($request->has($booleanField)) $data[$booleanField] = $request->boolean($booleanField);
+        }
+
+        DB::transaction(function () use ($companyId, $branchId, $employee, $data): void {
+            $locked = Employee::where('company_id', $companyId)
+                ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
+                ->lockForUpdate()
+                ->findOrFail($employee);
+            $locked->fill($data);
+            $locked->save();
+        }, 3);
+
+        return back()->with('status', 'Employee record updated.');
+    }
+
+    /**
+     * Employee records are deactivated, not physically deleted, so payroll,
+     * audit and historical references remain intact.
+     */
+    public function deactivateEmployee(Request $request, int $employee)
+    {
+        CompanyAuthorizer::requirePermission($request, 'hr.manage');
+        $companyId = CompanyAuthorizer::activeCompanyId($request);
+        $branchId = CompanyAuthorizer::activeBranchId($request);
+
+        DB::transaction(function () use ($companyId, $branchId, $employee): void {
+            $record = Employee::where('company_id', $companyId)
+                ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
+                ->lockForUpdate()
+                ->findOrFail($employee);
+            abort_unless($record->status === 'active', 409, 'Only active employee records can be deactivated.');
+            $record->status = 'inactive';
+            $record->termination_date = now()->toDateString();
+            $record->save();
+        }, 3);
+
+        return back()->with('status', 'Employee record deactivated. Historical payroll and audit references were retained.');
     }
 
     public function setVoluntarySuperParticipation(Request $request)

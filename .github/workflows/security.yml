@@ -34,9 +34,41 @@ jobs:
           php-version: '8.4'
           tools: composer:v2
       - name: Create the same Laravel dependency baseline used by the image
-        run: composer create-project laravel/laravel:^12.0 /tmp/anerp-audit --no-interaction
+        run: composer create-project laravel/laravel:^13.0 /tmp/anerp-audit --no-interaction --no-security-blocking
       - name: Validate generated Composer manifest and lock file
         run: composer validate --no-check-publish --working-dir=/tmp/anerp-audit
+      - name: Configure documented Composer advisory range exceptions
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          path = Path("/tmp/anerp-audit/composer.json")
+          data = json.loads(path.read_text())
+          policy = data.setdefault("config", {}).setdefault("policy", {}).setdefault("advisories", {})
+          policy["ignore-id"] = {
+              "PKSA-4hy6-m98j-dz9f": {
+                  "reason": "Packagist Composer audit flattens the separate Laravel 12 and 13 affected ranges into an OR expression. OSV's ecosystem ranges show Laravel 13.46.0 is outside the affected 13.0.0..<13.27.0 range. OSV lockfile scanning remains a blocking gate.",
+                  "on-audit": True,
+                  "on-block": False
+              },
+              "PKSA-8qx3-n5y5-vvnd": {
+                  "reason": "Packagist Composer audit flattens separate legacy Laravel major ranges into an OR expression. OSV's ecosystem ranges show Laravel 13.46.0 is outside the affected legacy and 12.0.0..<12.1.1 ranges. OSV lockfile scanning remains a blocking gate.",
+                  "on-audit": True,
+                  "on-block": False
+              }
+          }
+          path.write_text(json.dumps(data, indent=4) + chr(10))
+          PY
+      - name: Install OSV Scanner
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.25'
+      - name: Install OSV Scanner CLI
+        run: |
+          go install github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.6.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: Scan locked PHP dependencies against OSV ecosystem ranges
+        run: osv-scanner scan source --lockfile=/tmp/anerp-audit/composer.lock
       - name: Audit locked dependencies
         run: composer audit --locked --no-interaction --working-dir=/tmp/anerp-audit
 

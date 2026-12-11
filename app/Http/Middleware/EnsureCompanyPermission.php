@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Support\CompanyAuthorizer;
+use App\Support\CompanyModuleCatalog;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -17,15 +18,37 @@ class EnsureCompanyPermission
         if (str_starts_with($routeName, 'mfa.')) return null;
         // Let the tenant-scoped controller look up sensitive resources first;
         // foreign IDs must return 404 before a role denial can reveal existence.
+        $viewPermissions = CompanyModuleCatalog::viewPermissionsForRequest($request);
+        if ($viewPermissions !== []) {
+            $firstSegment = explode('/', trim($path, '/'))[0] ?? '';
+            if ($firstSegment === 'reports' && str_contains($path, '/export')) return 'reports.export';
+            return $viewPermissions[0];
+        }
         if (in_array($routeName, ['finance.journals.post', 'payroll.approve'], true)) {
             return $routeName === 'finance.journals.post' ? 'finance.view' : 'payroll.view';
         }
         $segments = trim($path, '/') === '' ? [] : explode('/', trim($path, '/'));
         $first = $segments[0] ?? '';
 
+        // Separate departmental audit routes from Company Administration's full audit.
+        if ($first === 'audit') {
+            $scope = $segments[1] ?? '';
+            if ($scope === '') return '__audit_index__';
+            return in_array($scope, CompanyModuleCatalog::auditScopes(), true) ? 'audit.view.' . $scope : '__deny__';
+        }
+
+        // Normal create/update/delete rights come from the submodule CRUD
+        // matrix. Keep separate business permissions for approval/posting,
+        // leave decisions, reconciliation and other controlled workflow actions.
+        $crudScope = CompanyModuleCatalog::moduleScopeForPath($path);
+        $controlledOperation = preg_match('~/(approve|post|finalise|finalize|authorise|authorize|decision|reject|reverse|void|cancel|reconcile|refund|verify|activate|revoke|dispatch|fulfill|fulfil|receive|submit|match|run|rotate-endpoint|certify)(/|$)~i', $path) === 1;
+        if ($crudScope && !$controlledOperation && !str_contains($path, '/leave')) {
+            return null;
+        }
+
         // Utility pages are deliberately reachable while the licence is valid,
         // but are not assigned to an operational module.
-        if (in_array($first, ['', 'dashboard', 'help', 'mfa', 'profile', 'account', 'notifications', 'logout', 'license'], true)) {
+        if (in_array($first, ['', 'dashboard', 'help', 'mfa', 'profile', 'account', 'notifications', 'approvals', 'workspace', 'logout', 'license'], true)) {
             return null;
         }
 
@@ -97,12 +120,43 @@ class EnsureCompanyPermission
         return '__deny__';
     }
 
+    private function requireSubmodulePermissions(Request $request): void
+    {
+        foreach (CompanyModuleCatalog::viewPermissionsForRequest($request) as $viewPermission) {
+            CompanyAuthorizer::requirePermission($request, $viewPermission);
+        }
+
+        $crudPermission = CompanyModuleCatalog::crudPermissionForRequest($request);
+        if ($crudPermission !== null) {
+            CompanyAuthorizer::requirePermission($request, $crudPermission);
+        }
+    }
     public function handle(Request $request, Closure $next): Response
     {
+        $routeName = (string) ($request->route()?->getName() ?? '');
         $permission = $this->permissionFor($request);
-        if ($permission === null) return $next($request);
+        if ($permission === null) {
+            $this->requireSubmodulePermissions($request);
+            return $next($request);
+        }
         if ($permission === '__deny__') abort(403, 'This ERP route has not been mapped to a company permission.');
-        CompanyAuthorizer::requirePermission($request, $permission);
+        if ($permission === '__audit_index__') {
+            $scopes = array_map(static fn (string $scope): string => 'audit.view.' . $scope, CompanyModuleCatalog::auditScopes());
+            abort_unless(CompanyAuthorizer::hasAnyPermission($request, $scopes), 403, 'No audit departments have been assigned to your role.');
+        } else {
+            CompanyAuthorizer::requirePermission($request, $permission);
+        }
+        // These controlled actions resolve the resource within the active
+        // company/branch before checking the dedicated posting/approval
+        // permission in their controller. Do not pre-empt that tenant-safe
+        // lookup with a generic CRUD denial (which would leak existence via
+        // inconsistent 403/404 responses).
+        if (in_array($routeName, ['finance.journals.post', 'payroll.approve'], true)) {
+            return $next($request);
+        }
+
+        $crudPermission = CompanyModuleCatalog::crudPermissionForRequest($request);
+        if ($crudPermission !== null) CompanyAuthorizer::requirePermission($request, $crudPermission);
         return $next($request);
     }
 }

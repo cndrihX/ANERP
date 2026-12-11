@@ -39,7 +39,7 @@ SAFE_NAME="$(printf '%s' "$ANERP_ESXI_VM" | tr -cs 'A-Za-z0-9._-' '-')"
 OVA_PATH="$OUTPUT_DIR/$SAFE_NAME.ova"
 tar -cf "$OVA_PATH" -C "$EXPORT_DIR" "$OVF_FILE" "${OTHER_FILES[@]}"
 tar -tf "$OVA_PATH" >/dev/null
-sha256sum "$OVA_PATH" > "$OVA_PATH.sha256"
+(cd "$OUTPUT_DIR" && sha256sum "$(basename "$OVA_PATH")" > "$(basename "$OVA_PATH").sha256")
 
 echo "OVA created: $OVA_PATH"
 echo "SHA-256 recorded: $OVA_PATH.sha256"

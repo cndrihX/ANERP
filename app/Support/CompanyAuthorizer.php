@@ -127,7 +127,80 @@ class CompanyAuthorizer
             return true;
         }
 
-        return CompanyPermissionMap::allows($role, $permission, $companyId);
+        if (CompanyPermissionMap::allows($role, $permission, $companyId)) {
+            return true;
+        }
+
+        // CRUD Read is the canonical submodule-entry permission. The older
+        // module.view codes remain aliases for compatibility with existing
+        // controllers and links, so one role checkbox controls both checks.
+        $readAlias = self::readPermissionAlias($permission);
+        if ($readAlias !== null) {
+            $rolePermissions = CompanyRoleService::effectivePermissions($companyId, (string) $role);
+            if (in_array('*', $rolePermissions, true) || in_array($readAlias, $rolePermissions, true)) {
+                return true;
+            }
+        }
+
+        // Legacy controller guards are department boundaries only; the exact
+        // submodule and operation remain enforced by CompanyModuleCatalog.
+        if (!CompanyPermissionMap::isUserGrantable($permission)) return false;
+        $segments = explode('.', $permission);
+        $legacyModule = $segments[0] ?? '';
+        $verb = $segments[count($segments) - 1] ?? '';
+        $moduleMap = ['warehouse' => 'inventory', 'stock' => 'inventory', 'purchasing' => 'procurement', 'accounting' => 'finance'];
+        $module = $moduleMap[$legacyModule] ?? $legacyModule;
+        if (!in_array($module, ['inventory','procurement','finance','sales','hr','payroll','reports','merchandising'], true)) return false;
+
+        $permissions = CompanyRoleService::effectivePermissions($companyId, (string) $role);
+        if (in_array('*', $permissions, true)) return true;
+        $actions = match ($verb) {
+            'view' => ['read'],
+            'create' => ['create'],
+            'manage' => ['create','update','delete'],
+            'receive','dispatch','submit','fulfill','transfer','reconcile' => ['update'],
+            default => [],
+        };
+        foreach (CompanyModuleCatalog::all() as $moduleEntry) {
+            if ($moduleEntry['key'] !== $module) continue;
+            foreach ($moduleEntry['submodules'] as $submodule) {
+                foreach ($actions as $action) {
+                    if (in_array('crud.'.$module.'.'.$submodule['key'].'.'.$action, $permissions, true)) return true;
+                }
+                if ($verb === 'view') {
+                    $canonicalView = $module . '.' . $submodule['key'] . '.view';
+                    $legacyViews = $submodule['legacyView'] ?? [];
+                    if (in_array($canonicalView, $permissions, true)
+                        || (in_array($canonicalView, $submodule['view'] ?? [], true)
+                            && array_intersect($legacyViews, $permissions) !== [])) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private static function readPermissionAlias(string $permission): ?string
+    {
+        if (preg_match('/^crud\\.([a-z][a-z0-9_-]*)\\.([a-z][a-z0-9_-]*)\\.read$/', $permission, $match)) {
+            return $match[1] . '.' . $match[2] . '.view';
+        }
+        if (preg_match('/^([a-z][a-z0-9_-]*)\\.([a-z][a-z0-9_-]*)\\.view$/', $permission, $match)) {
+            return 'crud.' . $match[1] . '.' . $match[2] . '.read';
+        }
+        return null;
+    }
+
+    public static function hasAnyPermission(Request $request, array $permissions): bool
+    {
+        foreach ($permissions as $permission) if (self::hasPermission($request, $permission)) return true;
+        return false;
+    }
+
+    public static function requireAnyPermission(Request $request, array $permissions): void
+    {
+        abort_unless(self::hasAnyPermission($request, $permissions), 403, 'Your company role has no access to these audit scopes.');
     }
 
     public static function requirePermission(Request $request, string $permission): void

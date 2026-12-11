@@ -14,10 +14,14 @@ use Illuminate\Validation\ValidationException;
 
 final class CompanyRoleController extends Controller
 {
-    private function company(Request $request): object
+    private function company(Request $request, bool $manage = true): object
     {
-        CompanyAuthorizer::requirePermission($request, 'users.manage');
-        CompanyAuthorizer::requirePermission($request, 'roles.manage');
+        if ($manage) {
+            CompanyAuthorizer::requirePermission($request, 'users.manage');
+            CompanyAuthorizer::requirePermission($request, 'roles.manage');
+        } else {
+            CompanyAuthorizer::requirePermission($request, 'crud.company.roles.read');
+        }
         CompanyAuthorizer::requireCompanyWideAccess($request);
 
         $company = $request->attributes->get('activeCompany');
@@ -28,7 +32,7 @@ final class CompanyRoleController extends Controller
 
     public function index(Request $request)
     {
-        $company = $this->company($request);
+        $company = $this->company($request, false);
         CompanyRoleService::ensureDefaults((int) $company->id);
 
         $modules = CompanyModuleCatalog::all();
@@ -46,10 +50,10 @@ final class CompanyRoleController extends Controller
             'roles' => CompanyRoleService::definitions((int) $company->id),
             'modules' => $modules,
             'allPermissions' => CompanyPermissionMap::permissionCodes(),
-            'additionalPermissions' => array_values(array_diff(
+            'additionalPermissions' => array_values(array_filter(array_diff(
                 CompanyPermissionMap::permissionCodes(),
                 array_keys($catalogued)
-            )),
+            ), static fn (string $permission): bool => !str_starts_with($permission, 'crud.'))),
         ]);
     }
 
@@ -187,6 +191,7 @@ final class CompanyRoleController extends Controller
             ]);
         }
 
+        $data['permissions'][] = 'crud.configured';
         return $data;
     }
 

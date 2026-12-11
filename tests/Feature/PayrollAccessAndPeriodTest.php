@@ -144,7 +144,7 @@ final class PayrollAccessAndPeriodTest extends TestCase
     public function test_hr_employee_creation_persists_only_a_valid_company_member_login_link(): void
     {
         $company=Company::create(['name'=>'Employee Link Co','is_active'=>true]);
-        $hr=$this->member($company,'hr_manager','employee-link-hr');
+        $hr=$this->member($company,'hr_hod','employee-link-hr');
         $linked=$this->member($company,'employee','employee-link-user');
         $foreignCompany=Company::create(['name'=>'Foreign Link Co','is_active'=>true]);
         $foreignUser=$this->member($foreignCompany,'employee','foreign-link-user');
