@@ -10,6 +10,7 @@ use App\Models\Product;
 use App\Models\SalesOrder;
 use App\Models\Warehouse;
 use App\Services\PngProcurementTaxCalculator;
+use App\Services\MerchandisingPromotionResolver;
 use App\Support\CompanyAuthorizer;
 use App\Support\InventoryLedger;
 use Illuminate\Http\Request;
@@ -25,7 +26,7 @@ class SalesOrderController extends Controller
         CompanyAuthorizer::requirePermission($request, 'sales.view');
         $companyId = CompanyAuthorizer::activeCompanyId($request);
         $branchId = CompanyAuthorizer::activeBranchId($request);
-        $orders = SalesOrder::with(['customer', 'warehouse', 'lines.product', 'invoice', 'dispatches.lines.orderLine.product', 'dispatches.podAttachments', 'dispatches.variances.reporter', 'dispatches.variances.reviewer', 'dispatches.variances.sourceBin', 'dispatches.variances.quarantineBin', 'binAllocations.orderLine.product', 'binAllocations.warehouseBin'])
+        $orders = SalesOrder::with(['customer', 'warehouse', 'lines.product', 'lines.merchandisingCampaign', 'invoice', 'dispatches.lines.orderLine.product', 'dispatches.podAttachments', 'dispatches.variances.reporter', 'dispatches.variances.reviewer', 'dispatches.variances.sourceBin', 'dispatches.variances.quarantineBin', 'binAllocations.orderLine.product', 'binAllocations.warehouseBin'])
             ->where('company_id', $companyId)
             ->when($branchId, fn ($q) => $q->where('branch_id', $branchId))
             ->latest('order_date')->paginate(25);
@@ -159,14 +160,34 @@ class SalesOrderController extends Controller
                 $product=Product::where('company_id',$companyId)->where('is_active',true)->where('track_stock',true)->findOrFail($row['product_id']);
                 $listPrice=(float)$product->selling_price;
                 if($priceList){$configured=DB::table('customer_price_list_items')->where('company_id',$companyId)->where('price_list_id',$priceList->id)->where('product_id',$product->id)->value('unit_price');if($configured===null)throw ValidationException::withMessages(['lines'=>"No price configured for {$product->sku} in the customer price list."]);$listPrice=(float)$configured;}
+                $promotionResolver = app(MerchandisingPromotionResolver::class);
+                $promotion = $promotionResolver->bestForProduct(
+                    $companyId, $warehouse->branch_id ? (int) $warehouse->branch_id : null,
+                    (int) $product->id, (string) $data['order_date'], $listPrice
+                );
                 $submitted=round((float)$row['unit_price'],2);
-                if(abs($submitted-$listPrice)>0.005){CompanyAuthorizer::requirePermission($request,'sales.price.override');$listPrice=$submitted;}
+                $matchesListPrice = abs($submitted-$listPrice)<=0.005;
+                $matchesCampaignPrice = $promotion !== null && abs($submitted-(float)$promotion['price'])<=0.005;
+                if(!$matchesListPrice && !$matchesCampaignPrice){
+                    CompanyAuthorizer::requirePermission($request,'sales.price.override');
+                    $listPrice=$submitted;
+                    $promotion = $promotionResolver->bestForProduct(
+                        $companyId, $warehouse->branch_id ? (int) $warehouse->branch_id : null,
+                        (int) $product->id, (string) $data['order_date'], $listPrice
+                    );
+                }
                 $discount=round((float)($row['discount_percent']??0),2);
                 if($discount>(float)$customer->max_discount_percent+0.0001)throw ValidationException::withMessages(['lines'=>"Discount for {$product->sku} exceeds customer ceiling of {$customer->max_discount_percent}%."]);
-                $unitPrice=round($listPrice*(1-$discount/100),2);$net=round((float)$row['quantity']*$unitPrice,2);
+                $unitPrice=round($listPrice*(1-$discount/100),2);
+                $campaignId=null;
+                if($promotion !== null && (float)$promotion['price'] < $unitPrice-0.005){
+                    $unitPrice=round((float)$promotion['price'],2);
+                    $campaignId=(int)$promotion['campaign_id'];
+                }
+                $net=round((float)$row['quantity']*$unitPrice,2);
                 $tax=$calculator->domesticSupply($net,$data['gst_treatment'],(bool)$company->gst_registered);$quantity=round((float)$row['quantity'],3);
                 $gstTotal+=$tax['gst_amount'];$netTotal+=$net;$grossTotal+=$tax['total'];$gstRate=$tax['gst_rate'];
-                $order->lines()->create(['product_id'=>$product->id,'quantity'=>$quantity,'list_price'=>$listPrice,'discount_percent'=>$discount,'unit_price'=>$unitPrice,'net_amount'=>$net,'gst_rate'=>$tax['gst_rate'],'gst_amount'=>$tax['gst_amount'],'total_amount'=>$tax['total']]);
+                $order->lines()->create(['product_id'=>$product->id,'merchandising_campaign_id'=>$campaignId,'quantity'=>$quantity,'list_price'=>$listPrice,'discount_percent'=>$discount,'unit_price'=>$unitPrice,'net_amount'=>$net,'gst_rate'=>$tax['gst_rate'],'gst_amount'=>$tax['gst_amount'],'total_amount'=>$tax['total']]);
             }
             $order->update([
                 'net_amount' => round($netTotal, 2), 'gst_rate' => $gstRate,
@@ -257,6 +278,7 @@ class SalesOrderController extends Controller
             foreach ($document->lines as $line) {
                 DB::table('customer_invoice_lines')->insert([
                     'customer_invoice_id' => $invoice->id, 'sales_order_line_id' => $line->id,
+                        'merchandising_campaign_id' => $line->merchandising_campaign_id,
                     'product_id' => $line->product_id,
                     'description' => $line->product?->name ?? 'Sales item',
                     'quantity' => $line->quantity, 'unit_price' => $line->unit_price,
