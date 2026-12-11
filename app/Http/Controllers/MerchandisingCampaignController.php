@@ -172,8 +172,7 @@ final class MerchandisingCampaignController extends Controller
             $membership = $request->user()->companies()->where('companies.id', $companyId)->wherePivot('is_active', true)->first();
             $role = (string) ($membership?->pivot?->role_code ?? '');
             $needsApproval = $policy['approval_required'] ?? true;
-            $directRoles = $policy['direct_role_codes'] ?? ['owner', 'admin', 'merchandising_hod'];
-            if (!$needsApproval || in_array($role, $directRoles, true)) {
+            if (!$needsApproval) {
                 DB::table('merchandising_campaigns')->where('id', $campaign)->update([
                     'status' => 'approved', 'submitted_by' => $request->user()->id,
                     'submitted_at' => now(), 'approved_by' => $request->user()->id,
