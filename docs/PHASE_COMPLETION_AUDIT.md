@@ -1,76 +1,83 @@
-# ANERP phase completion audit — 9 December 2026
+# ANERP implementation and release audit — 11 December 2026
 
-This is the current mainline release register. “Merged” means the code is in \`main\`; it does not mean the system is production-certified. A phase is complete only after its exact-head tests, migrations, security checks, deployment smoke tests and applicable external acceptance gates pass.
+This register separates **code merged to main**, **automated verification**, and **external production acceptance**. A passing CI run proves the tested source and fixtures passed; it does not certify statutory compliance, a live payment provider, or a real VMware installation.
 
-## Repository state
+## Repository and release state
 
-- Repository: \`casndrih/ANERP\`.
-- Default branch: \`main\`.
-- Phases 1–8 are implemented in mainline. Phase 7 was merged in PR #13 and Phase 8 in PR #14.
-- Phase 9 procurement and Phase 10 sales/receivables/POS are being integrated together in clean mainline PR #15. They are not yet merged.
-- The old Phase 9/10 feature-stack history was not force-merged. A clean integration branch was created from current main and only its Phase 9/10 code delta was applied.
-- Phase 1 clean-install/deployment workflow validates scripts, Compose, clean install, migrations, upgrade backups, restore drill, HTTP health and mock OVF-to-OVA packaging. A mocked export is not a real ESXi export.
-- The latest Phase 9/10 application run previously passed 176 tests and failed 5; the failures exposed an unnetted AP/AR ageing report and one incomplete Section 65A test fixture. The report now nets posted customer receipts, customer credits, supplier payments, supplier credits and supplier stock-return credits. The Section 65A fixture now includes its required creator. A new exact-head CI run is in progress; do not mark Phase 9/10 complete until it is green.
+- Canonical OVA repository: [cndrihX/ANERP](https://github.com/cndrihX/ANERP), branch `main`.
+- Central Web platform: [cndrihX/ANERP-WEB](https://github.com/cndrihX/ANERP-WEB).
+- OVA hardening PR #1 was merged to `main` as `14bdef66fe6a1e91edecac186941da2a9dd3b924`.
+- The hardening change includes company-scoped role/CRUD administration, approval-stage enforcement and replay, actor-attributed immutable audit, created-record Eloquent snapshots, account archive/offboarding safeguards, notification delivery retry/receipt handling, system-operation controls, and personal workspace favourites.
+- The Phase 9 procurement/tax workflows and Phase 10 sales/receivables/POS workflows are in `main`; the former Phase 9/10 stack has been reconciled with the current mainline rather than force-merging unrelated branch history.
 
-## Phase status
+## Exact-head automated verification
 
-### Phases 1–3 — foundation, authentication/tenancy and inventory/procurement foundation
-**Merged to main.** Includes Laravel/Compose deployment, first-owner setup, authentication, company membership, tenant isolation, product catalogue, suppliers, warehouses, stock ledger, inter-warehouse transfers, purchase orders and goods receipt.
+The merged hardening head `fe53f55ff1acfec2d8fad01638bf5f73561d33fb` passed:
 
-**Remaining release gates:** real ESXi export/import and recovery drill; opening-data migration and reconciliation; full company/branch permission review; operational user acceptance; workload sizing and production security testing.
+- **Application and tenant/reporting suite:** 241 tests, 2,204 assertions.
+- **Container build:** successful.
+- **Deployment image build:** successful.
+- **Security workflow:** PHP dependency audit, secret scan and container vulnerability scan successful.
+- **Foundation/deployment workflow:** deployment-script validation, Compose validation, encrypted appliance-backup packaging, isolated restore verification, mock OVF-to-OVA export/checksum, safe mock ESXi OVA import, clean bootstrap, fresh-database migrations, repeat-bootstrap credential preservation, upgrade backup, database restore drill, upgrade-failure recovery, migration status and HTTP `/up` health check all passed.
 
-### Phase 4 — HR and PNG payroll
-**Merged to main.** Includes employee records, attendance, leave, payroll runs, PNG PAYE/superannuation calculations, maker-checker approval and payslips. Phase 4 follow-up safeguards (employee login links, duplicate-period protection, leave and payroll approval locks) are included in PR #11.
+The ESXi export/import checks above use a mocked `govc` fixture. They verify script behaviour and package structure; they are **not** a real hypervisor export, import or boot test.
 
-**Remaining release gates:** independent PNG payroll-adviser review of statutory edge cases; annual and special-case calculations; real payment/remittance integration; year-to-date reconciliation and payroll UAT.
+## Implemented phases in main
 
-### Phase 5 — finance and accounting
-**Merged to main.** Includes PGK chart of accounts, balanced double-entry journals, maker-checker posting, supplier bills, customer invoices, bank transactions/reconciliation and supplier payment allocations/posting.
+### Phases 1–3 — platform foundation, authentication/tenancy, inventory and procurement foundation
+Laravel/Compose deployment, PostgreSQL and Redis, bootstrap/upgrade, first-owner setup, company membership and tenant boundaries, product catalogue, suppliers, warehouses, stock ledger, transfers, purchase orders and goods receipt.
 
-**Remaining release gates:** fixed assets/depreciation, budgets/cost centres, period locks and year-end close, complete tax adjustments and filing, bank-feed integrations, accountant review and opening-balance reconciliation.
+### Phase 4 — HR and PNG payroll foundation
+Employee records, attendance, leave, payroll runs, PNG PAYE/superannuation calculations, approvals and payslips, with role and period safeguards.
+
+### Phase 5 — finance and accounting foundation
+PGK chart of accounts, balanced double-entry journals, maker-checker posting, supplier bills, customer invoices, bank transactions/reconciliation and supplier payments/allocations.
 
 ### Phase 6 — reporting and analytics
-**Merged to main.** Includes company/branch-scoped trial balance, profit and loss, balance sheet, bank-linked cash movement, AP/AR ageing, approved payroll and inventory movement reports, CSV export and report-role authorization. PR #12 passed application tests, container builds, clean install, migrations, backup/restore and mock OVA packaging checks before merge.
+Company/branch-scoped trial balance, P&L, balance sheet, bank movement, AP/AR ageing, payroll and inventory reports, CSV export and report-role authorization.
 
-**Remaining release gates:** XLSX/PDF and scheduled delivery, classified cash-flow reporting, saved filters/consolidation where required, accountant verification against production ledgers.
-
-### Phase 7 — production readiness and security baseline
-**Merged to main (PR #13).** Includes deny-by-default permissions, TOTP MFA and recovery codes, company membership/invitations/administration, branch access and attribution, append-only audit protection, branch-aware payroll/inventory journals, security scans and backup/restore runbook. CI, secret scan, PHP dependency audit, container vulnerability scan, image builds and the clean-install/backup-restore/health smoke test passed before merge.
-
-**Remaining release gates:** independent penetration test, monitoring/alerting, private-storage and backup operations, secret rotation, RPO/RTO exercise, production load test, operator training and formal user acceptance.
+### Phase 7 — production-readiness and security baseline
+Deny-by-default permissions, TOTP MFA/recovery codes, company membership/invitations/administration, branch access/attribution, append-only audit, security checks and backup/restore runbook.
 
 ### Phase 8 — inventory valuation and stock-count controls
-**Merged to main (PR #14).** Includes FIFO and moving weighted-average valuation, receipt cost layers, exact movement values, historical cost-balance initialization, valuation-policy lock after stock activity, stock-count drafts/stale-count checks and independent variance approval/GL posting. The Phase 8 exact-head run passed the 70-test application suite, builds, dependency and secret scans, Trivy scan and clean-install/migration/backup/restore smoke test before merge.
-
-**Remaining release gates:** physical opening-stock count and value reconciliation, inventory subledger-to-GL reconciliation, valuation cutover rehearsal, batch/lot/serial/expiry tracking as needed, and accountant/stock-controller sign-off.
+FIFO and moving-weighted-average costing, receipt cost layers, valued movements, historical cost initialization, valuation-policy locks, stock counts, stale-count checks and independent variance approval/GL posting.
 
 ### Phase 9 — procurement and PNG tax controls
-**In clean mainline PR #15; not yet merged.** Includes PO/receipt/supplier invoice matching, GRNI clearance, landed-cost allocation, supplier expense and stock-return credits, Customs-assessment capture, domestic/import GST evidence controls, Section 65A supplier withholding/remittance, customer GST withholding certificates and G1 return preparation. AP/AR ageing has been updated to net posted receipts, supplier/customer credits and supplier stock returns.
-
-**External limitations:** no automated IRC/ITAS electronic filing; G1/Section 65A snapshots require accountant review. Customs HS classification and assessed rates must be verified by the authorised importer/customs broker. Supplier advice and statutory filing are not performed automatically.
+PO/receipt/supplier invoice matching, GRNI clearance, landed-cost allocation, supplier expense and stock-return credits, Customs assessment capture, domestic/import GST evidence, Section 65A supplier withholding/remittance, customer GST withholding certificates and G1 return preparation. AP/AR ageing nets posted receipts, credits, supplier payments and supplier stock returns.
 
 ### Phase 10 — sales, POS and customer receivables
-**Included in PR #15 with Phase 9; not yet merged.** Includes customer receipts/allocations/advances/reversals, customer credit notes/refunds, customer credit limits/holds, multi-currency invoice/receipt snapshots and realised FX entries, sales orders, POS till/cash controls, provider-neutral EFTPOS settlement/reversal records, dispatch/delivery runs, POD evidence, customer statements/reminders, warehouse bins/barcodes, cycle counts, quarantine, and replenishment. Resellable returns restore FIFO source-layer costs where provenance is available; ambiguous legacy values are blocked rather than guessed.
+Customer receipts/allocations/advances/reversals, credit notes/refunds, credit limits/holds, multi-currency invoice/receipt snapshots and realised FX, sales orders, POS till/cash controls, provider-neutral EFTPOS settlement/reversal records, dispatch/delivery runs, proof-of-delivery evidence, statements/reminders, warehouse bins/barcodes, cycle counts, quarantine and replenishment.
 
-**External limitations:** named acquirer/bank APIs and live terminal authorisation/reversal require provider specs, credentials and sandbox certification. Local HMAC JSON adapter certification is not live-terminal certification. POD image uploads are evidence files, not cryptographic signatures. Mail delivery, private-storage retention/malware scanning and production UAT require deployment configuration.
+These are implemented source workflows with automated tests. Their presence must not be read as evidence that every third-party integration or business acceptance scenario has been completed.
 
-## Production and OVA status
+## Remaining product implementation gaps
 
-- The OVA script validates and packages an export from an existing, powered-off ANERP VM via \`govc\`.
-- CI has verified mock OVF-to-OVA packaging and checksum generation.
-- No real OVA has been exported or imported, and no live ESXi deployment has been performed in this session because target ESXi/vCenter access and authorised credentials were not available.
-- Before production: export from the actual VM, import into a separate ESXi inventory, verify guest hardware/network, boot, database persistence, backup/restore and rollback, then perform workload and security acceptance.
+The current OVA does **not** include executable end-to-end product modules for:
+- Manufacturing, MPS/MRP, work orders, capacity and WIP.
+- Fixed-asset lifecycle, facilities, preventive maintenance, field service and rental.
+- A full CRM/customer pipeline, customer self-service portal or e-commerce suite.
+- Cognos-equivalent self-service semantic BI, governed metric designer and scheduled analytics.
+- A complete integration hub with customer-managed API credentials, mapping, event replay and integration-health console.
+- A general user-designed event/condition task engine and unified cross-module task inbox.
+- Advanced warehouse execution such as wave/batch picking, directed put-away, and complete lot/serial/expiry traceability.
 
-## Final release gates
+These remain roadmap items. Do not expose them as finished capabilities in sales material or the Web evaluation.
 
-- [ ] PR #15 exact-head application tests pass.
-- [ ] All Phase 9/10 migrations apply on a clean PostgreSQL database.
-- [ ] Docker application and Nginx images build; dependency, secret and container vulnerability checks pass.
-- [ ] Clean bootstrap, repeat bootstrap, upgrade backup, backup restore drill and HTTP health checks pass.
-- [ ] Tenant/branch, maker-checker, AP/AR, GST, Section 65A, sales returns, POS/EFTPOS and stock valuation tests pass.
-- [ ] Accountant/payroll/tax adviser and customs broker review completed for applicable PNG rules.
-- [ ] Acquirer/terminal sandbox and live credentials supplied and tested if EFTPOS live processing is required.
-- [ ] Private storage, SMTP, monitoring, security testing, restore and load acceptance completed.
-- [ ] Actual OVA exported/imported and target ESXi boot/persistence/recovery validated.
+## External production acceptance still required
 
-Do not describe ANERP as production-ready or the OVA as deployed until the applicable external acceptance gates are evidenced.
+- Actual export of the powered-off OVA from the target VM, import into a separate ESXi inventory, guest hardware/network validation, first boot, persistence, rollback and real backup/restore drill. No live ESXi/vCenter operation was performed in this verification.
+- Independent PNG accountant/payroll/tax-adviser review of PAYE, superannuation, GST, Section 65A and G1 calculations/forms against current guidance and representative company cases. The software does not electronically file with IRC/ITAS.
+- Named PNG EFTPOS/acquirer specifications, sandbox credentials, signing and terminal certification for live authorisation/reversal. The provider-neutral/local HMAC adapter is not live acquirer certification.
+- Live SMTP/SMS credentials and provider callback configuration, including accepted delivery and failure/retry reconciliation tests. Code-level notification retry and receipt handling do not prove delivery by a real provider.
+- Production private-storage/retention/malware scanning, monitoring/alerting, secret rotation, independent penetration test, load test, RPO/RTO exercise, user training and formal customer UAT.
+- Opening stock/balance migration and subledger-to-GL reconciliation with accountant and stock-controller sign-off.
+
+## Audit and verification boundaries
+
+Created-record snapshots capture tenant-owned Eloquent models with a matching `company_id`; bound-record update/delete snapshots are captured separately. Raw query-builder/SQL writes, models without a direct `company_id`, and application relationships without SQL foreign keys still require explicit audit hooks and route-level tests. Do not infer historical journal creators where source evidence does not establish them.
+
+The audit log redacts sensitive payroll, banking, tax, identity and health information. Encrypted account archives serve a different purpose: they preserve the authorised restore data while filtering authentication credentials/tokens. Archive decryption and restoration remain restricted to authorised company administrators and the configured application encryption key.
+
+## Release position
+
+The exact tested hardening commit passed its application, image, security and clean-install/restore smoke workflows before merge. This is a strong source-level and automated deployment baseline, **not** production certification. Do not claim ANERP is production-certified, legally certified, or deployed on ESXi until the external acceptance evidence above is complete.
