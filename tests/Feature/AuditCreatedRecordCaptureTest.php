@@ -36,6 +36,7 @@ final class AuditCreatedRecordCaptureTest extends TestCase
             'medical_diagnosis' => 'Private medical detail',
         ]);
         $request->attributes->set('activeCompany', $company);
+        $this->actingAs($user);
         $request->setUserResolver(static fn () => $user);
         $request->setRouteResolver(static fn () => null);
         self::assertSame('POST', $request->method());
