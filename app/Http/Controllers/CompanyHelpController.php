@@ -220,11 +220,11 @@ final class CompanyHelpController extends Controller
                 'permissions' => ['procurement.view', 'procurement.orders.view', 'procurement.suppliers.view'],
                 'purpose' => 'Create and approve a purchase, receive the actual goods, match the supplier invoice and prepare payment.',
                 'steps' => [
-                    ['label' => 'Check the supplier record', 'route' => 'procurement.suppliers.index'],
-                    ['label' => 'Create and submit the purchase order', 'route' => 'procurement.orders.index'],
-                    ['label' => 'Receive goods and record discrepancies', 'route' => 'procurement.orders.index'],
-                    ['label' => 'Match the supplier invoice', 'route' => 'procurement.matching.index'],
-                    ['label' => 'Prepare and post supplier payment', 'route' => 'finance.payments.index'],
+                    ['label' => 'Check the supplier record', 'route' => 'procurement.suppliers.index', 'permission' => 'procurement.suppliers.view'],
+                    ['label' => 'Create and submit the purchase order', 'route' => 'procurement.orders.index', 'permission' => 'procurement.orders.view'],
+                    ['label' => 'Receive goods and record discrepancies', 'route' => 'procurement.orders.index', 'permission' => 'procurement.orders.view'],
+                    ['label' => 'Match the supplier invoice', 'route' => 'procurement.matching.index', 'permission' => 'procurement.matching.view'],
+                    ['label' => 'Prepare and post supplier payment', 'route' => 'finance.payments.index', 'permission' => 'finance.payments.view'],
                 ],
             ],
             [
@@ -234,12 +234,12 @@ final class CompanyHelpController extends Controller
                 'permissions' => ['sales.view', 'sales.orders.view', 'sales.pos.view'],
                 'purpose' => 'Check customer terms and price, fulfil the order, collect the money and reconcile the receipt.',
                 'steps' => [
-                    ['label' => 'Review customer price lists', 'route' => 'sales.price-lists.index'],
-                    ['label' => 'Create and submit sales orders', 'route' => 'sales.orders.index'],
-                    ['label' => 'Run a point-of-sale transaction', 'route' => 'sales.pos.index'],
-                    ['label' => 'Plan delivery and record proof of delivery', 'route' => 'sales.delivery-runs.index'],
-                    ['label' => 'Record and allocate customer receipts', 'route' => 'finance.receipts.index'],
-                    ['label' => 'Send statements and reminders', 'route' => 'finance.customer-reminders.index'],
+                    ['label' => 'Review customer price lists', 'route' => 'sales.price-lists.index', 'permission' => 'sales.pricing.view'],
+                    ['label' => 'Create and submit sales orders', 'route' => 'sales.orders.index', 'permission' => 'sales.orders.view'],
+                    ['label' => 'Run a point-of-sale transaction', 'route' => 'sales.pos.index', 'permission' => 'sales.pos.view'],
+                    ['label' => 'Plan delivery and record proof of delivery', 'route' => 'sales.delivery-runs.index', 'permission' => 'sales.delivery.view'],
+                    ['label' => 'Record and allocate customer receipts', 'route' => 'finance.receipts.index', 'permission' => 'finance.receipts.view'],
+                    ['label' => 'Send statements and reminders', 'route' => 'finance.customer-reminders.index', 'permission' => 'finance.statements.view'],
                 ],
             ],
             [
@@ -249,11 +249,11 @@ final class CompanyHelpController extends Controller
                 'permissions' => ['inventory.view', 'inventory.products.view', 'inventory.movements.view'],
                 'purpose' => 'Maintain product and warehouse setup, trace stock movement, count physical stock and resolve controlled variances.',
                 'steps' => [
-                    ['label' => 'Maintain the product catalogue', 'route' => 'inventory.products.index'],
-                    ['label' => 'Confirm warehouse setup', 'route' => 'inventory.warehouses.index'],
-                    ['label' => 'Review stock movements', 'route' => 'inventory.movements.index'],
-                    ['label' => 'Create and submit stock counts', 'route' => 'inventory.counts.index'],
-                    ['label' => 'Reconcile stock transfers', 'route' => 'inventory.transfers.reconciliation'],
+                    ['label' => 'Maintain the product catalogue', 'route' => 'inventory.products.index', 'permission' => 'inventory.products.view'],
+                    ['label' => 'Confirm warehouse setup', 'route' => 'inventory.warehouses.index', 'permission' => 'inventory.warehouses.view'],
+                    ['label' => 'Review stock movements', 'route' => 'inventory.movements.index', 'permission' => 'inventory.movements.view'],
+                    ['label' => 'Create and submit stock counts', 'route' => 'inventory.counts.index', 'permission' => 'inventory.counts.view'],
+                    ['label' => 'Reconcile stock transfers', 'route' => 'inventory.transfers.reconciliation', 'permission' => 'inventory.transfers.view'],
                 ],
             ],
             [
@@ -263,10 +263,10 @@ final class CompanyHelpController extends Controller
                 'permissions' => ['hr.view', 'payroll.view', 'payroll.runs.view'],
                 'purpose' => 'Maintain the employee source record, attendance/leave inputs, prepare payroll and obtain independent approval.',
                 'steps' => [
-                    ['label' => 'Maintain employee records', 'route' => 'hr.index'],
-                    ['label' => 'Review attendance', 'route' => 'hr.attendance.index'],
-                    ['label' => 'Review leave requests', 'route' => 'hr.leave.index'],
-                    ['label' => 'Prepare and review the payroll run', 'route' => 'payroll.index'],
+                    ['label' => 'Maintain employee records', 'route' => 'hr.index', 'permission' => 'hr.people.view'],
+                    ['label' => 'Review attendance', 'route' => 'hr.attendance.index', 'permission' => 'hr.attendance.view'],
+                    ['label' => 'Review leave requests', 'route' => 'hr.leave.index', 'permission' => 'hr.leave.view'],
+                    ['label' => 'Prepare and review the payroll run', 'route' => 'payroll.index', 'permission' => 'payroll.runs.view'],
                 ],
             ],
             [
@@ -276,24 +276,25 @@ final class CompanyHelpController extends Controller
                 'permissions' => ['finance.view', 'finance.overview.view'],
                 'purpose' => 'Review source postings, reconcile banking and tax control accounts, then produce period reports.',
                 'steps' => [
-                    ['label' => 'Open the finance workspace', 'route' => 'finance.index'],
-                    ['label' => 'Review bank and EFTPOS reconciliation', 'route' => 'finance.eftpos-reconciliation.index'],
-                    ['label' => 'Review GST summary and returns', 'route' => 'finance.gst-returns.index'],
-                    ['label' => 'Review Section 65A withholding', 'route' => 'finance.section65a.index'],
-                    ['label' => 'Generate management reports', 'route' => 'reports.index'],
+                    ['label' => 'Open the finance workspace', 'route' => 'finance.index', 'permission' => 'finance.overview.view'],
+                    ['label' => 'Review bank and EFTPOS reconciliation', 'route' => 'finance.eftpos-reconciliation.index', 'permission' => 'finance.banking.view'],
+                    ['label' => 'Review GST summary and returns', 'route' => 'finance.gst-returns.index', 'permission' => 'finance.gst-returns.view'],
+                    ['label' => 'Review Section 65A withholding', 'route' => 'finance.section65a.index', 'permission' => 'finance.section-65a.view'],
+                    ['label' => 'Generate management reports', 'route' => 'reports.index', 'permission' => 'reports.overview.view'],
                 ],
             ],
         ];
 
-        $workflowGuides = collect($workflowGuides)->filter(function (array $guide) use ($request): bool {
-            return CompanyAuthorizer::hasAnyPermission($request, $guide['permissions']);
-        })->map(function (array $guide) use ($link): array {
-            $guide['steps'] = collect($guide['steps'])->map(function (array $step) use ($link): ?array {
-                return $link($step['route'], $step['label']);
-            })->filter()->values()->all();
+        $workflowGuides = collect($workflowGuides)->map(function (array $guide) use ($request, $link): array {
+            $guide['steps'] = collect($guide['steps'])
+                ->filter(static fn (array $step): bool => CompanyAuthorizer::hasPermission($request, $step['permission']))
+                ->map(static fn (array $step): ?array => $link($step['route'], $step['label']))
+                ->filter()
+                ->values()
+                ->all();
 
             return $guide;
-        })->values();
+        })->filter(static fn (array $guide): bool => $guide['steps'] !== [])->values();
 
         return view('help.index', [
             'topics' => $topics,
