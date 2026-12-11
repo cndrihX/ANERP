@@ -69,7 +69,7 @@ class AppServiceProvider extends ServiceProvider
                 return;
             }
 
-            $writes = $request->attributes->get('anerp.audit.database_writes', []);
+            $writes = $request->attributes->get('anerp.audit.database_write_attempts', []);
             $key = $operation . ':' . ($table ?? 'unknown');
             if (!isset($writes[$key])) {
                 $writes[$key] = [
@@ -89,7 +89,7 @@ class AppServiceProvider extends ServiceProvider
             if (count($writes[$key]['fingerprints']) < 5 && !in_array($fingerprint, $writes[$key]['fingerprints'], true)) {
                 $writes[$key]['fingerprints'][] = $fingerprint;
             }
-            $request->attributes->set('anerp.audit.database_writes', $writes);
+            $request->attributes->set('anerp.audit.database_write_attempts', $writes);
         });
 
         Event::listen('eloquent.created: *', static function (string $eventName, array $models): void {
