@@ -1,0 +1,7 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ANERP scheduled jobs</title><script src="https://cdn.tailwindcss.com"></script></head>
+<body class="min-h-screen bg-slate-100 p-4 text-slate-900 md:p-8"><main class="mx-auto max-w-6xl space-y-5">
+<header class="rounded-3xl bg-white p-6 shadow-sm"><a href="{{ route('company.system-settings.index') }}" class="text-sm text-blue-600">← System settings</a><h1 class="mt-2 text-2xl font-bold">Scheduled jobs / cron</h1><p class="mt-1 text-sm text-slate-500">{{ $company->name }} · Laravel scheduler status</p></header>
+<section class="rounded-2xl border border-blue-100 bg-blue-50 p-4 text-sm text-blue-900">The OVA runs a dedicated scheduler service in Docker Compose. Schedule times use Pacific/Port_Moresby (PNG time). The 00:20 maintenance job requires a successful same-day verified database backup.</section>
+<section class="rounded-3xl bg-white p-6 shadow-sm"><h2 class="font-semibold">Registered schedule</h2><pre class="mt-4 max-h-[65vh] overflow-auto whitespace-pre-wrap rounded-xl bg-slate-950 p-4 text-xs text-slate-100">{{ $output ?: 'No schedule entries registered.' }}</pre><p class="mt-3 text-xs text-slate-500">For host-level cron and service state, inspect the OVA system journal and Docker Compose scheduler container. This panel reports Laravel's registered task schedule, not proof that the container is currently running.</p></section>
+</main></body></html>

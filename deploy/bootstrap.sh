@@ -15,6 +15,23 @@ if [[ ! -f .env ]]; then
   echo "Created .env from .env.example."
 fi
 
+# Prepare the optional external account archive directory. PHP-FPM runs as
+# www-data (UID 33) in the OVA app container; the external archive option is
+# writable only when the host bind-mount permissions grant that UID access.
+ARCHIVE_HOST_PATH="$(grep -m1 '^ANERP_ARCHIVE_HOST_PATH=' .env | cut -d= -f2- || true)"
+ARCHIVE_HOST_PATH="${ARCHIVE_HOST_PATH:-./data/account-archives}"
+if [[ "$ARCHIVE_HOST_PATH" != /* ]]; then
+  ARCHIVE_HOST_PATH="$ROOT_DIR/$ARCHIVE_HOST_PATH"
+fi
+mkdir -p "$ARCHIVE_HOST_PATH"
+if [[ "$(id -u)" -eq 0 ]]; then
+  chown 33:33 "$ARCHIVE_HOST_PATH"
+  chmod 0700 "$ARCHIVE_HOST_PATH"
+else
+  echo "External archive path: $ARCHIVE_HOST_PATH"
+  echo "Before selecting External in ANERP, ensure the host directory is writable by container UID 33 (www-data)."
+fi
+
 DB_SECRET="$(openssl rand -hex 32)"
 export DB_SECRET
 python3 - <<'PY'

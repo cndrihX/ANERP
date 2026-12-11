@@ -27,6 +27,15 @@ final class CompanyRoleService
                 'updated_at' => $now,
             ]);
         }
+
+        // Upgrade each existing tenant role once without replacing any grant.
+        // Legacy module permissions are mapped to conservative CRUD defaults.
+        foreach (DB::table('company_roles')->where('company_id', $companyId)->get() as $row) {
+            $permissions = is_array($row->permissions) ? $row->permissions : (json_decode((string) $row->permissions, true) ?: []);
+            if (in_array('*', $permissions, true) || in_array('crud.configured', $permissions, true)) continue;
+            $permissions = array_values(array_unique(array_merge($permissions, CompanyModuleCatalog::defaultCrudPermissions($permissions), ['crud.configured'])));
+            DB::table('company_roles')->where('id', $row->id)->update(['permissions' => json_encode($permissions), 'updated_at' => $now]);
+        }
     }
 
     /** @return list<array<string, mixed>> */
@@ -50,7 +59,7 @@ final class CompanyRoleService
                     'code' => (string) $row->role_code,
                     'name' => (string) $row->name,
                     'description' => (string) ($row->description ?? ''),
-                    'permissions' => array_values(array_unique($permissions)),
+                    'permissions' => array_values(array_unique(array_filter($permissions, static fn (string $permission): bool => $permission !== 'crud.configured'))),
                     'is_system' => (bool) $row->is_system,
                     'is_active' => (bool) $row->is_active,
                 ];
@@ -89,6 +98,11 @@ final class CompanyRoleService
     public static function tenantPermissions(int $companyId, string $roleCode): ?array
     {
         $request = app('request');
+        $catalogReadyKey = 'anerp.company-role-catalog-ready.' . $companyId;
+        if (!$request->attributes->get($catalogReadyKey, false)) {
+            self::ensureDefaults($companyId);
+            $request->attributes->set($catalogReadyKey, true);
+        }
         $cacheKey = 'anerp.company-role.' . $companyId . '.' . $roleCode;
         if ($request->attributes->has($cacheKey)) {
             return $request->attributes->get($cacheKey);
@@ -106,7 +120,7 @@ final class CompanyRoleService
         }
 
         $permissions = is_array($raw) ? $raw : (json_decode((string) $raw, true) ?: []);
-        $permissions = array_values(array_unique(array_filter($permissions, 'is_string')));
+        $permissions = array_values(array_unique(array_filter($permissions, static fn ($permission): bool => is_string($permission) && $permission !== 'crud.configured')));
         $request->attributes->set($cacheKey, $permissions);
 
         return $permissions;
@@ -149,7 +163,11 @@ final class CompanyRoleService
         $known = [
             'owner' => 'Company Owner',
             'admin' => 'Company Administrator',
+            'company_admin' => 'Scoped Company Administrator',
             'it_manager' => 'IT Manager',
+            'audit_hod' => 'Audit HOD',
+            'audit_manager' => 'Audit Manager',
+            'audit_staff' => 'Audit Staff',
             'finance_hod' => 'Finance HOD',
             'finance_manager_gl' => 'Finance Manager - General Ledger',
             'finance_manager_ap' => 'Finance Manager - Accounts Payable',
@@ -194,7 +212,11 @@ final class CompanyRoleService
         return match ($code) {
             'owner' => 'Full company ownership and administration. Keep at least one active owner.',
             'admin' => 'Company-wide administration delegated by a company owner.',
-            'it_manager' => 'Company-wide IT administration, user and role management, security settings and audit visibility.',
+            'company_admin' => 'Company administration with access limited to the registered module, CRUD, approval and system permissions assigned to this role.',
+            'it_manager' => 'Company-wide IT administration, user and role management, security settings and scoped system audit visibility.',
+            'audit_hod' => 'Read-only access to all configured departmental audit investigations.',
+            'audit_manager' => 'Read-only access to assigned operational departmental audit investigations.',
+            'audit_staff' => 'Read-only access to the limited audit departments granted by the company.',
             'finance_hod' => 'Finance leadership, financial posting, reconciliation and authorised FX and supplier invoice approvals.',
             'hr_hod' => 'Human Resources leadership, employee administration and leave approvals.',
             'payroll_hod' => 'Payroll leadership, payroll processing and payroll approvals.',

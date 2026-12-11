@@ -1,7 +1,10 @@
 FROM composer:2 AS composer-bin
 FROM php:8.4-fpm-bookworm AS app
 
-RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends git unzip libpq-dev libzip-dev libicu-dev libonig-dev \
+RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends git unzip curl gnupg ca-certificates iputils-ping dnsutils libpq-dev libzip-dev libicu-dev libonig-dev \
+ && curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | gpg --dearmor -o /usr/share/keyrings/postgresql.gpg \
+ && echo 'deb [signed-by=/usr/share/keyrings/postgresql.gpg] https://apt.postgresql.org/pub/repos/apt bookworm-pgdg main' > /etc/apt/sources.list.d/pgdg.list \
+ && apt-get update && apt-get install -y --no-install-recommends postgresql-client-17 \
  && docker-php-ext-install pdo_pgsql pgsql intl mbstring bcmath opcache zip \
  && pecl install redis && docker-php-ext-enable redis \
  && rm -rf /var/lib/apt/lists/*

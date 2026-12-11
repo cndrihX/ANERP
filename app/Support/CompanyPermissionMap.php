@@ -23,7 +23,7 @@ final class CompanyPermissionMap
 
     public static function permissionCodes(): array
     {
-        $codes = array_values(array_unique(array_merge(self::KNOWN_PERMISSIONS, CompanyModuleCatalog::permissionCodes())));
+        $codes = array_values(array_unique(array_merge(self::KNOWN_PERMISSIONS, CompanyModuleCatalog::permissionCodes(), CompanyModuleCatalog::crudPermissionCodes())));
         sort($codes);
         return $codes;
     }
@@ -44,6 +44,12 @@ final class CompanyPermissionMap
         'sales.pricing.manage', 'sales.price.override',
         'hr.view', 'hr.manage', 'hr.leave.submit', 'hr.leave.approve',
         'company.settings.manage',
+        'system.backup.run', 'system.database.restore', 'system.database.repair', 'system.cache.clear',
+        'system.network.diagnostics', 'system.network.configure', 'system.license.revalidate', 'system.logs.view', 'system.scheduler.view', 'system.users.delete',
+        'approval.inbox', 'approval.policies.manage', 'approval.manage.finance', 'approval.manage.hr', 'approval.manage.payroll',
+        'approval.manage.sales', 'approval.manage.inventory', 'approval.manage.procurement',
+        'audit.view.finance', 'audit.view.hr', 'audit.view.payroll', 'audit.view.sales',
+        'audit.view.inventory', 'audit.view.procurement', 'audit.view.users', 'audit.view.system', 'audit.view.reports',
         'payroll.view', 'payroll.create', 'payroll.approve',
         'reports.view', 'reports.export', 'users.manage', 'roles.manage', 'audit.view',
     ];
@@ -63,15 +69,25 @@ final class CompanyPermissionMap
         'roles.manage',
         'audit.view',
         'company.settings.manage',
+        'system.backup.run', 'system.database.restore', 'system.database.repair', 'system.cache.clear',
+        'system.network.diagnostics', 'system.network.configure', 'system.license.revalidate', 'system.logs.view', 'system.scheduler.view', 'system.users.delete',
+        'approval.policies.manage',
+        'approval.manage.finance', 'approval.manage.hr', 'approval.manage.payroll',
+        'approval.manage.sales', 'approval.manage.inventory', 'approval.manage.procurement',
     ];
 
     private const ROLE_PERMISSIONS = [
         'owner' => self::ALL,
         'admin' => self::ALL,
-        'it_manager' => ['company.settings.manage', 'users.manage', 'roles.manage', 'audit.view', 'reports.view', 'reports.export'],
+        'company_admin' => ['users.manage', 'roles.manage', 'company.settings.manage', 'approval.policies.manage', 'system.backup.run', 'system.database.restore', 'system.database.repair', 'system.cache.clear', 'system.network.diagnostics', 'system.network.configure', 'system.license.revalidate', 'system.logs.view', 'system.scheduler.view', 'system.users.delete', 'audit.view.system', 'audit.view.users'],
+        'it_manager' => ['company.settings.manage', 'users.manage', 'roles.manage', 'system.license.revalidate', 'system.network.configure', 'system.network.diagnostics', 'system.logs.view', 'system.scheduler.view', 'audit.view', 'audit.view.system', 'audit.view.users', 'reports.view', 'reports.export'],
+        'audit_hod' => ['audit.view.finance', 'audit.view.hr', 'audit.view.payroll', 'audit.view.sales', 'audit.view.inventory', 'audit.view.procurement', 'audit.view.users', 'audit.view.system', 'audit.view.reports', 'reports.view'],
+        'audit_manager' => ['audit.view.finance', 'audit.view.hr', 'audit.view.payroll', 'audit.view.inventory', 'audit.view.procurement', 'audit.view.sales', 'reports.view'],
+        'audit_staff' => ['audit.view.inventory', 'audit.view.sales', 'audit.view.users'],
 
         // Finance & Accounting
         'finance_hod' => [
+            'approval.inbox', 'approval.manage.finance',
             'finance.view', 'finance.create', 'finance.post', 'finance.reconcile',
             'finance.fx.manage', 'finance.fx.approve', 'procurement.view',
             'procurement.invoice.match', 'procurement.invoice.approve',
@@ -86,21 +102,23 @@ final class CompanyPermissionMap
         'finance_manager' => ['finance.view', 'finance.create', 'finance.reconcile', 'procurement.view', 'procurement.invoice.match', 'reports.view', 'reports.export'],
 
         // Human Resources & Payroll
-        'hr_hod' => ['hr.view', 'hr.manage', 'hr.leave.approve', 'reports.view', 'reports.export'],
-        'payroll_hod' => ['hr.view', 'payroll.view', 'payroll.create', 'payroll.approve', 'reports.view', 'reports.export'],
+        'hr_hod' => ['approval.inbox', 'approval.manage.hr', 'hr.view', 'hr.manage', 'hr.leave.approve', 'reports.view', 'reports.export'],
+        'payroll_hod' => ['approval.inbox', 'approval.manage.payroll', 'hr.view', 'payroll.view', 'payroll.create', 'payroll.approve', 'reports.view', 'reports.export'],
         'hr_payroll_hod' => [
+            'approval.inbox', 'approval.manage.hr', 'approval.manage.payroll',
             'hr.view', 'hr.manage', 'hr.leave.approve',
             'payroll.view', 'payroll.create', 'payroll.approve',
             'reports.view', 'reports.export',
         ],
         'hr_manager' => ['hr.view', 'hr.manage', 'hr.leave.submit', 'reports.view'],
-        'hr_staff' => ['hr.view', 'hr.leave.submit'],
+        'hr_staff' => ['hr.people.view'],
         'payroll_manager' => ['hr.view', 'payroll.view', 'payroll.create', 'reports.view'],
         'payroll_staff' => ['payroll.view', 'payroll.create'],
         'employee' => ['hr.leave.submit'],
 
         // Purchasing & Merchandising
         'procurement_hod' => [
+            'approval.inbox', 'approval.manage.procurement',
             'procurement.view', 'procurement.create', 'procurement.submit', 'procurement.receive',
             'procurement.approve', 'procurement.invoice.match', 'procurement.invoice.approve',
             'inventory.view', 'reports.view',
@@ -116,14 +134,15 @@ final class CompanyPermissionMap
         'merchandising_staff' => ['merchandising.view', 'merchandising.create'],
 
         // Sales
-        'sales_rsm' => ['sales.view', 'sales.approve', 'reports.view', 'reports.export'],
+        'sales_rsm' => ['approval.inbox', 'approval.manage.sales', 'sales.view', 'sales.approve', 'reports.view', 'reports.export'],
         'sales_manager' => ['sales.view', 'sales.create', 'sales.fulfill', 'sales.pricing.manage', 'inventory.view', 'reports.view'],
         'sales_staff' => ['sales.view', 'sales.create', 'sales.fulfill'],
         'sales_cashier' => ['sales.view', 'sales.create', 'sales.fulfill'],
-        'sales_approver' => ['sales.view', 'sales.approve', 'reports.view'],
+        'sales_approver' => ['approval.inbox', 'approval.manage.sales', 'sales.view', 'sales.approve', 'reports.view'],
 
         // Warehouse, dispatch and receiving
         'warehouse_hod' => [
+            'approval.inbox', 'approval.manage.inventory',
             'warehouse.view', 'warehouse.manage', 'warehouse.receive', 'warehouse.dispatch',
             'inventory.view', 'inventory.manage', 'inventory.receive', 'inventory.transfer',
             'inventory.adjust.approve', 'procurement.view', 'procurement.receive',
@@ -168,7 +187,9 @@ final class CompanyPermissionMap
 
     public static function isKnownPermission(string $permission): bool
     {
-        return in_array($permission, self::KNOWN_PERMISSIONS, true);
+        return in_array($permission, self::KNOWN_PERMISSIONS, true)
+            || in_array($permission, CompanyModuleCatalog::permissionCodes(), true)
+            || in_array($permission, CompanyModuleCatalog::crudPermissionCodes(), true);
     }
 
     /**

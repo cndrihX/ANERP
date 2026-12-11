@@ -13,6 +13,10 @@
     })->filter(fn ($module) => $module['visibleSubmodules']->isNotEmpty())->values();
     $license = request()->attributes->get('anerpLicense', []);
     $ovaPolicy = request()->attributes->get('anerpControlPolicy', []);
+$activeCompanyId = (int) (request()->attributes->get('activeCompany')?->id ?? 0);
+$unreadNotifications = $activeCompanyId
+    ? \Illuminate\Support\Facades\DB::table('company_notifications')->where('company_id', $activeCompanyId)->where('user_id', auth()->id())->whereNull('read_at')->count()
+    : 0;
 @endphp
 <div class="flex min-h-screen">
     <aside class="hidden w-72 shrink-0 bg-white p-5 shadow-sm lg:block">
@@ -33,6 +37,8 @@
             @endforeach
             <div><div class="px-3 pb-2 text-[10px] font-semibold uppercase tracking-[.16em] text-slate-400">Account</div>
                 <a href="{{ route('help.index') }}" class="block rounded-xl px-3 py-2.5 text-slate-600 hover:bg-slate-100">Guides & Help</a>
+                <a href="{{ route('approvals.index') }}" class="block rounded-xl px-3 py-2.5 text-slate-600 hover:bg-slate-100">Approvals inbox</a>
+                <a href="{{ route('notifications.index') }}" class="flex items-center justify-between rounded-xl px-3 py-2.5 text-slate-600 hover:bg-slate-100"><span>Notifications</span>@if($unreadNotifications)<span class="rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-semibold text-white">{{ $unreadNotifications }}</span>@endif</a>
                 <a href="{{ route('mfa.settings') }}" class="block rounded-xl px-3 py-2.5 text-slate-600 hover:bg-slate-100">Account security</a>
             </div>
         </nav>
@@ -44,6 +50,8 @@
                 <span class="rounded-full bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700">{{ $activeCompany->name ?? 'Company workspace' }} · PGK</span>
                 @if($license)<span class="rounded-full bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700">Company-wide coverage · Valid until {{ \Illuminate\Support\Carbon::parse($license['licenseExpiresAt'])->format('d M Y') }}</span>@endif
                 <span class="text-sm text-slate-500">{{ auth()->user()->name }}</span>
+                <a href="{{ route('approvals.index') }}" class="rounded-full bg-white px-4 py-2 text-sm shadow-sm">Approvals</a>
+                <a href="{{ route('notifications.index') }}" class="rounded-full bg-white px-4 py-2 text-sm shadow-sm">Notifications@if($unreadNotifications) · {{ $unreadNotifications }}@endif</a>
                 <a href="{{ route('help.index') }}" class="rounded-full bg-white px-4 py-2 text-sm shadow-sm">Guides & Help</a>
                 <a href="{{ route('mfa.settings') }}" class="rounded-full bg-white px-4 py-2 text-sm shadow-sm">Account security</a>
                 <form method="POST" action="{{ route('logout') }}">@csrf<button class="rounded-full bg-white px-4 py-2 text-sm shadow-sm">Sign out</button></form>
