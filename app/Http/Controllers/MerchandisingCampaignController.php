@@ -35,6 +35,7 @@ final class MerchandisingCampaignController extends Controller
             'itemsByCampaign' => $items,
             'products' => DB::table('products')->where('company_id', $companyId)->where('is_active', true)->orderBy('sku')->get(),
             'assignedBranchId' => $branchId,
+            'currentUserId' => (int) $request->user()->id,
             'canCreate' => CompanyAuthorizer::hasPermission($request, 'merchandising.create'),
             'canManage' => CompanyAuthorizer::hasPermission($request, 'merchandising.manage'),
             'canApprove' => CompanyAuthorizer::hasPermission($request, 'merchandising.approve')
