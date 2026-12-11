@@ -94,7 +94,7 @@ The following changes are now merged after the hardening baseline described abov
 - Exact-head GitHub Actions for OVA merge `244ac213` report ANERP CI and security checks successful; the container build also completed successfully. The exact-head Web Platform workflow for Web merge `106ef199` completed successfully. Vercel Preview did not create a deployment for that head because the account hit its daily deployment rate limit; source CI success is not a hosted-preview acceptance.
 - The OVA sequential approval-stage migration `2026_12_11_000086_add_sequential_approval_stages.php`, policy/controller handling, and replay regression test are present in main. The regression test verifies ordered HR stages, denies out-of-order approval, and prevents execution before the final stage.
 
-## Merchandising implementation (PR #9 — awaiting merge/acceptance)
+## Merchandising implementation (merged to main as 1cf2f1b49dcbc9037a36f2159c02086ecc4919a4)
 
 The Merchandising gap has now been implemented in the OVA source branch:
 
@@ -107,7 +107,7 @@ The Merchandising gap has now been implemented in the OVA source branch:
 
 The matching ANERP-WEB branch adds the synthetic Merchandising catalog, campaign register fixtures, role-based create/submit/approve/reject/activate actions, three Merchandising evaluation accounts, and a read-only evaluation administrator. Its PostgreSQL function checks the fixed demo tenant, active membership, role permissions, user overrides and separation of duties.
 
-Do not mark this feature merged or hosted-tested until PRs #9 and #12 are merged, exact-head CI passes, the demo migration/seed are verified on the target database, and a Vercel Preview reaches READY. The Web demo ledger remains synthetic and separate from the operational OVA.
+The OVA implementation is merged and exact-head CI passed. The Web implementation remains in PR #12; its exact-head CI must pass, the demo migration/seed must be applied to the target database, and a Vercel Preview must reach READY before hosted acceptance. The Web demo ledger remains synthetic and separate from the operational OVA.
 
 ## Current release gates (not completed by source merges)
 
