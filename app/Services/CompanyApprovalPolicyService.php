@@ -38,7 +38,7 @@ final class CompanyApprovalPolicyService
                         'payroll.runs',
                         'sales.orders',
                         'procurement.orders',
-                        'inventory.counts', 'merchandising.campaigns',
+                        'inventory.counts',
                     ];
                     $approvalRequired = !(
                         $action === 'create'
