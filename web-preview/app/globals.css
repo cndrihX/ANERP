@@ -1,0 +1,1842 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root{ color-scheme: light; }
+*{ box-sizing: border-box; }
+html{ scroll-behavior: smooth; }
+body{ margin: 0; font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+::selection{ background: rgba(37, 99, 235, .22); }
+.app-grid{
+  background-image: linear-gradient(rgba(15, 23, 42, .035) 1px, transparent 1px), linear-gradient(90deg, rgba(15, 23, 42, .035) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+.hero-grid{ background-size: 44px 44px; }
+.soft-scrollbar::-webkit-scrollbar{ width: 6px; height: 6px; }
+.soft-scrollbar::-webkit-scrollbar-thumb{ background: #cbd5e1; border-radius: 999px; }
+@keyframes float-in{ from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+.animate-float-in{ animation: float-in .55s ease-out both; }
+@keyframes shimmer-sweep{ 100% { transform: translateX(110%); } }
+.skeleton-shimmer{
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  background: rgba(148, 163, 184, .18);
+}
+.skeleton-shimmer::after{
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  content: "";
+  transform: translateX(-110%);
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,.48), transparent);
+  animation: shimmer-sweep 1.45s ease-in-out infinite;
+}
+
+
+@media (prefers-reduced-motion: reduce){
+  .skeleton-shimmer::after{ animation: none; }
+  .animate-float-in{ animation: none; }
+}
+
+
+html[data-theme="light"]{ color-scheme: light; }
+
+body{ transition: background-color .18s ease, color .18s ease; }
+
+
+
+/* Auth screens */
+
+
+
+
+
+
+
+
+
+
+
+
+/* Dashboard shell, all module pages, cards, forms and data tables */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+/* Dashboard: the main work area is black; cards are charcoal-grey. */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+/* Public homepage follows the black canvas too; its data preview is charcoal. */
+
+
+
+
+
+
+
+
+
+
+
+
+/* Keep the public live-data area in the same black + charcoal palette. */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+/* Graphite-inspired ANERP marketing experience: near-black canvas, spacious type and restrained motion. */
+.marketing-root{
+  --marketing-surface: #101114;
+  --marketing-muted: #9298a3;
+  background-color: #070809;
+  color: #f7f8fa;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+.marketing-root::before{
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 auto;
+  height: 920px;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(255,255,255,.055), transparent 48%),
+    radial-gradient(ellipse at 50% 32%, rgba(36,91,180,.105), transparent 64%);
+}
+.marketing-header{
+  background: rgba(7,8,9,.88);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+  box-shadow: 0 1px 2px rgba(0,0,0,.22);
+}
+.marketing-hero-title{
+  font-size: clamp(3.05rem, 7.6vw, 6.6rem);
+  font-weight: 600;
+  letter-spacing: -.075em;
+  line-height: .98;
+}
+.marketing-eyebrow{
+  color: #8fb9ff;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .2em;
+  line-height: 1.5;
+  text-transform: uppercase;
+}
+.marketing-section-title{
+  color: #f7f8fa;
+  font-size: clamp(2.05rem, 4.3vw, 3.75rem);
+  font-weight: 600;
+  letter-spacing: -.065em;
+  line-height: 1.04;
+}
+.marketing-section{
+  scroll-margin-top: 88px;
+}
+.marketing-capability-card{
+  transform: translateY(0);
+}
+.marketing-capability-card:hover{
+  transform: translateY(-3px);
+}
+.marketing-carousel-slide{
+  animation: marketing-slide-in .42s cubic-bezier(.2,.7,.2,1) both;
+}
+.marketing-reveal{
+  animation: marketing-rise-in .75s cubic-bezier(.18,.7,.25,1) both;
+}
+.marketing-bottom-cta{
+  background:
+    radial-gradient(ellipse at 50% 100%, rgba(37,99,235,.075), transparent 55%);
+}
+.marketing-footer a, .marketing-root nav a{
+  text-underline-offset: 4px;
+}
+@keyframes marketing-rise-in{
+  from { opacity: 0; transform: translateY(22px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes marketing-slide-in{
+  from { opacity: .45; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (max-width: 640px){
+  .marketing-hero-title{
+    font-size: clamp(2.55rem, 9.2vw, 3.2rem);
+    letter-spacing: -.068em;
+    line-height: 1.01;
+  }
+}
+@media (prefers-reduced-motion: reduce){
+  .marketing-reveal, .marketing-carousel-slide{
+    animation: none !important;
+  }
+  .marketing-capability-card, .marketing-capability-card:hover{
+    transform: none !important;
+    transition: none !important;
+  }
+}
+
+
+
+html[data-theme="light"] .marketing-root{
+  background-color: #f7f8fb !important;
+  color: #101828 !important;
+}
+html[data-theme="light"] .marketing-root::before{
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(255,255,255,.98), transparent 54%),
+    radial-gradient(ellipse at 50% 28%, rgba(37,99,235,.075), transparent 62%);
+}
+html[data-theme="light"] .marketing-header{
+  background: rgba(255,255,255,.94) !important;
+  box-shadow: 0 1px 2px rgba(16,24,40,.12) !important;
+}
+html[data-theme="light"] .marketing-root .text-white{ color: #101828 !important; }
+html[data-theme="light"] .marketing-root a.bg-blue-600, html[data-theme="light"] .marketing-root a.bg-blue-600.text-white{ color: #ffffff !important; }
+html[data-theme="light"] .marketing-root .text-slate-100{ color: #101828 !important; }
+html[data-theme="light"] .marketing-root .text-slate-200{ color: #344054 !important; }
+html[data-theme="light"] .marketing-root .text-slate-300{ color: #475467 !important; }
+html[data-theme="light"] .marketing-root .text-slate-400, html[data-theme="light"] .marketing-root .text-slate-500{ color: #667085 !important; }
+html[data-theme="light"] .marketing-root .text-slate-600{ color: #98a2b3 !important; }
+html[data-theme="light"] .marketing-root [class*="border-white/"], html[data-theme="light"] .marketing-root [class*="border-white["]{ border-color: #e4e7ec !important; }
+html[data-theme="light"] .marketing-root [class*="bg-white/"]{ background-color: rgba(16,24,40,.035) !important; }
+html[data-theme="light"] .marketing-root [class*="bg-black/"]{ background-color: rgba(16,24,40,.035) !important; }
+
+html[data-theme="light"] .marketing-root .marketing-capability-strip, html[data-theme="light"] .marketing-root #capabilities{
+  background-color: #f1f3f7 !important;
+  border-color: #e4e7ec !important;
+}
+html[data-theme="light"] .marketing-root #capabilities .marketing-capability-card{
+  background-color: #ffffff !important;
+  border-color: #e4e7ec !important;
+  box-shadow: 0 1px 2px rgba(16,24,40,.035);
+}
+html[data-theme="light"] .marketing-root #capabilities .marketing-capability-card:hover{
+  background-color: #f9fafb !important;
+  box-shadow: 0 10px 28px rgba(16,24,40,.07);
+}
+html[data-theme="light"] .marketing-root .marketing-carousel-shell{
+  background-color: #ffffff !important;
+  border-color: #e4e7ec !important;
+  box-shadow: 0 24px 70px rgba(16,24,40,.09) !important;
+}
+html[data-theme="light"] .marketing-root .marketing-carousel-slide > div:first-child{
+  background-color: #ffffff !important;
+}
+html[data-theme="light"] .marketing-root .marketing-carousel-slide > div:last-child{
+  background-color: #f3f5f8 !important;
+  border-color: #e4e7ec !important;
+}
+html[data-theme="light"] .marketing-root .marketing-carousel-slide > div:last-child > div.relative{
+  background-color: #ffffff !important;
+  border-color: #e4e7ec !important;
+  box-shadow: 0 16px 42px rgba(16,24,40,.08) !important;
+}
+html[data-theme="light"] .marketing-root .marketing-carousel-slide [class*="border-white/"]{
+  border-color: #e4e7ec !important;
+}
+html[data-theme="light"] .marketing-root .marketing-carousel-slide [class*="bg-white/"]{
+  background-color: rgba(16,24,40,.035) !important;
+}
+html[data-theme="light"] .marketing-root .marketing-carousel-slide [class*="bg-black/"]{
+  background-color: #f2f4f7 !important;
+}
+html[data-theme="light"] .marketing-root .marketing-carousel-slide [class*="text-slate-"]{
+  color: #667085 !important;
+}
+html[data-theme="light"] .marketing-root .marketing-carousel-slide .text-slate-100, html[data-theme="light"] .marketing-root .marketing-carousel-slide .text-slate-200{
+  color: #101828 !important;
+}
+html[data-theme="light"] .marketing-root .marketing-carousel-slide .bg-gradient-to-t{
+  background-image: linear-gradient(to top, #2563eb, #60a5fa) !important;
+}
+html[data-theme="light"] .marketing-root .marketing-bottom-cta{
+  background: radial-gradient(ellipse at 50% 100%, rgba(37,99,235,.08), transparent 58%);
+}
+html[data-theme="light"] .marketing-root .marketing-bottom-cta > div > div{
+  background-color: #ffffff !important;
+  border-color: #e4e7ec !important;
+  box-shadow: 0 18px 52px rgba(16,24,40,.07) !important;
+}
+html[data-theme="light"] .marketing-root .marketing-footer{
+  background-color: #eef1f5 !important;
+  border-color: #e4e7ec !important;
+}
+html[data-theme="light"] .marketing-root .marketing-footer [class*="border-white/"]{
+  border-color: #dfe3ea !important;
+}
+html[data-theme="light"] .marketing-root .marketing-footer a:hover, html[data-theme="light"] .marketing-root nav a:hover{ color: #175cd3 !important; }
+html[data-theme="light"] .marketing-root img[src="/anerplogo.svg"]{ filter: none !important; }
+html[data-theme="light"] .marketing-root .marketing-header a.bg-white{
+  background-color: #101828 !important;
+  color: #ffffff !important;
+}
+html[data-theme="light"] .marketing-root .marketing-header a[class*="border-white/15"]{
+  border-color: #d0d5dd !important;
+  color: #344054 !important;
+}
+html[data-theme="light"] .marketing-root button[aria-label="Previous feature"]{
+  border-color: #d0d5dd !important;
+  color: #475467 !important;
+}
+html[data-theme="light"] .marketing-root button[aria-label="Next feature"]{
+  background-color: #101828 !important;
+  color: #ffffff !important;
+}
+
+html[data-theme="light"] .marketing-root #platform .marketing-carousel-shell button[aria-pressed="false"]{ background-color: #d0d5dd !important; }
+html[data-theme="light"] .marketing-root #platform .marketing-carousel-shell button[aria-pressed="true"]{ background-color: #2563eb !important; }
+
+
+html[data-theme="light"] .developer-banner{
+  background-color: #f8fafc !important;
+  border-color: #e4e7ec !important;
+  color: #101828 !important;
+}
+html[data-theme="light"] .developer-banner .text-white, html[data-theme="light"] .developer-banner [class*="text-white/"]{ color: #667085 !important; }
+html[data-theme="light"] .developer-banner .text-blue-100{ color: #344054 !important; }
+html[data-theme="light"] .developer-banner .text-sky-300{ color: #175cd3 !important; }
+html[data-theme="light"] .developer-banner a.bg-blue-600, html[data-theme="light"] .developer-banner a.bg-blue-600 .text-white{ color: #ffffff !important; }
+
+
+
+html[data-theme="light"] .marketing-root .marketing-eyebrow{
+  color: #175cd3 !important;
+}
+html[data-theme="light"] .marketing-root .text-slate-600{
+  color: #667085 !important;
+}
+html[data-theme="light"] .marketing-root .text-blue-300, html[data-theme="light"] .marketing-root .text-blue-400{
+  color: #175cd3 !important;
+}
+html[data-theme="light"] .marketing-root .text-sky-300{
+  color: #0369a1 !important;
+}
+html[data-theme="light"] .marketing-root .text-emerald-300{
+  color: #047857 !important;
+}
+html[data-theme="light"] .marketing-root .text-amber-300{
+  color: #92400e !important;
+}
+html[data-theme="light"] .marketing-root .text-violet-300{
+  color: #6d28d9 !important;
+}
+html[data-theme="light"] .marketing-root .text-rose-300, html[data-theme="light"] .marketing-root .text-red-300{
+  color: #be123c !important;
+}
+
+/* Keep small labels legible in the feature interface and bottom footer. */
+html[data-theme="light"] .marketing-root .marketing-carousel-slide .text-slate-600, html[data-theme="light"] .marketing-root .marketing-footer .text-slate-600{
+  color: #667085 !important;
+}
+html[data-theme="light"] .marketing-root .marketing-carousel-slide .text-emerald-300{
+  color: #047857 !important;
+  background-color: #ecfdf3 !important;
+  border-color: #abefc6 !important;
+}
+html[data-theme="light"] .marketing-root .marketing-carousel-slide [class*="bg-blue-500/"], html[data-theme="light"] .marketing-root .marketing-carousel-slide [class*="bg-blue-400/"]{
+  background-color: #eff6ff !important;
+}
+html[data-theme="light"] .marketing-root .marketing-carousel-slide [class*="text-blue-"]{
+  color: #175cd3 !important;
+}
+
+/* Ensure the developer strip's muted separators and icons keep sufficient contrast. */
+html[data-theme="light"] .developer-banner [class~="text-white/35"]{
+  color: #667085 !important;
+}
+html[data-theme="light"] .developer-banner .text-sky-300{
+  color: #0369a1 !important;
+}
+
+
+
+html[data-theme="light"] .marketing-root .marketing-section-title{
+  color: #101828 !important;
+}
+html[data-theme="light"] .marketing-root .marketing-eyebrow{
+  color: #175cd3 !important;
+}
+
+
+html[data-theme="light"] .marketing-root .marketing-about-section{
+  background: #f2f4f7 !important;
+  border-color: #e4e7ec !important;
+}
+html[data-theme="light"] .marketing-root .marketing-about-panel{
+  background: #ffffff !important;
+  border: 1px solid #e4e7ec !important;
+  box-shadow: 0 12px 34px rgba(16,24,40,.06) !important;
+  color: #101828 !important;
+}
+html[data-theme="light"] .marketing-root .marketing-about-glow{
+  background: rgba(37,99,235,.055) !important;
+}
+html[data-theme="light"] .marketing-root .marketing-about-heading{
+  border-color: #e4e7ec !important;
+}
+html[data-theme="light"] .marketing-root .marketing-about-heading > div{
+  color: #667085 !important;
+}
+html[data-theme="light"] .marketing-root .marketing-about-icon{
+  color: #175cd3 !important;
+  stroke: #175cd3 !important;
+}
+html[data-theme="light"] .marketing-root .marketing-about-step{
+  background: #eff6ff !important;
+  color: #175cd3 !important;
+}
+html[data-theme="light"] .marketing-root .marketing-about-panel .text-slate-200, html[data-theme="light"] .marketing-root .marketing-about-panel .text-slate-300{
+  color: #344054 !important;
+}
+html[data-theme="light"] .marketing-root .marketing-about-panel .text-slate-400, html[data-theme="light"] .marketing-root .marketing-about-panel .text-slate-500{
+  color: #667085 !important;
+}
+html[data-theme="light"] .marketing-root .marketing-about-rule{
+  background: #d0d5dd !important;
+}
+html[data-theme="light"] .marketing-root .marketing-about-principle{
+  background: #f8fafc !important;
+  border-color: #e4e7ec !important;
+}
+html[data-theme="light"] .marketing-root .marketing-about-principle p:first-child{
+  color: #475467 !important;
+}
+html[data-theme="light"] .marketing-root .marketing-about-principle p:last-child{
+  color: #101828 !important;
+}
+
+/* Keep the icon and labels in the feature carousel at a readable blue in Light mode. */
+html[data-theme="light"] .marketing-root .marketing-carousel-slide .text-blue-300, html[data-theme="light"] .marketing-root .marketing-carousel-slide .text-blue-400, html[data-theme="light"] .marketing-root .marketing-carousel-slide .text-sky-300{
+  color: #175cd3 !important;
+  stroke: #175cd3 !important;
+}
+html[data-theme="light"] .marketing-root .marketing-carousel-slide [class*="bg-blue-"]{
+  border-color: #dbeafe;
+}
+html[data-theme="light"] .marketing-root .marketing-carousel-slide .text-emerald-300{
+  color: #047857 !important;
+}
+
+
+
+.about-page .about-metric-card, .about-page .about-module-card, .about-page .about-flow-card, .about-page .about-note-panel, .about-page .about-status-card, .about-page .about-preview-note, .about-page .about-developer-panel, .about-page .about-cta-panel{
+  border: 1px solid rgba(255,255,255,.1);
+  background: #101114;
+  border-radius: 20px;
+}
+.about-page .about-metric-card{ display:flex; flex-direction:column; gap:6px; min-height:98px; padding:18px 20px; }
+.about-page .about-metric-value{ color:#f8fafc; font-size:14px; font-weight:650; letter-spacing:-.02em; }
+.about-page .about-metric-label{ color:#98a2b3; font-size:11px; line-height:1.5; }
+.about-page .about-module-card{ box-shadow:0 14px 38px rgba(0,0,0,.12); }
+.about-page .about-flow-card{ padding:22px; min-height:218px; transition:transform .22s ease,background-color .22s ease,border-color .22s ease; }
+.about-page .about-flow-card:hover{ transform:translateY(-3px); background:#15171b; }
+.about-page .about-flow-icon{ display:grid; width:42px; height:42px; place-items:center; border:1px solid rgba(96,165,250,.18); border-radius:13px; background:rgba(37,99,235,.1); color:#93c5fd; }
+.about-page .about-flow-number{ color:#667085; font-size:10px; font-weight:700; letter-spacing:.16em; }
+.about-page .about-note-panel, .about-page .about-developer-panel{ padding:26px; border-radius:22px; }
+.about-page .about-note-divider{ height:1px; margin:20px 0; background:rgba(255,255,255,.1); }
+.about-page .about-tag{ display:inline-flex; align-items:center; border:1px solid rgba(255,255,255,.12); border-radius:999px; background:rgba(255,255,255,.04); padding:8px 13px; color:#cbd5e1; font-size:11px; font-weight:550; }
+.about-page .about-status-card{ padding:22px; border-radius:18px; }
+.about-page .about-status-dot{ width:8px; height:8px; border-radius:50%; background:#60a5fa; box-shadow:0 0 0 4px rgba(37,99,235,.12); }
+.about-page .about-preview-note{ padding:20px; border-color:rgba(96,165,250,.2); background:rgba(37,99,235,.07); }
+.about-page .about-developer-logo{ filter:brightness(0) invert(1); }
+.about-page .about-cta-panel{ background:#111317; box-shadow:0 28px 90px rgba(0,0,0,.28); }
+
+html[data-theme="light"] .about-page .about-module-card, html[data-theme="light"] .about-page .about-metric-card, html[data-theme="light"] .about-page .about-flow-card, html[data-theme="light"] .about-page .about-note-panel, html[data-theme="light"] .about-page .about-status-card, html[data-theme="light"] .about-page .about-developer-panel, html[data-theme="light"] .about-page .about-cta-panel{
+  background:#ffffff !important;
+  border-color:#e4e7ec !important;
+  box-shadow:0 8px 26px rgba(16,24,40,.045);
+}
+html[data-theme="light"] .about-page .about-preview-note{ background:#eff6ff !important; border-color:#bfdbfe !important; }
+html[data-theme="light"] .about-page .about-metric-value, html[data-theme="light"] .about-page .about-module-card h3, html[data-theme="light"] .about-page .about-flow-card h3, html[data-theme="light"] .about-page .about-note-panel h3, html[data-theme="light"] .about-page .about-status-card h3, html[data-theme="light"] .about-page .about-developer-panel h3, html[data-theme="light"] .about-page .about-cta-panel h2{ color:#101828 !important; }
+html[data-theme="light"] .about-page .about-metric-label, html[data-theme="light"] .about-page .about-module-card p, html[data-theme="light"] .about-page .about-flow-card p, html[data-theme="light"] .about-page .about-note-panel p, html[data-theme="light"] .about-page .about-status-card p, html[data-theme="light"] .about-page .about-developer-panel p, html[data-theme="light"] .about-page .about-cta-panel p{ color:#475467 !important; }
+html[data-theme="light"] .about-page .about-module-card li{ color:#344054 !important; }
+html[data-theme="light"] .about-page .about-flow-icon{ background:#eff6ff !important; color:#175cd3 !important; border-color:#dbeafe !important; }
+html[data-theme="light"] .about-page .about-flow-number{ color:#667085 !important; }
+html[data-theme="light"] .about-page .about-note-divider{ background:#e4e7ec !important; }
+html[data-theme="light"] .about-page .about-tag{ background:#ffffff !important; border-color:#d0d5dd !important; color:#344054 !important; }
+html[data-theme="light"] .about-page .about-status-dot{ background:#2563eb !important; box-shadow:0 0 0 4px rgba(37,99,235,.1); }
+html[data-theme="light"] .about-page .about-preview-note p, html[data-theme="light"] .about-page .about-preview-note h3{ color:#344054 !important; }
+html[data-theme="light"] .about-page .about-developer-logo{ filter:none !important; }
+html[data-theme="light"] .about-page .about-section{
+  background-color: #f2f4f7 !important;
+  border-color: #e4e7ec !important;
+}
+html[data-theme="light"] .about-page .about-hero > div > .marketing-hero-title{ color:#101828 !important; }
+html[data-theme="light"] .about-page .about-hero > div > .marketing-hero-title span{ color:#475467 !important; }
+@media (prefers-reduced-motion: reduce){
+  .about-page .about-flow-card, .about-page .about-flow-card:hover{ transform:none !important; transition:none !important; }
+}
+
+.traffic-overview-card{background:#101114;border-color:rgba(255,255,255,.1);box-shadow:0 22px 70px rgba(0,0,0,.18)}
+.traffic-stat-card, .traffic-list-panel{min-width:0;border:1px solid rgba(255,255,255,.08);border-radius:16px;background:rgba(255,255,255,.035);padding:16px}
+.traffic-list-row{display:flex;align-items:center;gap:12px;border-top:1px solid rgba(255,255,255,.07);padding:10px 0}
+.traffic-period-control{border-color:rgba(255,255,255,.12);background:rgba(255,255,255,.035)}
+.traffic-period-control button{color:#98a2b3}
+.traffic-period-control button[aria-pressed="true"]{background:#2563eb;color:#fff}
+.traffic-empty-state{background:rgba(37,99,235,.07);border-color:rgba(96,165,250,.2)}
+html[data-theme="light"] .traffic-overview-card{background:#fff!important;border-color:#e4e7ec!important;box-shadow:0 16px 44px rgba(16,24,40,.065)!important}
+html[data-theme="light"] .traffic-stat-card, html[data-theme="light"] .traffic-list-panel{background:#f8fafc!important;border-color:#e4e7ec!important}
+html[data-theme="light"] .traffic-list-row{border-color:#e4e7ec!important}
+html[data-theme="light"] .traffic-period-control{background:#f8fafc!important;border-color:#d0d5dd!important}
+html[data-theme="light"] .traffic-period-control button{color:#475467!important}
+html[data-theme="light"] .traffic-period-control button[aria-pressed="true"]{background:#2563eb!important;color:#fff!important}
+html[data-theme="light"] .traffic-empty-state{background:#eff6ff!important;border-color:#bfdbfe!important}
+html[data-theme="light"] .traffic-overview-card .text-white{color:#101828!important}
+
+
+
+
+/* Distinct module colours for the homepage capability strip. */
+.marketing-capability-strip .capability-item{
+  font-weight: 700;
+  transition: color .18s ease;
+}
+.marketing-capability-strip .capability-finance{ color: #93c5fd; }
+.marketing-capability-strip .capability-inventory{ color: #5eead4; }
+.marketing-capability-strip .capability-procurement{ color: #c4b5fd; }
+.marketing-capability-strip .capability-sales{ color: #fbbf24; }
+.marketing-capability-strip .capability-hr{ color: #f9a8d4; }
+.marketing-capability-strip .capability-reporting{ color: #86efac; }
+.marketing-capability-strip .capability-separator{ color: #525866; }
+
+html[data-theme="light"] .marketing-capability-strip .capability-finance{ color: #1d4ed8 !important; }
+html[data-theme="light"] .marketing-capability-strip .capability-inventory{ color: #0f766e !important; }
+html[data-theme="light"] .marketing-capability-strip .capability-procurement{ color: #6d28d9 !important; }
+html[data-theme="light"] .marketing-capability-strip .capability-sales{ color: #b45309 !important; }
+html[data-theme="light"] .marketing-capability-strip .capability-hr{ color: #be185d !important; }
+html[data-theme="light"] .marketing-capability-strip .capability-reporting{ color: #15803d !important; }
+html[data-theme="light"] .marketing-capability-strip .capability-separator{ color: #c0c6d0 !important; }
+
+/* Static desktop dashboard screenshots used by the homepage capability carousel. */
+.marketing-carousel-preview .dashboard-shot-light{ display:block; }
+
+
+
+.marketing-carousel-preview img{ display:block; width:100%; height:auto; }
+
+
+
+
+html[data-theme="light"] .developer-banner button[aria-label="Dismiss developer message"]{
+  color: #667085 !important;
+}
+html[data-theme="light"] .developer-banner button[aria-label="Dismiss developer message"]:hover{
+  background-color: #eaecf0 !important;
+  color: #344054 !important;
+}
+
+
+.portal-stat{display:flex;min-width:0;flex-direction:column;gap:8px;border:1px solid rgba(255,255,255,.1);border-radius:18px;background:#101114;padding:18px}
+.portal-stat span{font-size:10px;font-weight:650;letter-spacing:.12em;text-transform:uppercase;color:#98a2b3}
+.portal-stat strong{font-size:28px;line-height:1;font-weight:700;color:#fff}
+.portal-stat small{font-size:10px;color:#667085}
+.portal-panel{border:1px solid rgba(255,255,255,.1);border-radius:22px;background:#101114;padding:20px}
+.portal-row{display:flex;align-items:center;gap:14px;border:1px solid rgba(255,255,255,.07);border-radius:14px;background:rgba(255,255,255,.02);padding:13px}
+.portal-row strong{font-size:12px;color:#f8fafc}
+.portal-badge, .portal-status{display:inline-flex;align-items:center;border-radius:999px;padding:4px 8px;font-size:9px;font-weight:650;text-transform:capitalize;background:rgba(255,255,255,.07);color:#cbd5e1}
+.portal-status.ok{background:rgba(16,185,129,.12);color:#6ee7b7}
+.portal-status.warn{background:rgba(245,158,11,.12);color:#fcd34d}
+.portal-input{width:100%;border:1px solid rgba(255,255,255,.12);border-radius:12px;background:#090a0c;color:#f8fafc;padding:11px 13px;font-size:12px;outline:none}
+.portal-input:focus{border-color:#3b82f6}
+.portal-check{display:inline-flex;align-items:center;gap:8px;border:1px solid rgba(255,255,255,.1);border-radius:999px;padding:8px 12px;font-size:11px;color:#cbd5e1}
+.license-method{display:inline-flex;align-items:center;gap:7px;border:1px solid rgba(255,255,255,.1);border-radius:999px;padding:8px 12px;font-size:10px;color:#98a2b3}
+.license-method.is-ready{border-color:rgba(59,130,246,.32);background:rgba(37,99,235,.1);color:#bfdbfe}
+.license-plan-card{box-shadow:0 20px 55px rgba(0,0,0,.16)}
+html[data-theme="light"] .license-plans-section{background:#f2f4f7!important;border-color:#e4e7ec!important;color:#101828!important}
+html[data-theme="light"] .license-plan-card{background:#fff!important;border-color:#e4e7ec!important;box-shadow:0 12px 30px rgba(16,24,40,.05)!important}
+html[data-theme="light"] .license-plan-card h3, html[data-theme="light"] .license-plan-card .text-white{color:#101828!important}
+html[data-theme="light"] .license-plan-card p, html[data-theme="light"] .license-plan-card .text-slate-400, html[data-theme="light"] .license-plan-card .text-slate-500{color:#667085!important}
+html[data-theme="light"] .license-plans-section>div>div:last-child{background:#fff!important;border-color:#e4e7ec!important}
+html[data-theme="light"] .license-plans-section>div>div:last-child h3{color:#101828!important}
+html[data-theme="light"] .license-method{border-color:#d0d5dd!important;color:#475467!important}
+html[data-theme="light"] .license-method.is-ready{border-color:#bfdbfe!important;background:#eff6ff!important;color:#175cd3!important}
+html[data-theme="light"] .portal-root{background:#f2f4f7!important;color:#101828!important}
+html[data-theme="light"] .portal-root header{background:#fff!important;border-color:#e4e7ec!important}
+html[data-theme="light"] .portal-root header p, html[data-theme="light"] .portal-root header button{color:#344054!important}
+html[data-theme="light"] .portal-panel, html[data-theme="light"] .portal-stat{background:#fff!important;border-color:#e4e7ec!important}
+html[data-theme="light"] .portal-stat strong, html[data-theme="light"] .portal-panel h2, html[data-theme="light"] .portal-row strong{color:#101828!important}
+html[data-theme="light"] .portal-stat span, html[data-theme="light"] .portal-stat small, html[data-theme="light"] .portal-panel p, html[data-theme="light"] .portal-row p{color:#667085!important}
+html[data-theme="light"] .portal-row{background:#f8fafc!important;border-color:#e4e7ec!important}
+html[data-theme="light"] .portal-input{background:#fff!important;color:#101828!important;border-color:#d0d5dd!important}
+html[data-theme="light"] .portal-check{background:#f8fafc!important;border-color:#d0d5dd!important;color:#344054!important}
+html[data-theme="light"] .portal-status{background:#f2f4f7!important;color:#475467!important}
+html[data-theme="light"] .portal-status.ok{background:#ecfdf3!important;color:#027a48!important}
+html[data-theme="light"] .portal-status.warn{background:#fffaeb!important;color:#b54708!important}
+
+
+/* Platform and customer portal control surfaces. */
+.platform-root{color:#f8fafc}
+.platform-card{min-width:0;border:1px solid rgba(255,255,255,.1);border-radius:20px;background:#101114;padding:20px;box-shadow:0 14px 38px rgba(0,0,0,.12)}
+.platform-stat{display:flex;flex-direction:column;gap:7px;border:1px solid rgba(255,255,255,.1);border-radius:16px;background:#101114;padding:16px}
+.platform-stat span{font-size:10px;font-weight:650;letter-spacing:.13em;text-transform:uppercase;color:#98a2b3}
+.platform-stat b{font-size:25px;font-weight:700;color:#fff}
+.platform-list-row{display:flex;align-items:center;gap:12px;border:1px solid rgba(255,255,255,.07);border-radius:13px;background:rgba(255,255,255,.02);padding:12px}
+.platform-list-row b{display:block;color:#f8fafc;font-size:11px}
+.platform-list-row p{margin-top:4px;color:#667085;font-size:10px;line-height:1.5}
+.platform-badge{display:inline-flex;align-items:center;border-radius:999px;background:rgba(255,255,255,.08);padding:5px 9px;color:#cbd5e1;font-size:9px;font-weight:700;text-transform:capitalize}
+.platform-badge.active{background:rgba(16,185,129,.12);color:#6ee7b7}
+.platform-input{width:100%;min-width:0;border:1px solid rgba(255,255,255,.12);border-radius:11px;background:#090a0c;color:#f8fafc;padding:10px 12px;font-size:12px;outline:none}
+.platform-input:focus{border-color:#3b82f6;box-shadow:0 0 0 3px rgba(37,99,235,.13)}
+.platform-mini-btn{border:1px solid rgba(255,255,255,.12);border-radius:999px;padding:7px 10px;color:#cbd5e1;font-size:9px;font-weight:650;white-space:nowrap}
+.platform-mini-btn:hover{background:rgba(255,255,255,.06);color:#fff}
+.platform-note{border:1px solid rgba(96,165,250,.18);border-radius:18px;background:rgba(37,99,235,.07);padding:19px}
+.platform-nav{scrollbar-width:none}
+.platform-nav::-webkit-scrollbar{display:none}
+html[data-theme="light"] .platform-root{background:#f2f4f7!important;color:#101828!important}
+html[data-theme="light"] .platform-root header{background:#fff!important;border-color:#e4e7ec!important}
+html[data-theme="light"] .platform-root header b{color:#101828!important}
+html[data-theme="light"] .platform-root header small{color:#667085!important}
+html[data-theme="light"] .platform-root header button{border-color:#d0d5dd!important;color:#344054!important}
+html[data-theme="light"] .platform-nav a{color:#475467!important}
+html[data-theme="light"] .platform-nav a.bg-blue-600{color:#fff!important}
+html[data-theme="light"] .platform-card, html[data-theme="light"] .platform-stat{background:#fff!important;border-color:#e4e7ec!important;box-shadow:0 10px 28px rgba(16,24,40,.04)!important}
+html[data-theme="light"] .platform-card h1, html[data-theme="light"] .platform-card h2, html[data-theme="light"] .platform-card h3, html[data-theme="light"] .platform-stat b{color:#101828!important}
+html[data-theme="light"] .platform-card p, html[data-theme="light"] .platform-card label, html[data-theme="light"] .platform-stat span{color:#667085!important}
+html[data-theme="light"] .platform-list-row{background:#f8fafc!important;border-color:#e4e7ec!important}
+html[data-theme="light"] .platform-list-row b{color:#101828!important}
+html[data-theme="light"] .platform-list-row p{color:#667085!important}
+html[data-theme="light"] .platform-badge{background:#f2f4f7!important;color:#475467!important}
+html[data-theme="light"] .platform-badge.active{background:#ecfdf3!important;color:#027a48!important}
+html[data-theme="light"] .platform-input{background:#fff!important;color:#101828!important;border-color:#d0d5dd!important}
+html[data-theme="light"] .platform-mini-btn{border-color:#d0d5dd!important;color:#344054!important}
+html[data-theme="light"] .platform-note{background:#eff6ff!important;border-color:#bfdbfe!important}
+html[data-theme="light"] .platform-note h2{color:#101828!important}
+html[data-theme="light"] .platform-note p{color:#475467!important}
+
+
+/* Accessible mobile homepage navigation. */
+.marketing-mobile-menu{ max-height: min(76vh, 520px); overflow-y: auto; }
+html[data-theme="light"] .marketing-mobile-menu{
+  background: #ffffff !important;
+  border-color: #e4e7ec !important;
+  box-shadow: 0 18px 48px rgba(16,24,40,.14) !important;
+}
+html[data-theme="light"] .marketing-mobile-link{ color: #344054 !important; }
+html[data-theme="light"] .marketing-mobile-link:hover, html[data-theme="light"] .marketing-mobile-link:focus-visible{
+  background: #f2f4f7 !important;
+  color: #101828 !important;
+}
+html[data-theme="light"] .marketing-header button[aria-controls="mobile-main-navigation"]{
+  background: #ffffff !important;
+  border-color: #d0d5dd !important;
+  color: #344054 !important;
+}
+html[data-theme="light"] .marketing-header button[aria-controls="mobile-main-navigation"]:hover{
+  background: #f8fafc !important;
+}
+
+
+/* Platform console: complete light-mode contrast for the shell and every admin panel. */
+html[data-theme="light"] .platform-root{
+  background: #f2f4f7 !important;
+  color: #101828 !important;
+}
+html[data-theme="light"] .platform-root header{
+  background: #ffffff !important;
+  border-color: #e4e7ec !important;
+  box-shadow: 0 1px 3px rgba(16,24,40,.06);
+}
+html[data-theme="light"] .platform-root header b{ color: #101828 !important; }
+html[data-theme="light"] .platform-root header small{ color: #667085 !important; }
+
+
+
+html[data-theme="light"] .platform-nav a{
+  color: #475467 !important;
+}
+html[data-theme="light"] .platform-nav a:hover:not(.bg-blue-600){
+  background: #eaeef4 !important;
+  color: #101828 !important;
+}
+html[data-theme="light"] .platform-nav a.bg-blue-600{
+  background: #2563eb !important;
+  color: #ffffff !important;
+}
+html[data-theme="light"] .platform-root .platform-card, html[data-theme="light"] .platform-root .platform-stat{
+  background: #ffffff !important;
+  border-color: #e4e7ec !important;
+  box-shadow: 0 10px 28px rgba(16,24,40,.045) !important;
+}
+html[data-theme="light"] .platform-root .platform-note{
+  background: #eff6ff !important;
+  border-color: #bfdbfe !important;
+}
+html[data-theme="light"] .platform-root .platform-note h2{ color: #101828 !important; }
+html[data-theme="light"] .platform-root .platform-note p{ color: #475467 !important; }
+
+/* Utility colour overrides are scoped to the console. Blue action buttons and selected nav items keep white text. */
+html[data-theme="light"] .platform-root .text-white:not(.bg-blue-600):not(.bg-blue-700){
+  color: #101828 !important;
+}
+html[data-theme="light"] .platform-root .text-slate-200{ color: #344054 !important; }
+html[data-theme="light"] .platform-root .text-slate-300{ color: #475467 !important; }
+html[data-theme="light"] .platform-root .text-slate-400{ color: #667085 !important; }
+html[data-theme="light"] .platform-root .text-slate-500, html[data-theme="light"] .platform-root .text-slate-600{ color: #667085 !important; }
+html[data-theme="light"] .platform-root .text-blue-100, html[data-theme="light"] .platform-root .text-blue-200, html[data-theme="light"] .platform-root .text-blue-300{ color: #1d4ed8 !important; }
+html[data-theme="light"] .platform-root .text-blue-400{ color: #2563eb !important; }
+html[data-theme="light"] .platform-root [class*="border-white/"]{
+  border-color: #e4e7ec !important;
+}
+html[data-theme="light"] .platform-root [class*="bg-white/"]{
+  background-color: #f8fafc !important;
+}
+html[data-theme="light"] .platform-root [class*="bg-black/"]{
+  background-color: #eef2f7 !important;
+}
+html[data-theme="light"] .platform-root [class*="bg-blue-500/10"]{
+  background-color: #eff6ff !important;
+  border-color: #bfdbfe !important;
+}
+html[data-theme="light"] .platform-root [class*="bg-rose-500/10"]{
+  background-color: #fff1f2 !important;
+  border-color: #fecdd3 !important;
+}
+html[data-theme="light"] .platform-root [class*="text-rose-200"]{
+  color: #be123c !important;
+}
+
+/* Forms, dropdowns, inline actions and temporary evaluation credentials. */
+html[data-theme="light"] .platform-root .platform-input, html[data-theme="light"] .platform-root input:not([type="checkbox"]):not([type="radio"]), html[data-theme="light"] .platform-root select, html[data-theme="light"] .platform-root textarea{
+  background: #ffffff !important;
+  border-color: #d0d5dd !important;
+  color: #101828 !important;
+}
+html[data-theme="light"] .platform-root input::placeholder, html[data-theme="light"] .platform-root textarea::placeholder{
+  color: #98a2b3 !important;
+}
+html[data-theme="light"] .platform-root select option{
+  background: #ffffff;
+  color: #101828;
+}
+html[data-theme="light"] .platform-root .platform-mini-btn{
+  border-color: #d0d5dd !important;
+  color: #344054 !important;
+}
+html[data-theme="light"] .platform-root .platform-mini-btn:hover{
+  background: #f2f4f7 !important;
+  color: #101828 !important;
+}
+html[data-theme="light"] .platform-root .platform-badge{
+  background: #f2f4f7 !important;
+  color: #475467 !important;
+}
+html[data-theme="light"] .platform-root .platform-badge.active{
+  background: #ecfdf3 !important;
+  color: #027a48 !important;
+}
+html[data-theme="light"] .platform-root article[class*="border-white/"]{
+  background: #f8fafc !important;
+  border-color: #e4e7ec !important;
+}
+html[data-theme="light"] .platform-root code{
+  color: #101828 !important;
+}
+html[data-theme="light"] .platform-root button.bg-blue-600, html[data-theme="light"] .platform-root a.bg-blue-600{
+  background: #2563eb !important;
+  color: #ffffff !important;
+}
+html[data-theme="light"] .platform-root button.bg-blue-600:hover, html[data-theme="light"] .platform-root a.bg-blue-600:hover{
+  background: #1d4ed8 !important;
+}
+
+
+
+
+
+
+html[data-theme="light"] .platform-nav a:not(.bg-blue-600){
+  background: transparent !important;
+}
+html[data-theme="light"] .platform-nav a:not(.bg-blue-600):hover{
+  background: #eaeef4 !important;
+}
+
+
+
+
+html[data-theme="light"] .portal-root{
+  background: #f2f4f7 !important;
+  color: #101828 !important;
+}
+html[data-theme="light"] .portal-root > header{
+  background: #ffffff !important;
+  border-color: #e4e7ec !important;
+  box-shadow: 0 1px 2px rgba(16,24,40,.06);
+}
+html[data-theme="light"] .portal-root h1, html[data-theme="light"] .portal-root h2, html[data-theme="light"] .portal-root h3, html[data-theme="light"] .portal-root strong, html[data-theme="light"] .portal-root .portal-field-value{
+  color: #101828 !important;
+}
+html[data-theme="light"] .portal-root [class~="text-white"]{
+  color: #101828 !important;
+}
+html[data-theme="light"] .portal-root button.bg-blue-600, html[data-theme="light"] .portal-root a.bg-blue-600, html[data-theme="light"] .portal-root .bg-blue-600{
+  background: #2563eb !important;
+  color: #ffffff !important;
+}
+html[data-theme="light"] .portal-root [class~="text-slate-300"], html[data-theme="light"] .portal-root [class~="text-slate-400"], html[data-theme="light"] .portal-root [class~="text-slate-500"], html[data-theme="light"] .portal-root label{
+  color: #475467 !important;
+}
+html[data-theme="light"] .portal-root .portal-panel, html[data-theme="light"] .portal-root .portal-stat{
+  background: #ffffff !important;
+  border-color: #e4e7ec !important;
+  box-shadow: 0 1px 2px rgba(16,24,40,.04);
+}
+html[data-theme="light"] .portal-root .portal-row{
+  background: #f8fafc !important;
+  border-color: #e4e7ec !important;
+}
+html[data-theme="light"] .portal-root .portal-input, html[data-theme="light"] .portal-root input:not([type="checkbox"]):not([type="radio"]), html[data-theme="light"] .portal-root select, html[data-theme="light"] .portal-root textarea{
+  background: #ffffff !important;
+  color: #101828 !important;
+  border-color: #d0d5dd !important;
+}
+html[data-theme="light"] .portal-root input::placeholder, html[data-theme="light"] .portal-root textarea::placeholder{
+  color: #98a2b3 !important;
+}
+
+html[data-theme="light"] .portal-root header a:not(.bg-blue-600), html[data-theme="light"] .portal-root header button:not(.bg-blue-600){
+  border-color: #e4e7ec;
+  color: #344054 !important;
+}
+
+html[data-theme="light"] .portal-root .portal-field-label{
+  display: block;
+  color: #667085;
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+html[data-theme="light"] .portal-root .portal-field-value{
+  margin-top: 5px;
+  font-size: 13px;
+}
+
+
+
+
+
+html[data-theme="light"] .marketing-root .marketing-deployment-model{
+  background-color: #ffffff !important;
+  border-color: #e4e7ec !important;
+}
+html[data-theme="light"] .marketing-root .marketing-deployment-model h2{
+  color: #101828 !important;
+}
+html[data-theme="light"] .marketing-root .marketing-deployment-model p:not(.marketing-eyebrow){
+  color: #475467 !important;
+}
+html[data-theme="light"] .marketing-root .marketing-deployment-model a[href="/request-access"]{
+  background-color: #eff6ff !important;
+  border-color: #bfdbfe !important;
+  color: #175cd3 !important;
+}
+html[data-theme="light"] .marketing-root .marketing-deployment-model a[href="/request-access"]:hover{
+  background-color: #dbeafe !important;
+  border-color: #93c5fd !important;
+  color: #1849a9 !important;
+}
+html[data-theme="light"] .marketing-root .marketing-deployment-model a.bg-blue-600{
+  background-color: #2563eb !important;
+  color: #ffffff !important;
+}
+
+
+/* Homepage hero card and its animated connected-network environment. */
+.marketing-hero-stage{
+  --hero-network-line: rgba(96,165,250,.44);
+  --hero-network-node: #38bdf8;
+  position: relative;
+  background:
+    radial-gradient(ellipse at 15% 12%, rgba(37,99,235,.22), transparent 36%),
+    radial-gradient(ellipse at 86% 80%, rgba(14,165,233,.18), transparent 38%),
+    linear-gradient(145deg,#07182f 0%,#0c1d38 48%,#071426 100%);
+}
+.marketing-hero-network{
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.marketing-hero-network svg{
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 680px;
+}
+.hero-network-line{
+  stroke: var(--hero-network-line);
+  stroke-width: 1.7;
+  stroke-dasharray: none;
+  opacity: .92;
+  filter: drop-shadow(0 0 3px rgba(59,130,246,.28));
+}
+.hero-network-line--fine{
+  stroke-width: 1;
+  stroke-dasharray: none;
+  opacity: .58;
+}
+.hero-network-node{
+  fill: var(--hero-network-node);
+  opacity: .72;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: hero-network-pulse 1.55s ease-in-out infinite;
+}
+.hero-network-node--bright{
+  fill: #0ea5e9;
+  opacity: .92;
+  filter: drop-shadow(0 0 6px rgba(56,189,248,.9));
+  animation-duration: 1.9s;
+}
+.hero-network-nodes circle:nth-child(3n){ animation-delay: -1.2s; }
+.hero-network-nodes circle:nth-child(4n){ animation-delay: -2.4s; }
+.hero-network-nodes circle:nth-child(5n){ animation-delay: -3.1s; }
+.hero-network-glows{
+  fill: rgba(56,189,248,.22);
+  filter: blur(12px);
+  animation: hero-network-glow 2.8s ease-in-out infinite alternate;
+}
+.marketing-hero-card{
+  background: linear-gradient(145deg,rgba(13,27,49,.97),rgba(11,22,41,.96));
+  border: 1px solid rgba(147,197,253,.23);
+  box-shadow: 0 22px 64px rgba(0,0,0,.32),inset 0 1px 0 rgba(255,255,255,.055);
+}
+.marketing-hero{
+  max-width: none;
+  isolation: auto;
+}
+.marketing-hero::before, .marketing-hero::after{
+  content: none !important;
+  display: none !important;
+}
+.marketing-hero-title{
+  color: #f8fafc;
+}
+.marketing-hero-title .marketing-hero-highlight{
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
+  background-image: linear-gradient(90deg,#174ac8 0%,#126de8 38%,#06b6d4 72%,#2563eb 100%);
+  background-size: 220% 100%;
+  background-position: 0% 50%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+  -webkit-text-fill-color: transparent;
+  animation: hero-headline-gradient 4.2s ease-in-out infinite alternate;
+}
+.marketing-hero > p{
+  color: #cbd5e1;
+}
+.marketing-hero > .marketing-reveal:first-child{
+  background: rgba(59,130,246,.16);
+  border-color: rgba(147,197,253,.26);
+  color: #dbeafe;
+}
+.marketing-hero a[data-anerp-event="platform_explore"]{
+  background: rgba(219,234,254,.12) !important;
+  color: #e5efff !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+.marketing-hero a[data-anerp-event="platform_explore"]:hover{
+  background: rgba(219,234,254,.2) !important;
+}
+.hero-network-ripple{
+  fill: none;
+  stroke: rgba(14,165,233,.84);
+  stroke-width: 2;
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: hero-network-ripple 2.35s ease-out infinite;
+}
+.hero-network-signals{
+  fill: #38bdf8;
+  filter: drop-shadow(0 0 7px rgba(56,189,248,.95));
+}
+.hero-network-signal{
+  opacity: .96;
+}
+.hero-network-signal--second{ fill: #0ea5e9; }
+.hero-network-signal--third{ fill: #60a5fa; }
+@keyframes hero-headline-gradient{
+  from { background-position: 0% 50%; }
+  to { background-position: 100% 50%; }
+}
+@keyframes hero-network-ripple{
+  0% { opacity: .88; transform: scale(.7); }
+  100% { opacity: 0; transform: scale(3.4); }
+}
+@keyframes hero-network-flow{
+  to { stroke-dashoffset: -224; }
+}
+@keyframes hero-network-pulse{
+  0%,100% { opacity: .55; transform: scale(.82); }
+  50% { opacity: 1; transform: scale(1.22); }
+}
+@keyframes hero-network-glow{
+  from { opacity: .35; transform: scale(.88); }
+  to { opacity: .85; transform: scale(1.12); }
+}
+html[data-theme="light"] .marketing-hero-stage{
+  --hero-network-line: rgba(37,99,235,.34);
+  --hero-network-node: #2563eb;
+  background:
+    radial-gradient(ellipse at 13% 10%, rgba(147,197,253,.44), transparent 36%),
+    radial-gradient(ellipse at 88% 78%, rgba(56,189,248,.28), transparent 39%),
+    linear-gradient(145deg,#f2f7ff 0%,#eaf2ff 46%,#f8fbff 100%);
+}
+html[data-theme="light"] .hero-network-line{
+  filter: drop-shadow(0 0 3px rgba(37,99,235,.22));
+}
+html[data-theme="light"] .hero-network-node{
+  fill: #1d4ed8;
+  opacity: .94;
+}
+html[data-theme="light"] .hero-network-node--bright{
+  fill: #08a5ee;
+  opacity: 1;
+  filter: drop-shadow(0 0 8px rgba(14,165,233,.95));
+}
+html[data-theme="light"] .hero-network-ripple{
+  stroke: rgba(37,99,235,.86);
+}
+html[data-theme="light"] .hero-network-signals{
+  fill: #0284c7;
+  filter: drop-shadow(0 0 7px rgba(14,165,233,.9));
+}
+html[data-theme="light"] .hero-network-glows{
+  fill: rgba(37,99,235,.16);
+}
+html[data-theme="light"] .marketing-hero-card{
+  background: rgba(255,255,255,.965);
+  border-color: rgba(255,255,255,.92);
+  box-shadow: 0 20px 56px rgba(16,56,118,.13),inset 0 1px 0 rgba(255,255,255,.98);
+}
+html[data-theme="light"] .marketing-hero-title{
+  color: #101828 !important;
+}
+html[data-theme="light"] .marketing-hero-title .marketing-hero-highlight{
+  background-image: linear-gradient(90deg,#174ac8 0%,#075fe6 34%,#00a6d9 70%,#2563eb 100%);
+  background-size: 220% 100%;
+  background-position: 0% 50%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+  -webkit-text-fill-color: transparent;
+}
+html[data-theme="light"] .marketing-hero > p{
+  color: #475467 !important;
+}
+html[data-theme="light"] .marketing-hero > .marketing-reveal:first-child{
+  background: #eff6ff;
+  border-color: #dbeafe;
+  color: #263b5c !important;
+}
+html[data-theme="light"] .marketing-hero a[data-anerp-event="platform_explore"]{
+  background: linear-gradient(110deg,#edf4ff,#e5edfc) !important;
+  color: #101828 !important;
+}
+html[data-theme="light"] .marketing-hero a[data-anerp-event="platform_explore"]:hover{
+  background: #dbeafe !important;
+}
+@media (max-width: 640px){
+  .marketing-hero-stage{
+    padding: 18px 12px 30px;
+  }
+  .marketing-hero-card{
+    border-radius: 27px;
+  }
+  .marketing-hero{
+    padding-top: 46px;
+    padding-bottom: 50px;
+  }
+  .marketing-hero-network svg{
+    min-height: 760px;
+  }
+}
+@media (prefers-reduced-motion: reduce){
+  .hero-network-line, .hero-network-node, .hero-network-ripple, .hero-network-glows, .marketing-hero-title .marketing-hero-highlight{
+    animation: none !important;
+  }
+  .hero-network-signals{ display: none !important; }
+}
+
+
+
+.license-method.license-method--brand{
+  gap: 8px;
+  min-height: 38px;
+  padding: 7px 13px;
+  border-color: #ffffff !important;
+  background: #ffffff !important;
+  color: #101828 !important;
+  font-weight: 650;
+  box-shadow: 0 1px 3px rgba(16,24,40,.08);
+}
+.license-method-brand-mark{
+  display: block;
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+}
+
+html[data-theme="light"] .license-method.license-method--brand{
+  border-color: #08090b !important;
+  background: #08090b !important;
+  color: #ffffff !important;
+}
+
+
+/* Unified ANERP surface and action treatment.
+   Keep true contrast between cards and their parent backgrounds. Remove card
+   outlines when a surface already has its own fill; use a 1dp lift only for
+   same-background surfaces. Form controls, table dividers and status chips are
+   intentionally excluded. */
+:root{
+  --anerps-shadow-1-light: 0 1px 2px rgba(16,24,40,.10);
+  --anerps-shadow-1-dark: 0 1px 2px rgba(0,0,0,.38);
+}
+
+:where(.marketing-root,.about-page,.auth-root,.dashboard-root,.platform-root,.portal-root)
+:is(article,section,div)[class*="rounded"][class*="border"][class*="p-"]{
+  border: 0 !important;
+}
+
+/* A rounded card with no independent background fill sits on the same surface
+   as its parent, so a fine 1dp shadow replaces the redundant border. */
+:where(.marketing-root,.about-page,.auth-root,.dashboard-root,.platform-root,.portal-root)
+:is(article,section,div)[class*="rounded"][class*="border"][class*="p-"]:not([class*="bg-"]):not([style*="background"]){
+  box-shadow: var(--anerps-shadow-1-light) !important;
+}
+
+
+/* Explicitly filled cards already separate from their surrounding surface.
+   Keep the fill, remove the outline and avoid stacking an unnecessary shadow. */
+:where(.marketing-root,.about-page,.auth-root,.dashboard-root,.platform-root,.portal-root)
+:is(article,section,div)[class*="rounded"][class*="border"][class*="p-"][class*="bg-"]{
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+/* Cards whose fills are supplied by component CSS rather than utility classes. */
+.platform-root .platform-card, .platform-root .platform-stat, .platform-root .platform-note, .portal-root .portal-panel, .portal-root .portal-stat, .marketing-root .marketing-carousel-shell, .marketing-root .marketing-about-panel, .marketing-root .license-plan-card, .marketing-root .traffic-overview-card, .marketing-root .traffic-empty-state{
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+
+.platform-root .platform-list-row, .portal-root .portal-row, .marketing-root .traffic-stat-card, .marketing-root .traffic-list-panel{
+  border: 0 !important;
+}
+
+html[data-theme="light"] .platform-root .platform-list-row, html[data-theme="light"] .portal-root .portal-row, html[data-theme="light"] .marketing-root .traffic-stat-card, html[data-theme="light"] .marketing-root .traffic-list-panel{
+  box-shadow: none !important;
+}
+
+/* Inline-styled licence-request cards use white panels on a grey page surface:
+   the fill itself provides separation, so the old inline hairline/shadow goes. */
+.portal-root section[style*="background"]{
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+/* Popovers have their own contrasting surface and already use an elevation
+   shadow; remove only the border, keeping the overlay clearly layered. */
+
+
+/* Buttons and button-like links are borderless throughout the site. This does
+   not target inputs, selects, textareas, table cells, or separator borders. */
+:where(.marketing-root,.about-page,.auth-root,.dashboard-root,.platform-root,.portal-root) button, :where(.marketing-root,.about-page,.auth-root,.dashboard-root,.platform-root,.portal-root) a[role="button"], :where(.marketing-root,.about-page,.auth-root,.dashboard-root,.platform-root,.portal-root) a[class*="rounded"][class*="border"]{
+  border: 0 !important;
+  border-width: 0 !important;
+  border-color: transparent !important;
+}
+
+/* Buttons without their own base fill blend into the parent surface. Give
+   these a quiet 1dp lift; buttons with an explicit coloured/white fill keep
+   their existing contrast and do not receive an extra shadow. */
+:where(.marketing-root,.about-page,.auth-root,.dashboard-root,.platform-root,.portal-root)
+button[class*="rounded"]:not([class^="bg-"]):not([class*=" bg-"]):not([role^="menuitem"]):not([aria-pressed]), :where(.marketing-root,.about-page,.auth-root,.dashboard-root,.platform-root,.portal-root)
+a[class*="rounded"][class*="border"]:not([class^="bg-"]):not([class*=" bg-"]){
+  box-shadow: var(--anerps-shadow-1-light) !important;
+}
+
+
+/* White controls placed on white cards/headers need a slight lift to remain
+   distinct after their outlines are removed. */
+html[data-theme="light"] .portal-root button.bg-white, html[data-theme="light"] .portal-root a.bg-white, html[data-theme="light"] .dashboard-root button.bg-white{
+  box-shadow: var(--anerps-shadow-1-light) !important;
+}
+
+
+.marketing-root .traffic-period-control{
+  border: 0 !important;
+}
+
+html[data-theme="light"] .marketing-root .traffic-period-control{
+  border: 0 !important;
+  box-shadow: none !important;
+}
+.marketing-root .traffic-period-control button{
+  box-shadow: none !important;
+  border: 0 !important;
+}
+
+
+/* About-page cards use CSS-defined borders rather than utility border classes.
+   Their white/charcoal/blue fills contrast with the page canvas, so use the fill
+   alone for separation and avoid a second outline or heavy elevation. */
+.about-page .about-metric-card, .about-page .about-module-card, .about-page .about-flow-card, .about-page .about-note-panel, .about-page .about-status-card, .about-page .about-preview-note, .about-page .about-developer-panel, .about-page .about-cta-panel{
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+
+
+.marketing-carousel-preview > div[class*="rounded"][class*="border"]{
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+
+/* Navigation and identity controls sit directly on their surrounding shell.
+   They should not inherit the 1dp lift intended for same-surface action buttons. */
+.dashboard-root header button[aria-label="Open navigation"], .dashboard-root header button[aria-label="Open account menu"], .dashboard-root header .dashboard-avatar{
+  box-shadow: none !important;
+}
+
+/* The public client-portal entry is a quiet navigation link, not an elevated CTA. */
+.marketing-root a[data-anerp-event="login_open"]{
+  box-shadow: none !important;
+}
+
+
+
+.marketing-root a[data-anerp-event="platform_explore"]{
+  background-color: #08090b !important;
+  color: #ffffff !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+.marketing-root a[data-anerp-event="platform_explore"]:hover{
+  background-color: #17191d !important;
+  color: #ffffff !important;
+}
+
+/* The client portal is a flat header navigation control, never an elevated CTA. */
+.marketing-root .marketing-header a[data-anerp-event="login_open"]{
+  box-shadow: none !important;
+}
+
+
+/* Exact fixes for the two homepage controls identified in the live page.
+   The data-event selectors cover the rendered page; href selectors also cover
+   the React source attribute variant. No other toolbar or hero controls match. */
+.marketing-root .marketing-header a[href="/portal/signin"], .marketing-root .marketing-header a[data-event="client_portal"], .marketing-root .marketing-header a[data-anerp-event="login_open"]{
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  filter: none !important;
+  outline: none !important;
+}
+.marketing-root .marketing-header a[href="/portal/signin"]:hover, .marketing-root .marketing-header a[data-event="client_portal"]:hover, .marketing-root .marketing-header a[data-anerp-event="login_open"]:hover{
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  filter: none !important;
+}
+html[data-theme="light"] .marketing-root .marketing-header a[href="/portal/signin"], html[data-theme="light"] .marketing-root .marketing-header a[data-event="client_portal"], html[data-theme="light"] .marketing-root .marketing-header a[data-anerp-event="login_open"]{
+  color: #344054 !important;
+}
+
+
+html[data-theme="light"] .marketing-root .marketing-hero a[href="/#platform"], html[data-theme="light"] .marketing-root .marketing-hero a[href="#platform"], html[data-theme="light"] .marketing-root .marketing-hero a[data-event="cta_platform"], html[data-theme="light"] .marketing-root .marketing-hero a[data-anerp-event="platform_explore"]{
+  background: #08090b !important;
+  color: #ffffff !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+html[data-theme="light"] .marketing-root .marketing-hero a[href="/#platform"]:hover, html[data-theme="light"] .marketing-root .marketing-hero a[href="#platform"]:hover, html[data-theme="light"] .marketing-root .marketing-hero a[data-event="cta_platform"]:hover, html[data-theme="light"] .marketing-root .marketing-hero a[data-anerp-event="platform_explore"]:hover{
+  background: #20242b !important;
+  color: #ffffff !important;
+}
+
+
+
+
+/* Stacked, horizontally scrollable deck for the OVA company licence plans. */
+.license-plans-deck{
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(96,165,250,.55) transparent;
+  padding: 22px 18px 30px;
+  margin-inline: -18px;
+  outline: none;
+}
+.license-plans-deck:focus-visible{
+  outline: 2px solid rgba(59,130,246,.6);
+  outline-offset: 3px;
+  border-radius: 18px;
+}
+.license-plans-track{
+  display: flex;
+  align-items: stretch;
+  width: max-content;
+  min-width: 100%;
+  padding-inline: 18px 76px;
+}
+.license-plan-card{
+  position: relative;
+  flex: 0 0 min(82vw, 400px);
+  width: min(82vw, 400px);
+  min-height: 454px;
+  margin-inline-end: -54px;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+  border: 0 !important;
+  background: linear-gradient(148deg,#17243a 0%,#111c2e 58%,#101827 100%) !important;
+  box-shadow: 0 18px 42px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.045) !important;
+  transform-origin: 50% 92%;
+  transition: transform .25s ease, box-shadow .25s ease;
+}
+.license-plan-card:nth-child(1){ z-index: 3; transform: rotate(-1deg) translateY(6px); }
+.license-plan-card:nth-child(2){ z-index: 4; transform: rotate(1deg) translateY(-3px); }
+.license-plan-card:nth-child(3){ z-index: 5; transform: rotate(-.7deg) translateY(5px); }
+.license-plan-card:hover, .license-plan-card:focus-within{
+  z-index: 20;
+  transform: translateY(-9px) rotate(0) scale(1.015);
+  box-shadow: 0 24px 54px rgba(0,0,0,.34),inset 0 1px 0 rgba(255,255,255,.07) !important;
+}
+.license-plan-duration-chip{
+  background: rgba(96,165,250,.14);
+  color: #c8dcff !important;
+}
+.license-plans-hint{ color: #8795aa !important; }
+
+/* Borderless chips with enough tonal difference from their parent surface. */
+.marketing-root .marketing-chip, .about-page .about-tag, .license-plans-section .license-method:not(.license-method--brand){
+  display: inline-flex;
+  align-items: center;
+  border: 0 !important;
+  background: rgba(148,163,184,.16) !important;
+  color: #dce7f6 !important;
+}
+.license-plans-section .license-method:not(.license-method--brand){
+  padding: 8px 13px;
+  border-radius: 999px;
+}
+.license-plans-section .license-method.is-ready:not(.license-method--brand){
+  background: rgba(59,130,246,.2) !important;
+  color: #bfdbfe !important;
+}
+html[data-theme="light"] .marketing-root .marketing-chip, html[data-theme="light"] .about-page .about-tag, html[data-theme="light"] .license-plans-section .license-method:not(.license-method--brand){
+  border: 0 !important;
+  background: #e6eef9 !important;
+  color: #344054 !important;
+}
+html[data-theme="light"] .license-plans-section .license-method.is-ready:not(.license-method--brand){
+  background: #dcecff !important;
+  color: #174ea6 !important;
+}
+html[data-theme="light"] .license-plan-card{
+  background: linear-gradient(148deg,#ffffff 0%,#f8fbff 58%,#f0f6ff 100%) !important;
+  border: 0 !important;
+  box-shadow: 0 16px 38px rgba(16,56,118,.12),inset 0 1px 0 #ffffff !important;
+}
+html[data-theme="light"] .license-plan-card:nth-child(2){
+  background: linear-gradient(148deg,#fafdff 0%,#eff6ff 100%) !important;
+}
+html[data-theme="light"] .license-plan-card:nth-child(3){
+  background: linear-gradient(148deg,#f3f8ff 0%,#eaf2ff 100%) !important;
+}
+html[data-theme="light"] .license-plan-duration-chip{
+  background: #e1edff !important;
+  color: #174ea6 !important;
+}
+html[data-theme="light"] .license-plans-hint{ color: #667085 !important; }
+@media (max-width: 640px){
+  .license-plans-deck{ padding: 18px 8px 26px; margin-inline: -8px; }
+  .license-plans-track{ padding-inline: 8px 60px; }
+  .license-plan-card{
+    flex-basis: min(82vw, 355px);
+    width: min(82vw, 355px);
+    min-height: 440px;
+    margin-inline-end: -48px;
+  }
+}
+@media (prefers-reduced-motion: reduce){
+  .license-plan-card, .license-plan-card:hover, .license-plan-card:focus-within{
+    transition: none !important;
+    transform: none !important;
+  }
+}
+
+
+
+.marketing-capabilities-panel{
+  background: linear-gradient(145deg,#111827 0%,#101722 100%);
+  box-shadow: 0 18px 52px rgba(0,0,0,.2),inset 0 1px 0 rgba(255,255,255,.045);
+}
+.marketing-capability-item{
+  min-width: 0;
+}
+.marketing-capability-item:hover{
+  background: rgba(255,255,255,.035);
+}
+html[data-theme="light"] .marketing-root .marketing-capabilities-panel{
+  background: linear-gradient(145deg,#ffffff 0%,#f8fbff 100%) !important;
+  box-shadow: 0 18px 42px rgba(16,56,118,.085),inset 0 1px 0 #ffffff !important;
+}
+html[data-theme="light"] .marketing-root .marketing-capability-item{
+  border-color: #e4eaf2 !important;
+}
+html[data-theme="light"] .marketing-root .marketing-capability-item:hover{
+  background: rgba(37,99,235,.035) !important;
+}
+@media (max-width: 640px){
+  .marketing-capabilities-panel{
+    border-radius: 24px;
+  }
+}
+
+
+/* Fully rounded OVA module chips with staggered, independently cycling colours. */
+.marketing-capability-strip .capability-group-label{
+  color: #a7b2c4;
+}
+.marketing-capability-strip .capability-chip{
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 29px;
+  padding: 6px 12px;
+  border: 0 !important;
+  border-radius: 9999px !important;
+  background: var(--module-chip-blue-bg);
+  color: var(--module-chip-blue-fg);
+  font-size: 10px;
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: .005em;
+  white-space: nowrap;
+  animation-name: module-chip-color-cycle;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+  animation-fill-mode: both;
+  will-change: background-color, color, opacity;
+}
+.marketing-capability-strip{
+  --module-chip-blue-bg: #dbeafe; --module-chip-blue-fg: #1e40af;
+  --module-chip-teal-bg: #ccfbf1; --module-chip-teal-fg: #115e59;
+  --module-chip-violet-bg: #ede9fe; --module-chip-violet-fg: #5b21b6;
+  --module-chip-rose-bg: #ffe4e6; --module-chip-rose-fg: #9f1239;
+  --module-chip-amber-bg: #fef3c7; --module-chip-amber-fg: #92400e;
+  --module-chip-green-bg: #d1fae5; --module-chip-green-fg: #065f46;
+  --module-chip-indigo-bg: #e0e7ff; --module-chip-indigo-fg: #3730a3;
+  --module-chip-orange-bg: #ffedd5; --module-chip-orange-fg: #9a3412;
+}
+@keyframes module-chip-color-cycle{
+  0%, 100% { background-color: var(--module-chip-blue-bg); color: var(--module-chip-blue-fg); opacity: 1; }
+  12.5% { background-color: var(--module-chip-teal-bg); color: var(--module-chip-teal-fg); }
+  25% { background-color: var(--module-chip-violet-bg); color: var(--module-chip-violet-fg); }
+  37.5% { background-color: var(--module-chip-rose-bg); color: var(--module-chip-rose-fg); }
+  48% { opacity: .72; }
+  50% { background-color: var(--module-chip-amber-bg); color: var(--module-chip-amber-fg); opacity: 1; }
+  62.5% { background-color: var(--module-chip-green-bg); color: var(--module-chip-green-fg); }
+  75% { background-color: var(--module-chip-indigo-bg); color: var(--module-chip-indigo-fg); }
+  87.5% { background-color: var(--module-chip-orange-bg); color: var(--module-chip-orange-fg); }
+}
+
+
+html[data-theme="light"] .marketing-capability-strip{
+  background-color: #f1f3f7 !important;
+  border-color: #e4e7ec !important;
+}
+html[data-theme="light"] .marketing-capability-strip .capability-group-label{ color: #667085; }
+html[data-theme="light"] .marketing-capability-strip h2{ color: #101828 !important; }
+html[data-theme="light"] .marketing-capability-strip p:not(.marketing-eyebrow){ color: #667085 !important; }
+@media (prefers-reduced-motion: reduce){
+  .marketing-capability-strip .capability-chip{
+    animation: none !important;
+    background: #dbeafe !important;
+    color: #1e40af !important;
+  }
+  
+}
+
+
+
+.marketing-root .marketing-bottom-cta a[data-anerp-event="developer_contact"]{
+  border: 0 !important;
+  box-shadow: none !important;
+  background: #08090b !important;
+  color: #ffffff !important;
+}
+.marketing-root .marketing-bottom-cta a[data-anerp-event="developer_contact"]:hover{
+  background: #20242b !important;
+  color: #ffffff !important;
+}
+
+
+
+/* Consistent pill-shaped single-line text entry fields across all app surfaces.
+   Checkboxes, radios, file pickers, ranges, buttons and selects keep their own
+   native/component shapes. Multi-line textareas use a generous rounded panel. */
+:where(.marketing-root,.auth-root,.dashboard-root,.platform-root,.portal-root)
+:is(
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="color"]):not([type="hidden"]):not([type="submit"]):not([type="reset"]):not([type="button"]):not([type="image"]),
+  .portal-input,
+  .platform-input
+){
+  border-radius: 9999px !important;
+}
+:where(.marketing-root,.auth-root,.dashboard-root,.platform-root,.portal-root) textarea{
+  border-radius: 22px !important;
+}
+
+
+/* The colour-cycling chip treatment is reserved for the six top-level areas. */
+.marketing-capability-strip .capability-chip{
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 34px;
+  padding: 8px 17px;
+  border: 0 !important;
+  border-radius: 9999px !important;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: .11em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  animation-name: module-chip-color-cycle;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+  animation-fill-mode: both;
+  will-change: background-color,color,opacity;
+}
+.marketing-capability-strip .capability-chip.capability-finance{ animation-delay: -0.2s; }
+.marketing-capability-strip .capability-chip.capability-inventory{ animation-delay: -1.4s; }
+.marketing-capability-strip .capability-chip.capability-procurement{ animation-delay: -2.6s; }
+.marketing-capability-strip .capability-chip.capability-sales{ animation-delay: -3.8s; }
+.marketing-capability-strip .capability-chip.capability-hr{ animation-delay: -5s; }
+.marketing-capability-strip .capability-chip.capability-reporting{ animation-delay: -6.2s; }
+html[data-theme="light"] .marketing-capability-strip .capability-chip{
+  box-shadow: 0 1px 2px rgba(16,24,40,.06);
+}
+
+
+
+
+.marketing-capability-strip{
+  --module-chip-blue-bg: #dbeafe; --module-chip-blue-fg: #000000;
+  --module-chip-teal-bg: #ccfbf1; --module-chip-teal-fg: #000000;
+  --module-chip-violet-bg: #ede9fe; --module-chip-violet-fg: #000000;
+  --module-chip-rose-bg: #ffe4e6; --module-chip-rose-fg: #000000;
+  --module-chip-amber-bg: #fef3c7; --module-chip-amber-fg: #000000;
+  --module-chip-green-bg: #d1fae5; --module-chip-green-fg: #000000;
+  --module-chip-indigo-bg: #e0e7ff; --module-chip-indigo-fg: #000000;
+  --module-chip-orange-bg: #ffedd5; --module-chip-orange-fg: #000000;
+}
+
+.marketing-capability-strip .capability-chip{
+  color: #000000 !important;
+}
+
+
+.marketing-root .marketing-bottom-cta a[data-anerp-event="workspace_open"]{
+  background: #e5e7eb !important;
+  color: #111827 !important;
+  border: 0 !important;
+}
+.marketing-root .marketing-bottom-cta a[data-anerp-event="workspace_open"]:hover{
+  background: #d1d5db !important;
+  color: #111827 !important;
+}
+
+
+
+.marketing-root .marketing-header a[data-anerp-event="login_open"], .marketing-root .marketing-deployment-model a[href="/request-access"]{
+  background-color: #e5e7eb !important;
+  color: #111827 !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+}
+.marketing-root .marketing-header a[data-anerp-event="login_open"]:hover, .marketing-root .marketing-deployment-model a[href="/request-access"]:hover{
+  background-color: #d1d5db !important;
+  color: #111827 !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+.marketing-root .marketing-header a[data-anerp-event="login_open"]:focus-visible, .marketing-root .marketing-deployment-model a[href="/request-access"]:focus-visible{
+  box-shadow: none !important;
+}
+
+
+
+html[data-theme="light"] .marketing-root .marketing-header a[data-anerp-event="login_open"], html[data-theme="light"] .marketing-root .marketing-deployment-model a[href="/request-access"]{
+  background-color: #e5e7eb !important;
+  color: #111827 !important;
+  border-color: transparent !important;
+  border-width: 0 !important;
+  box-shadow: none !important;
+}
+html[data-theme="light"] .marketing-root .marketing-header a[data-anerp-event="login_open"]:hover, html[data-theme="light"] .marketing-root .marketing-deployment-model a[href="/request-access"]:hover{
+  background-color: #d1d5db !important;
+  color: #111827 !important;
+  border-color: transparent !important;
+  border-width: 0 !important;
+  box-shadow: none !important;
+}
+
+
+
+.marketing-capability-strip .capability-chip{
+  animation: none !important;
+  background: #000000 !important;
+  background-color: #000000 !important;
+  color: #ffffff !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+  opacity: 1 !important;
+}
+html[data-theme="light"] .marketing-capability-strip .capability-chip{
+  background: #000000 !important;
+  background-color: #000000 !important;
+  color: #ffffff !important;
+}
+
+
+
+
+
+html[data-theme="light"] .marketing-header{
+  box-shadow: none !important;
+}
+.marketing-header{
+  box-shadow: none !important;
+}
+
+
+
+
+
+
+
+
+
+
+.marketing-root .marketing-hero-card, html[data-theme="light"] .marketing-root .marketing-hero-card{
+  background: #000000 !important;
+  background-color: #000000 !important;
+}
+.marketing-root .marketing-hero-card .marketing-hero-title{
+  color: #ffffff !important;
+}
+.marketing-root .marketing-hero-card .marketing-hero > p{
+  color: #cbd5e1 !important;
+}
+
+
+
+
+
+
+
+
+
+
+.marketing-carousel-preview .dashboard-shot-light{ display: block !important; }
+
+/* Preserve the original multicolour headline finish; animate only a white sheen layer above it. */
+@keyframes hero-white-sheen {
+  0%, 18% { background-position: 100% 50%; }
+  78%, 100% { background-position: 0% 50%; }
+}
+.marketing-root .marketing-hero-title .marketing-hero-shimmer-text,
+.marketing-root .marketing-hero-title .marketing-hero-highlight {
+  position: relative;
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
+  background-image: linear-gradient(
+    110deg,
+    #3b82f6 0%,
+    #22d3ee 20%,
+    #a78bfa 39%,
+    #f8fafc 50%,
+    #60a5fa 62%,
+    #22d3ee 81%,
+    #3b82f6 100%
+  ) !important;
+  background-size: 100% 100% !important;
+  background-position: 50% 50% !important;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+  -webkit-text-fill-color: transparent !important;
+  animation: none !important;
+  text-shadow: none !important;
+}
+.marketing-root .marketing-hero-title .marketing-hero-shimmer-text::after,
+.marketing-root .marketing-hero-title .marketing-hero-highlight::after {
+  position: absolute;
+  inset: 0;
+  display: block;
+  content: attr(data-shimmer-text);
+  pointer-events: none;
+  background-image: linear-gradient(
+    108deg,
+    transparent 0%,
+    transparent 38%,
+    rgba(255,255,255,.12) 44%,
+    rgba(255,255,255,.72) 48%,
+    #ffffff 50%,
+    rgba(255,255,255,.72) 52%,
+    rgba(255,255,255,.12) 57%,
+    transparent 63%,
+    transparent 100%
+  );
+  background-size: 220% 100%;
+  background-position: 100% 50%;
+  background-repeat: no-repeat;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  animation: hero-white-sheen 4.2s linear infinite;
+  will-change: background-position;
+}
+
+/* Dark charcoal-grey fill, isolated to the hero's See the platform action. */
+html[data-theme="light"] .marketing-root .marketing-hero a[data-anerp-event="platform_explore"] {
+  background: #2b2f36 !important;
+  color: #ffffff !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+html[data-theme="light"] .marketing-root .marketing-hero a[data-anerp-event="platform_explore"]:hover {
+  background: #3b414b !important;
+  color: #ffffff !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .marketing-root .marketing-hero-title .marketing-hero-shimmer-text,
+  .marketing-root .marketing-hero-title .marketing-hero-highlight {
+    animation-duration: 7.5s !important;
+    text-shadow: 0 0 8px rgba(255,255,255,.08);
+  }
+}
+
+
+/* Keep the two About-page graphite CTAs white despite the global light-theme text override. */
+html[data-theme="light"] .about-page .about-developer-panel a[data-anerp-event="developer_contact"],
+html[data-theme="light"] .about-page .about-developer-panel a[data-anerp-event="developer_contact"]:hover,
+html[data-theme="light"] .about-page .about-developer-panel a[data-anerp-event="developer_contact"]:focus-visible,
+html[data-theme="light"] .about-page .about-cta-panel a[href="https://casper-cv.vercel.app"],
+html[data-theme="light"] .about-page .about-cta-panel a[href="https://casper-cv.vercel.app"]:hover,
+html[data-theme="light"] .about-page .about-cta-panel a[href="https://casper-cv.vercel.app"]:focus-visible {
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+}

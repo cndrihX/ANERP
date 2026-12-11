@@ -1,0 +1,31 @@
+"use client";
+import { useEffect,useState } from "react";
+import { Building2,Plus,RefreshCw } from "lucide-react";
+
+type Company={id:string;legal_name:string;display_name:string;contact_email:string;status:string;branches:{id:string;code:string;name:string;location:string|null}[]};
+export function CompanyAdminPanel(){
+ const [companies,setCompanies]=useState<Company[]>([]);const [loading,setLoading]=useState(true);const [error,setError]=useState("");const [success,setSuccess]=useState("");
+ const [form,setForm]=useState({legalName:"",displayName:"",contactName:"",contactEmail:"",contactPhone:"",portalEmail:"",portalName:"",portalPassword:""});
+ const [branches,setBranches]=useState([{code:"HQ",name:"Head Office",location:""}]);const [tempPassword,setTempPassword]=useState("");
+ async function load(){setLoading(true);try{const r=await fetch("/api/platform/companies",{cache:"no-store"});const d=await r.json();if(!r.ok)throw new Error(d.error||"Company list unavailable.");setCompanies(d.companies||[]);}catch(e){setError(e instanceof Error?e.message:"Unable to load companies.");}finally{setLoading(false);}}
+ useEffect(()=>{void load();},[]);
+ async function submit(e:React.FormEvent){e.preventDefault();setError("");setSuccess("");setTempPassword("");try{const r=await fetch("/api/platform/companies",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...form,branches})});const d=await r.json();if(!r.ok)throw new Error(d.error||"Company setup failed.");setSuccess("Company "+d.company.display_name+" created. "+" No licences have been issued yet; the company can purchase one subscription covering all of its operating branches.");setTempPassword(d.temporaryPassword||"");setForm({legalName:"",displayName:"",contactName:"",contactEmail:"",contactPhone:"",portalEmail:"",portalName:"",portalPassword:""});setBranches([{code:"HQ",name:"Head Office",location:""}]);await load();}catch(e){setError(e instanceof Error?e.message:"Company setup failed.");}}
+ return <div className="space-y-7">
+  <div><p className="marketing-eyebrow">Customer provisioning</p><h1 className="mt-3 text-2xl font-semibold text-white">Companies and branches.</h1><p className="mt-2 text-xs leading-6 text-slate-400">Register a company, its operating locations and the initial Company Admin portal account. The company purchases one subscription covering all locations.</p></div>
+  {error&&<p className="rounded-xl bg-rose-500/10 p-3 text-xs text-rose-200">{error}</p>}{success&&<p className="rounded-xl bg-blue-500/10 p-3 text-xs text-blue-200">{success}</p>}
+  {tempPassword&&<div className="rounded-xl border border-blue-400/20 bg-blue-500/10 p-4"><p className="text-xs font-semibold text-blue-200">One-time portal password</p><code className="mt-2 block break-all text-sm text-white">{tempPassword}</code><p className="mt-2 text-[10px] text-slate-400">Copy and deliver this password securely. The company administrator should change it after the first sign-in.</p></div>}
+  <form onSubmit={submit} className="platform-card space-y-4">
+   <div className="flex items-center gap-2"><Building2 className="h-4 w-4 text-blue-400"/><h2 className="text-sm font-semibold text-white">Register a company</h2></div>
+   <div className="grid gap-3 sm:grid-cols-2">
+    {([["legalName","Legal company name"],["displayName","Display name"],["contactName","Primary contact"],["contactEmail","Contact email"],["contactPhone","Phone"],["portalEmail","Company Admin login email"],["portalName","Company Admin name"],["portalPassword","Portal password (optional)"]] as const).map(([key,label])=><label key={key} className="block text-[10px] font-semibold text-slate-400">{label}<input required={!["displayName","contactPhone","portalName","portalPassword"].includes(key)} type={key.toLowerCase().includes("email")?"email":key==="portalPassword"?"password":"text"} value={form[key]} onChange={e=>setForm(v=>({...v,[key]:e.target.value}))} className="platform-input mt-2"/></label>)}
+   </div>
+   <div className="border-t border-white/10 pt-4"><div className="flex items-center justify-between"><h3 className="text-xs font-semibold text-white">Operating locations (ERP organisation only)</h3><button type="button" onClick={()=>setBranches(v=>[...v,{code:"",name:"",location:""}])} className="text-[10px] font-semibold text-blue-400"><Plus className="mr-1 inline h-3 w-3"/>Add branch</button></div>
+    <div className="mt-3 space-y-2">{branches.map((b,i)=><div key={i} className="grid gap-2 sm:grid-cols-[100px_1fr_1fr_70px]"><input aria-label="Branch code" placeholder="Code" value={b.code} onChange={e=>setBranches(v=>v.map((x,j)=>i===j?{...x,code:e.target.value}:x))} className="platform-input"/><input aria-label="Branch name" placeholder="Branch name" value={b.name} onChange={e=>setBranches(v=>v.map((x,j)=>i===j?{...x,name:e.target.value}:x))} className="platform-input"/><input aria-label="Branch location" placeholder="Location" value={b.location} onChange={e=>setBranches(v=>v.map((x,j)=>i===j?{...x,location:e.target.value}:x))} className="platform-input"/><button type="button" disabled={branches.length===1} onClick={()=>setBranches(v=>v.filter((_,j)=>j!==i))} className="rounded-lg border border-white/10 px-2 text-[10px] text-slate-400 disabled:opacity-30">Remove</button></div>)}</div>
+   </div>
+   <button className="min-h-11 rounded-full bg-blue-600 px-5 text-xs font-semibold text-white">Create company and portal account</button>
+  </form>
+  <div className="platform-card"><div className="flex items-center justify-between"><h2 className="text-sm font-semibold text-white">Registered companies</h2><button onClick={()=>void load()} className="rounded-full border border-white/10 p-2 text-slate-400"><RefreshCw className="h-3.5 w-3.5"/></button></div>
+   {loading?<p className="mt-4 text-xs text-slate-500">Loading…</p>:companies.length?<div className="mt-4 space-y-2">{companies.map(c=><div key={c.id} className="platform-list-row"><div className="min-w-0 flex-1"><b>{c.display_name}</b><p>{c.contact_email} · {c.branches.length} operating location(s)</p></div><span className="platform-badge">{c.status}</span></div>)}</div>:<p className="mt-4 text-xs text-slate-500">No customer companies yet.</p>}
+  </div>
+ </div>;
+}

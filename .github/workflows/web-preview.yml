@@ -1,0 +1,35 @@
+name: ANERP web preview
+
+on:
+  pull_request:
+    paths:
+      - "web-preview/**"
+      - ".github/workflows/web-preview.yml"
+  push:
+    branches: [main]
+    paths:
+      - "web-preview/**"
+      - ".github/workflows/web-preview.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web-preview
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm run build
+        env:
+          DATABASE_URL: postgresql://demo:demo@127.0.0.1:5432/demo
+          AUTH_SECRET: ci-build-secret-not-used-for-authentication
+          AUTH_TRUST_HOST: "true"
+          DEMO_COMPANY_SLUG: kumul-trade-demo

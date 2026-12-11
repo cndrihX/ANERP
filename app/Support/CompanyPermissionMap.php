@@ -1,0 +1,203 @@
+<?php
+
+namespace App\Support;
+
+/**
+ * Company role matrix for the on-premises ANERP workspace.
+ *
+ * Approvals and postings deliberately remain role-based. Company administrators
+ * can grant additional module access to a named user, but cannot grant the
+ * protected approval permissions through a per-user override.
+ */
+final class CompanyPermissionMap
+{
+    public static function moduleCatalog(): array
+    {
+        return CompanyModuleCatalog::all();
+    }
+
+    public static function permissionGroups(): array
+    {
+        return CompanyModuleCatalog::permissionGroups();
+    }
+
+    public static function permissionCodes(): array
+    {
+        $codes = array_values(array_unique(array_merge(self::KNOWN_PERMISSIONS, CompanyModuleCatalog::permissionCodes())));
+        sort($codes);
+        return $codes;
+    }
+
+    private const ALL = ['*'];
+
+    private const KNOWN_PERMISSIONS = [
+        'inventory.view', 'inventory.manage', 'inventory.replenishment.manage',
+        'inventory.receive', 'inventory.transfer', 'inventory.adjust.approve',
+        'warehouse.view', 'warehouse.manage', 'warehouse.receive', 'warehouse.dispatch',
+        'procurement.view', 'procurement.create', 'procurement.submit',
+        'procurement.receive', 'procurement.approve', 'procurement.invoice.match',
+        'procurement.invoice.approve',
+        'merchandising.view', 'merchandising.create', 'merchandising.manage', 'merchandising.approve',
+        'finance.view', 'finance.create', 'finance.post', 'finance.reconcile',
+        'finance.fx.manage', 'finance.fx.approve',
+        'sales.view', 'sales.create', 'sales.approve', 'sales.fulfill',
+        'sales.pricing.manage', 'sales.price.override',
+        'hr.view', 'hr.manage', 'hr.leave.submit', 'hr.leave.approve',
+        'company.settings.manage',
+        'payroll.view', 'payroll.create', 'payroll.approve',
+        'reports.view', 'reports.export', 'users.manage', 'roles.manage', 'audit.view',
+    ];
+
+    private const PROTECTED_APPROVALS = [
+        'inventory.adjust.approve',
+        'procurement.approve',
+        'procurement.invoice.approve',
+        'merchandising.approve',
+        'finance.post',
+        'finance.fx.approve',
+        'sales.approve',
+        'sales.price.override',
+        'hr.leave.approve',
+        'payroll.approve',
+        'users.manage',
+        'roles.manage',
+        'audit.view',
+        'company.settings.manage',
+    ];
+
+    private const ROLE_PERMISSIONS = [
+        'owner' => self::ALL,
+        'admin' => self::ALL,
+        'it_manager' => ['company.settings.manage', 'users.manage', 'roles.manage', 'audit.view', 'reports.view', 'reports.export'],
+
+        // Finance & Accounting
+        'finance_hod' => [
+            'finance.view', 'finance.create', 'finance.post', 'finance.reconcile',
+            'finance.fx.manage', 'finance.fx.approve', 'procurement.view',
+            'procurement.invoice.match', 'procurement.invoice.approve',
+            'reports.view', 'reports.export',
+        ],
+        'finance_manager_gl' => ['finance.view', 'finance.create', 'finance.reconcile', 'reports.view', 'reports.export'],
+        'finance_manager_ap' => ['finance.view', 'finance.create', 'procurement.view', 'procurement.invoice.match', 'reports.view'],
+        'finance_manager_ar' => ['finance.view', 'finance.create', 'sales.view', 'reports.view'],
+        'cost_controller' => ['finance.view', 'inventory.view', 'procurement.view', 'sales.view', 'reports.view', 'reports.export'],
+        'accountant' => ['finance.view', 'finance.create', 'procurement.view', 'procurement.invoice.match', 'reports.view', 'reports.export'],
+        // Legacy finance role remains non-approving; use Finance HOD for posting authority.
+        'finance_manager' => ['finance.view', 'finance.create', 'finance.reconcile', 'procurement.view', 'procurement.invoice.match', 'reports.view', 'reports.export'],
+
+        // Human Resources & Payroll
+        'hr_hod' => ['hr.view', 'hr.manage', 'hr.leave.approve', 'reports.view', 'reports.export'],
+        'payroll_hod' => ['hr.view', 'payroll.view', 'payroll.create', 'payroll.approve', 'reports.view', 'reports.export'],
+        'hr_payroll_hod' => [
+            'hr.view', 'hr.manage', 'hr.leave.approve',
+            'payroll.view', 'payroll.create', 'payroll.approve',
+            'reports.view', 'reports.export',
+        ],
+        'hr_manager' => ['hr.view', 'hr.manage', 'hr.leave.submit', 'reports.view'],
+        'hr_staff' => ['hr.view', 'hr.leave.submit'],
+        'payroll_manager' => ['hr.view', 'payroll.view', 'payroll.create', 'reports.view'],
+        'payroll_staff' => ['payroll.view', 'payroll.create'],
+        'employee' => ['hr.leave.submit'],
+
+        // Purchasing & Merchandising
+        'procurement_hod' => [
+            'procurement.view', 'procurement.create', 'procurement.submit', 'procurement.receive',
+            'procurement.approve', 'procurement.invoice.match', 'procurement.invoice.approve',
+            'inventory.view', 'reports.view',
+        ],
+        'procurement_manager' => [
+            'procurement.view', 'procurement.create', 'procurement.submit', 'procurement.receive',
+            'procurement.invoice.match', 'inventory.view', 'reports.view',
+        ],
+        'procurement_approver' => ['procurement.view', 'procurement.approve', 'procurement.invoice.approve', 'reports.view'],
+        'purchasing_staff' => ['procurement.view', 'procurement.create', 'procurement.submit'],
+        'merchandising_hod' => ['merchandising.view', 'merchandising.create', 'merchandising.manage', 'merchandising.approve', 'inventory.view', 'reports.view'],
+        'merchandising_manager' => ['merchandising.view', 'merchandising.create', 'merchandising.manage', 'inventory.view', 'reports.view'],
+        'merchandising_staff' => ['merchandising.view', 'merchandising.create'],
+
+        // Sales
+        'sales_rsm' => ['sales.view', 'sales.approve', 'reports.view', 'reports.export'],
+        'sales_manager' => ['sales.view', 'sales.create', 'sales.fulfill', 'sales.pricing.manage', 'inventory.view', 'reports.view'],
+        'sales_staff' => ['sales.view', 'sales.create', 'sales.fulfill'],
+        'sales_cashier' => ['sales.view', 'sales.create', 'sales.fulfill'],
+        'sales_approver' => ['sales.view', 'sales.approve', 'reports.view'],
+
+        // Warehouse, dispatch and receiving
+        'warehouse_hod' => [
+            'warehouse.view', 'warehouse.manage', 'warehouse.receive', 'warehouse.dispatch',
+            'inventory.view', 'inventory.manage', 'inventory.receive', 'inventory.transfer',
+            'inventory.adjust.approve', 'procurement.view', 'procurement.receive',
+            'sales.view', 'sales.fulfill', 'reports.view',
+        ],
+        'warehouse_manager' => [
+            'warehouse.view', 'warehouse.manage', 'warehouse.receive', 'warehouse.dispatch',
+            'inventory.view', 'inventory.manage', 'inventory.receive', 'inventory.transfer',
+            'procurement.view', 'procurement.receive', 'sales.view', 'sales.fulfill', 'reports.view',
+        ],
+        'warehouse_staff' => ['warehouse.view', 'inventory.view'],
+        'dispatch_staff' => ['warehouse.view', 'warehouse.dispatch', 'inventory.view', 'sales.view', 'sales.fulfill'],
+        'receiving_staff' => ['warehouse.view', 'warehouse.receive', 'inventory.view', 'inventory.receive', 'procurement.view', 'procurement.receive'],
+
+        // Legacy inventory and read-only roles
+        'inventory_manager' => [
+            'inventory.view', 'inventory.manage', 'inventory.receive', 'inventory.transfer',
+            'procurement.view', 'procurement.receive', 'reports.view',
+        ],
+        'viewer' => ['inventory.view', 'procurement.view', 'reports.view'],
+    ];
+
+    public static function allows(string $role, string $permission, ?int $companyId = null): bool
+    {
+        if (!self::isKnownPermission($permission)) {
+            return false;
+        }
+
+        if ($companyId !== null) {
+            $tenantPermissions = CompanyRoleService::tenantPermissions($companyId, $role);
+            if ($tenantPermissions !== null) {
+                return in_array('*', $tenantPermissions, true)
+                    || in_array($permission, $tenantPermissions, true);
+            }
+        }
+
+        $permissions = self::ROLE_PERMISSIONS[$role] ?? [];
+
+        return in_array('*', $permissions, true)
+            || in_array($permission, $permissions, true);
+    }
+
+    public static function isKnownPermission(string $permission): bool
+    {
+        return in_array($permission, self::KNOWN_PERMISSIONS, true);
+    }
+
+    /**
+     * Explicit user grants are for additional day-to-day module access only.
+     * Approval, posting, security and company-wide control remain role-bound.
+     */
+    public static function isUserGrantable(string $permission): bool
+    {
+        return self::isKnownPermission($permission)
+            && !in_array($permission, self::PROTECTED_APPROVALS, true);
+    }
+
+    /** @return list<string> */
+    public static function userGrantablePermissions(): array
+    {
+        return array_values(array_filter(
+            self::KNOWN_PERMISSIONS,
+            static fn (string $permission): bool => self::isUserGrantable($permission),
+        ));
+    }
+
+    /** @return array<string, list<string>> */
+    public static function matrix(): array
+    {
+        return self::ROLE_PERMISSIONS;
+    }
+
+    public static function isBuiltInRole(string $role): bool
+    {
+        return array_key_exists($role, self::ROLE_PERMISSIONS);
+    }
+}
