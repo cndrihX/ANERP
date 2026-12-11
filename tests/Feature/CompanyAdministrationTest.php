@@ -175,7 +175,7 @@ final class CompanyAdministrationTest extends TestCase
         ]);
     }
 
-    public function test_account_is_encrypted_and_archived_before_global_login_is_deleted(): void
+    public function test_account_is_encrypted_and_archived_before_login_identity_is_deactivated_when_history_requires_it(): void
     {
         [$owner, $company] = $this->workspace();
         $member = $this->member($company, 'hr_staff');
@@ -201,7 +201,14 @@ final class CompanyAdministrationTest extends TestCase
             ->delete(route('company.users.destroy', $member->id))
             ->assertRedirect(route('company.users.index'));
 
-        $this->assertDatabaseMissing('users', ['id' => $member->id]);
+        // Immutable audit and other historical attribution rows may still reference this identity.
+        // In that case the login must be disabled and pseudonymised, not physically deleted.
+        $this->assertDatabaseHas('users', [
+            'id' => $member->id,
+            'name' => 'Former employee #' . $member->id,
+            'email' => 'former-user-' . $member->id . '@invalid.anerp',
+            'is_active' => false,
+        ]);
         $this->assertDatabaseMissing('company_user', [
             'company_id' => $company->id,
             'user_id' => $member->id,
@@ -222,7 +229,7 @@ final class CompanyAdministrationTest extends TestCase
         $this->assertFileExists($archivePath . DIRECTORY_SEPARATOR . $archive->archive_filename);
         $this->assertDatabaseHas('audit_events', [
             'company_id' => $company->id,
-            'event' => 'USER ACCOUNT ARCHIVED AND DELETED',
+            'event' => 'USER ACCOUNT ARCHIVED AND LOGIN DEACTIVATED',
         ]);
 
         File::deleteDirectory($archivePath);
