@@ -351,6 +351,7 @@ final class CompanyModuleCatalog
         if ($method === 'DELETE') return 'delete';
         if (in_array($method, ['PUT', 'PATCH'], true)) return 'update';
         if ($method === 'POST') {
+            if (preg_match('~^/merchandising/campaigns/[0-9]+/submit$~', $path)) return 'create';
             // This company-wide policy endpoint is a POST but changes an existing valuation setting.
             if ($path === '/inventory/costing') return 'update';
             if (str_starts_with($path, '/company/system-settings')) return 'update';
