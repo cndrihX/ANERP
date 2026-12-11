@@ -244,9 +244,36 @@ final class ApprovalController extends Controller
             return $this->canView($request, $row);
         })->values();
 
+        $filters = $request->validate([
+            'q' => ['nullable', 'string', 'max:150'],
+            'module' => ['nullable', 'string', 'max:60'],
+            'status' => ['nullable', 'in:pending,approved,rejected,cancelled,execution_failed,reversed'],
+            'from' => ['nullable', 'date'],
+            'to' => ['nullable', 'date', 'after_or_equal:from'],
+        ]);
+        if (!empty($filters['q'])) {
+            $term = mb_strtolower(trim($filters['q']));
+            $visible = $visible->filter(function (object $row) use ($term): bool {
+                return str_contains(mb_strtolower(implode(' ', [
+                    (string) ($row->initiator_display_name ?? ''),
+                    (string) ($row->initiator_display_email ?? ''),
+                    (string) ($row->initiator_role_code ?? ''),
+                    (string) ($row->module_key ?? ''),
+                    (string) ($row->submodule_key ?? ''),
+                    (string) ($row->action_key ?? ''),
+                    (string) ($row->decision_note ?? ''),
+                ])), $term);
+            });
+        }
+        if (!empty($filters['module'])) $visible = $visible->where('module_key', $filters['module']);
+        if (!empty($filters['status'])) $visible = $visible->where('status', $filters['status']);
+        if (!empty($filters['from'])) $visible = $visible->filter(fn (object $row): bool => substr((string) $row->created_at, 0, 10) >= $filters['from']);
+        if (!empty($filters['to'])) $visible = $visible->filter(fn (object $row): bool => substr((string) $row->created_at, 0, 10) <= $filters['to']);
+
         return view('approvals.index', [
-            'requests' => $visible,
+            'requests' => $visible->values(),
             'company' => $request->attributes->get('activeCompany'),
+            'filters' => $filters,
         ]);
     }
 
