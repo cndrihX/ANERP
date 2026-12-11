@@ -8,7 +8,7 @@
 
 | Gate | Current status | Required owner / witness | Release evidence |
 |---|---|---|---|
-| Exact-commit CI, image build and security checks | PARTIAL PASS — main commit `349f0afe2127ea9ff95161d7cece7cd79299dd2e`: 245 tests / 2,276 assertions; [CI](https://github.com/cndrihX/ANERP/actions/runs/48715026218), [container build](https://github.com/cndrihX/ANERP/actions/runs/48715026148), and [security](https://github.com/cndrihX/ANERP/actions/runs/48715026184) all successful. Image digest/artifact record remains outstanding. | ANERP maintainer | Exact-commit run links, test totals, build result, secret/dependency/container scan results, and release image digest |
+| Exact-commit CI, image build and security checks | PARTIAL PASS — application/tested source commit `349f0afe2127ea9ff95161d7cece7cd79299dd2e` (the subsequent checklist refresh is documentation-only): 245 tests / 2,276 assertions; [CI](https://github.com/cndrihX/ANERP/actions/runs/48715026218), [container build](https://github.com/cndrihX/ANERP/actions/runs/48715026148), and [security](https://github.com/cndrihX/ANERP/actions/runs/48715026184) all successful. Image digest/artifact record remains outstanding. | ANERP maintainer | Exact-commit run links, test totals, build result, secret/dependency/container scan results, and release image digest |
 | Real ESXi export/import/boot and recovery | Blocked — no real hypervisor drill recorded | VMware/ESXi administrator plus ANERP operator | Signed drill record, OVA checksum, ESXi/vCenter version, inventory import, console/health checks, persistence test and isolated recovery result |
 | PNG statutory review | BLOCKED — source review found PAYE earning/dependant-credit gaps and superannuation remittance/eligibility gaps; see [issue #3](https://github.com/cndrihX/ANERP/issues/3) | PNG accountant/payroll/tax practitioner | Signed case matrix and approved tax/rate/form schedule with effective dates |
 | IRC / ITAS filing readiness | BLOCKED — internal CSV/reference workflow only; no verified IRC acceptance or ANERP ITAS interface; see [issue #4](https://github.com/cndrihX/ANERP/issues/4) | Company tax agent and authorised filer | Reconciled return pack, portal submission receipt/reference or documented filing outcome; no claim of automated filing |
@@ -22,7 +22,7 @@ Statuses are intentionally **Blocked** or **Pending** rather than “Failed” w
 
 ## 1. Exact-commit automated verification
 
-- [x] Record the ANERP main/head SHA (`349f0afe2127ea9ff95161d7cece7cd79299dd2e`) and ANERP-WEB main SHA (`0212d8bd6bdf4a0405e6da33a951f7c13f424179`).
+- [x] Record the ANERP source/test SHA (`349f0afe2127ea9ff95161d7cece7cd79299dd2e`), the evidence-checklist refresh SHA (`15e1f778713c3e766afdb2d4affdc535f6298e06`), and ANERP-WEB main SHA (`0212d8bd6bdf4a0405e6da33a951f7c13f424179`).
 - [x] Confirm main-branch CI, container build and security workflows completed successfully for the exact ANERP main commit.
 - [x] Record the application test result (245 passed, 2,276 assertions), secret scan, PHP dependency audit and container vulnerability scan.
 - [ ] Preserve the built image digest/artifact and verify a release tag resolves to the reviewed commit.
