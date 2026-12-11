@@ -1844,3 +1844,14 @@ html[data-theme="light"] .about-page .about-cta-panel a[href="https://casper-cv.
   color: #ffffff !important;
   -webkit-text-fill-color: #ffffff !important;
 }
+ 
+/* Absolute scope override for the dashboard toolbar: the ID specificity
+   outranks the global rounded-button elevation rule in every theme/state. */
+#dashboard-shell header button[data-toolbar-control],
+#dashboard-shell header button[data-toolbar-control]:hover,
+#dashboard-shell header button[data-toolbar-control]:active,
+#dashboard-shell header button[data-toolbar-control]:focus,
+#dashboard-shell header button[data-toolbar-control]:focus-visible {
+  box-shadow: none !important;
+  filter: none !important;
+}
