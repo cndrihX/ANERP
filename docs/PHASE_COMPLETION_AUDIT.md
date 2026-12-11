@@ -94,14 +94,14 @@ The following changes are now merged after the hardening baseline described abov
 - Exact-head GitHub Actions for OVA merge `244ac213` report ANERP CI and security checks successful; the container build also completed successfully. The exact-head Web Platform workflow for Web merge `106ef199` completed successfully. Vercel Preview did not create a deployment for that head because the account hit its daily deployment rate limit; source CI success is not a hosted-preview acceptance.
 - The OVA sequential approval-stage migration `2026_12_11_000086_add_sequential_approval_stages.php`, policy/controller handling, and replay regression test are present in main. The regression test verifies ordered HR stages, denies out-of-order approval, and prevents execution before the final stage.
 
-## Merchandising implementation (merged to main as c3baad208863d19ffef3aaf09c07188bafacbc43)
+## Merchandising implementation and catalogue registration (workflow c3baad208863d19ffef3aaf09c07188bafacbc43; catalogue integration a9b3a979dba81bea8db502eadc939710edb2d45b)
 
-The Merchandising gap has now been implemented in the OVA source branch:
+The Merchandising workflow is implemented and registered in OVA main. The catalogue integration exposes the campaign route to navigation, role administration, CRUD permission generation and the audit scope:
 
 - Tenant- and branch-scoped campaign and assortment tables, with company-scoped product validation and SKU uniqueness.
 - Campaign draft create, edit, cancel and delete (delete is restricted to draft/cancelled records); assortment items carry product, display placement, target quantity and promotional price.
 - Native workflow transitions: draft → submitted → approved/rejected → active → completed. Submission uses the Merchandising approval policy and an independent approver; the submitter cannot approve their own campaign, including when the submitter is a HOD.
-- Fine-grained CRUD route registration, Merchandising permissions, merchandising_hod approval defaults, and a separate audit.view.merchandising scope.
+- Fine-grained CRUD route registration, Merchandising permissions, merchandising_hod approval defaults, and a separate audit.view.merchandising scope. `CompanyModuleCatalog` now registers the campaigns submodule; staff receive read/create defaults, managers and HODs receive update through their legacy grants, and delete remains opt-in.
 - Explicit before/after snapshots for campaign and assortment mutations, including deletion; audit records retain the prior state after a draft is deleted.
 - Feature tests cover staff/HOD separation, independent HOD approval, activation, draft edit/cancel/delete, product validation, tenant isolation, row-level audit snapshots and scoped audit access.
 
