@@ -149,13 +149,20 @@ class WarehouseBinController extends Controller
             if ((float) $data['quantity'] > $available + 0.0005) {
                 throw ValidationException::withMessages(['quantity' => 'Put-away exceeds unallocated warehouse stock. Available to put away: '.max(0, $available).'.']);
             }
-            DB::table('stock_bin_movements')->insert([
+            $movementId = DB::table('stock_bin_movements')->insertGetId([
                 'company_id' => $companyId, 'warehouse_id' => $bin->warehouse_id,
                 'warehouse_bin_id' => $bin->id, 'product_id' => $product->id,
                 'movement_type' => 'putaway', 'quantity' => round((float) $data['quantity'], 3),
                 'reference_type' => 'putaway', 'created_by' => $request->user()->id,
                 'occurred_at' => now(), 'created_at' => now(), 'updated_at' => now(),
             ]);
+            app(\App\Services\CompanyAuditRecorder::class)->record(
+                $request, 'stock_bin_movements', 'insert', $companyId, $branchId, [(int) $movementId], null,
+                ['id' => (int) $movementId, 'movement_type' => 'putaway', 'warehouse_id' => (int) $bin->warehouse_id,
+                 'warehouse_bin_id' => (int) $bin->id, 'product_id' => (int) $product->id,
+                 'quantity' => round((float) $data['quantity'], 3)],
+                'putaway'
+            );
         });
         return back()->with('status', 'Stock put away into the selected bin. Warehouse ledger quantity was not changed.');
     }
@@ -204,8 +211,10 @@ class WarehouseBinController extends Controller
             }
             $quantity = round((float) $data['quantity'], 3);
             $now = now();
+            $movementIds = [];
+            $movementTypes = [];
             foreach ([[$source, 'transfer_out'], [$destination, 'transfer_in']] as [$bin, $type]) {
-                DB::table('stock_bin_movements')->insert([
+                $movementId = DB::table('stock_bin_movements')->insertGetId([
                     'company_id' => $companyId, 'warehouse_id' => $source->warehouse_id,
                     'warehouse_bin_id' => $bin->id, 'product_id' => $product->id,
                     'movement_type' => $type, 'quantity' => $quantity,
@@ -213,7 +222,15 @@ class WarehouseBinController extends Controller
                     'created_by' => $request->user()->id, 'occurred_at' => $now,
                     'created_at' => $now, 'updated_at' => $now,
                 ]);
+                $movementIds[] = (int) $movementId;
+                $movementTypes[] = ['id' => (int) $movementId, 'movement_type' => $type, 'warehouse_bin_id' => (int) $bin->id];
             }
+            app(\App\Services\CompanyAuditRecorder::class)->record(
+                $request, 'stock_bin_movements', 'insert', $companyId, $branchId, $movementIds, null,
+                ['warehouse_id' => (int) $source->warehouse_id, 'product_id' => (int) $product->id,
+                 'quantity' => $quantity, 'movements' => $movementTypes],
+                'bin_transfer'
+            );
         });
 
         return back()->with('status', 'Bin transfer recorded. Warehouse stock and valuation were unchanged.');
@@ -247,22 +264,40 @@ class WarehouseBinController extends Controller
             $reserved = $this->reservedBinQuantity($companyId, (int) $source->id, (int) $product->id);
             $available = max(0, $balance - $reserved);
             if ($quantity > $available + 0.0005) throw ValidationException::withMessages(['quantity' => 'Quarantine quantity exceeds unreserved source-bin stock. Available: '.$available.'.']);
+            $caseNumber = 'Q-' . now()->format('ymd') . '-' . strtoupper(bin2hex(random_bytes(3)));
             $caseId = DB::table('stock_quarantine_cases')->insertGetId([
                 'company_id' => $companyId, 'warehouse_id' => $source->warehouse_id, 'product_id' => $product->id,
                 'source_bin_id' => $source->id, 'quarantine_bin_id' => $hold->id,
-                'case_number' => 'Q-' . now()->format('ymd') . '-' . strtoupper(bin2hex(random_bytes(3))),
+                'case_number' => $caseNumber,
                 'quantity' => $quantity, 'reason' => $data['reason'], 'status' => 'open',
                 'created_by' => $request->user()->id, 'created_at' => now(), 'updated_at' => now(),
             ]);
             $now = now();
+            $movementIds = [];
+            $movementTypes = [];
             foreach ([[$source, 'quarantine_out'], [$hold, 'quarantine_in']] as [$bin, $type]) {
-                DB::table('stock_bin_movements')->insert([
+                $movementId = DB::table('stock_bin_movements')->insertGetId([
                     'company_id' => $companyId, 'warehouse_id' => $source->warehouse_id, 'warehouse_bin_id' => $bin->id,
                     'product_id' => $product->id, 'movement_type' => $type, 'quantity' => $quantity,
                     'reference_type' => 'quarantine_case', 'reference_id' => $caseId, 'created_by' => $request->user()->id,
                     'occurred_at' => $now, 'created_at' => $now, 'updated_at' => $now,
                 ]);
+                $movementIds[] = (int) $movementId;
+                $movementTypes[] = ['id' => (int) $movementId, 'movement_type' => $type, 'warehouse_bin_id' => (int) $bin->id];
             }
+            app(\App\Services\CompanyAuditRecorder::class)->record(
+                $request, 'stock_quarantine_cases', 'insert', $companyId, $branchId, [(int) $caseId], null,
+                ['id' => (int) $caseId, 'case_number' => $caseNumber, 'status' => 'open',
+                 'source_bin_id' => (int) $source->id, 'quarantine_bin_id' => (int) $hold->id,
+                 'product_id' => (int) $product->id, 'quantity' => $quantity],
+                $caseNumber
+            );
+            app(\App\Services\CompanyAuditRecorder::class)->record(
+                $request, 'stock_bin_movements', 'insert', $companyId, $branchId, $movementIds, null,
+                ['quarantine_case_id' => (int) $caseId, 'product_id' => (int) $product->id,
+                 'quantity' => $quantity, 'movements' => $movementTypes],
+                $caseNumber
+            );
         });
         return back()->with('status', 'Stock moved to quarantine. Warehouse on-hand and valuation were unchanged pending disposition.');
     }
