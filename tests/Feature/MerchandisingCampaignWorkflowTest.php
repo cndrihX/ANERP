@@ -82,6 +82,18 @@ final class MerchandisingCampaignWorkflowTest extends TestCase
             ->assertSessionHasErrors('items.0.product_id');
     }
 
+    public function test_merchandising_audit_is_visible_only_to_roles_with_its_scoped_audit_permission(): void
+    {
+        [$company, , $product, $staff] = $this->fixture();
+        $auditHod = $this->user($company, 'audit_hod', 'audit-hod');
+        $auditStaff = $this->user($company, 'audit_staff', 'audit-staff');
+
+        $this->actingAs($auditHod)->withSession($this->companySession($company, $auditHod))
+            ->get(route('audit.merchandising'))->assertOk();
+        $this->actingAs($auditStaff)->withSession($this->companySession($company, $auditStaff))
+            ->get(route('audit.merchandising'))->assertForbidden();
+    }
+
     public function test_campaign_record_is_tenant_scoped_and_draft_cannot_be_activated(): void
     {
         [$company, , $product, $staff, $hod] = $this->fixture();
