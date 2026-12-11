@@ -135,7 +135,8 @@ final class ApprovalWorkflowMiddleware
         // queued and only rejected later during replay.
         $assignedBranchId = CompanyAuthorizer::activeBranchId($request);
         $requestedBranchId = $request->input('branch_id');
-        if ($assignedBranchId !== null
+        if ($scope['module'] === 'finance'
+            && $assignedBranchId !== null
             && $requestedBranchId !== null
             && $requestedBranchId !== ''
             && (int) $requestedBranchId !== $assignedBranchId) {
