@@ -642,6 +642,21 @@ class SalesDispatchController extends Controller
                 'customer_credit_note_id' => $creditNoteId,
                 'updated_at' => $now,
             ]);
+            app(\App\Services\CompanyAuditRecorder::class)->record(
+                $request, 'sales_dispatch_variances', 'approve', $companyId, $branchId, [(int) $record->id],
+                ['status' => $record->status, 'quantity' => (float) $record->quantity,
+                 'manifest_line_quantity' => (float) $line->quantity],
+                ['status' => 'approved', 'quantity' => $quantity, 'revised_line_quantity' => $revisedQuantity,
+                 'reviewed_by' => (int) $request->user()->id, 'stock_quarantine_case_id' => $quarantineCaseId,
+                 'customer_credit_note_id' => $creditNoteId],
+                'sales_dispatch_variance:'.$record->id
+            );
+            app(\App\Services\CompanyAuditRecorder::class)->record(
+                $request, 'sales_dispatch_lines', 'update', $companyId, $branchId, [(int) $line->id],
+                ['quantity' => (float) $line->quantity, 'picked_quantity' => (float) $line->picked_quantity],
+                ['quantity' => $revisedQuantity, 'picked_quantity' => (float) $line->picked_quantity],
+                'sales_dispatch:'.$manifest->id
+            );
         });
 
         return back()->with('status', $decision === 'approved'
