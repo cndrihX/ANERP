@@ -13,6 +13,7 @@ use App\Services\CustomerCreditPolicy;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
@@ -23,7 +24,12 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
-        Model::created(static function (Model $model): void {
+        Event::listen('eloquent.created: *', static function (string $eventName, array $models): void {
+            $model = $models[0] ?? null;
+            if (!$model instanceof Model) {
+                return;
+            }
+
             $request = app('request');
             if (!$request instanceof Request || !$request->attributes->get('anerp.audit.capture_created_models', false)) {
                 return;
