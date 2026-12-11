@@ -42,7 +42,8 @@ final class AuditCompanyActivity
         // controller runs. Account/role mutations must not erase the identity
         // or role that initiated the operation from the audit record.
         $company = $request->attributes->get('activeCompany');
-        $actorId = $request->user()?->id;
+        $authenticatedUser = $request->user() ?? auth()->user();
+        $actorId = $authenticatedUser?->getAuthIdentifier();
         $actor = $company && $actorId
             ? DB::table('company_user')
                 ->where('company_id', $company->id)
