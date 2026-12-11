@@ -141,7 +141,7 @@ $preparedQuantity = (float) $order->dispatches->where('status', 'prepared')->sum
 $backorderQuantity = max(0, round((float) $line->quantity - $shippedQuantity - $preparedQuantity, 3));
 @endphp
 <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-<span>{{ $line->product?->name }} · ordered {{ number_format((float)$line->quantity,3) }} × K{{ number_format((float)$line->unit_price,2) }}</span>
+<span>{{ $line->product?->name }} · ordered {{ number_format((float)$line->quantity,3) }} × K{{ number_format((float)$line->unit_price,2) }}@if($line->merchandisingCampaign) · Promo {{ $line->merchandisingCampaign->campaign_code }}@endif</span>
 <span class="tabular-nums">Dispatched {{ number_format($shippedQuantity,3) }} · Preparing {{ number_format($preparedQuantity,3) }} · Backorder {{ number_format($backorderQuantity,3) }}</span>
 </div>
 @endforeach</div></td></tr>
