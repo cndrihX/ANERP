@@ -55,7 +55,7 @@ The Web repository owns the public website, platform staff identities, company/b
 
 The Web database does **not** store the customer's production general ledger, stock ledger, purchase orders, sales/POS, employees or payroll. Those records remain in this OVA's local database. The demo dashboard is a read-only product preview, not a hosted trial ERP.
 
-References: [Product and deployment boundaries](docs/PRODUCT_DEPLOYMENT_BOUNDARIES.md), [ESXi deployment](docs/ESXI_DEPLOYMENT.md), [backup and restore](docs/OPERATIONS_BACKUP_RESTORE.md), and the Web repository's [platform architecture](https://github.com/cndrihX/ANERP-WEB/blob/main/docs/WEB_PLATFORM.md).
+References: [Product and deployment boundaries](docs/PRODUCT_DEPLOYMENT_BOUNDARIES.md), [ESXi deployment](docs/ESXI_DEPLOYMENT.md), [backup and restore](docs/OPERATIONS_BACKUP_RESTORE.md), [external acceptance and release runbook](docs/EXTERNAL_ACCEPTANCE_AND_RELEASE_RUNBOOK.md), and the Web repository's [platform architecture](https://github.com/cndrihX/ANERP-WEB/blob/main/docs/WEB_PLATFORM.md).
 
 ## 2. Subscription and licence lifecycle
 
