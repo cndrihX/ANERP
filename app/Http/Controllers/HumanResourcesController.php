@@ -7,7 +7,6 @@ use App\Models\Employee;
 use App\Models\LeaveApplication;
 use App\Models\LeaveType;
 use App\Support\CompanyAuthorizer;
-use App\Support\CompanyRoleService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -22,49 +21,19 @@ class HumanResourcesController extends Controller
         $companyId = CompanyAuthorizer::activeCompanyId($request);
         $branchId = CompanyAuthorizer::activeBranchId($request);
 
-        // Employee records and login memberships are separate. Resolve the
-        // current company role for every selectable login so HR can link an
-        // employee profile without accidentally granting system permissions.
-        $roleNames = collect(CompanyRoleService::definitions((int) $companyId))
-            ->pluck('name', 'code')
-            ->all();
-
         $companyUsers = DB::table('company_user')
             ->join('users', 'users.id', '=', 'company_user.user_id')
             ->where('company_user.company_id', $companyId)
             ->where('company_user.is_active', true)
             ->when($branchId !== null, fn ($q) => $q->where('company_user.branch_id', $branchId))
-            ->select('users.id', 'users.name', 'users.email', 'company_user.role_code')
+            ->select('users.id', 'users.name', 'users.email')
             ->orderBy('users.name')
-            ->get()
-            ->map(function ($user) use ($roleNames) {
-                $user->role_name = $roleNames[$user->role_code] ?? ucwords(str_replace('_', ' ', $user->role_code));
-                return $user;
-            });
-
-        $employees = Employee::where('company_id', $companyId)
-            ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
-            ->orderBy('last_name')
-            ->paginate(20);
-
-        $activeMembershipRoles = DB::table('company_user')
-            ->where('company_id', $companyId)
-            ->where('is_active', true)
-            ->pluck('role_code', 'user_id');
-
-        $employeeAccessRoleNames = $activeMembershipRoles
-            ->mapWithKeys(fn ($roleCode, $userId) => [
-                $userId => $roleNames[$roleCode] ?? ucwords(str_replace('_', ' ', $roleCode)),
-            ])
-            ->all();
-
-        $canManageUserAccess = CompanyAuthorizer::hasPermission($request, 'users.manage')
-            && CompanyAuthorizer::hasPermission($request, 'roles.manage');
+            ->get();
 
         return view('hr.index', [
-            'employees' => $employees,
-            'employeeAccessRoleNames' => $employeeAccessRoleNames,
-            'canManageUserAccess' => $canManageUserAccess,
+            'employees' => Employee::where('company_id', $companyId)
+                ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
+                ->orderBy('last_name')->paginate(20),
             'leaveTypes' => LeaveType::where('company_id', $companyId)->where('is_active', true)->orderBy('name')->get(),
             'leaveApplications' => LeaveApplication::with(['employee', 'leaveType'])
                 ->where('company_id', $companyId)

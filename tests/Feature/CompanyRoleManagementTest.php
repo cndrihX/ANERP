@@ -92,51 +92,6 @@ final class CompanyRoleManagementTest extends TestCase
     }
 
 
-    public function test_linking_an_employee_record_keeps_the_company_membership_role_as_the_source_of_module_access(): void
-    {
-        [$owner, $company, $branch] = $this->workspace();
-        $staff = User::create([
-            'name' => 'HR Staff',
-            'email' => 'hr-staff-' . uniqid() . '@example.test',
-            'password' => 'test-password',
-        ]);
-        $staff->companies()->attach($company->id, [
-            'role_code' => 'hr_staff',
-            'branch_id' => $branch->id,
-            'is_active' => true,
-        ]);
-
-        $this->actingAs($owner)
-            ->withSession($this->companySession($owner, $company))
-            ->post(route('hr.employees.store'), [
-                'employee_number' => 'HR-' . uniqid(),
-                'first_name' => 'Test',
-                'last_name' => 'HR Staff',
-                'user_id' => $staff->id,
-                'branch_id' => $branch->id,
-                'base_salary' => '500.00',
-                'pay_frequency' => 'monthly',
-                'tax_residency' => 'resident',
-            ])
-            ->assertRedirect();
-
-        $this->assertDatabaseHas('employees', [
-            'company_id' => $company->id,
-            'user_id' => $staff->id,
-            'first_name' => 'Test',
-            'last_name' => 'HR Staff',
-        ]);
-        $this->assertDatabaseHas('company_user', [
-            'company_id' => $company->id,
-            'user_id' => $staff->id,
-            'role_code' => 'hr_staff',
-            'is_active' => true,
-        ]);
-
-        self::assertTrue(CompanyPermissionMap::allows('hr_staff', 'hr.view', (int) $company->id));
-        self::assertFalse(CompanyPermissionMap::allows('hr_staff', 'payroll.view', (int) $company->id));
-    }
-
     public function test_it_manager_cannot_delegate_finance_or_payroll_approval_they_do_not_have(): void
     {
         [$owner, $company] = $this->workspace();

@@ -496,8 +496,8 @@ The tree below is generated from the recursive Git tree for the inspected featur
 ### Complete tracked file and directory tree
 
 - Repository: `cndrihN/ANERP`
-- Branch: `main`
-- Commit inspected: `08595ad2a3815155db59986ba034e02b4aed6e1f`
+- Branch: `feature/custom-company-roles-demo-parity` (documentation snapshot)
+- Commit inspected: `625ee0edc64bfdbd3ff9fdc9ac595acd8d462c15`
 - Inventory: 500 tracked files; 173 directory entries.
 
 ~~~text
@@ -1183,16 +1183,3 @@ Before a production OVA release, verify the target ESXi export/import, boot/hard
 The `web-preview/` directory is a retained compatibility mirror, not the production Web Platform deployment root. Changes to online onboarding, licensing, payments, support and portal features belong first in [cndrihN/ANERP-Web](https://github.com/cndrihN/ANERP-Web). The canonical production ERP, local data schema and OVA packaging process belong here in [cndrihN/ANERP](https://github.com/cndrihN/ANERP).
 
 The first local Company Admin is created during the licensed bootstrap. There is no shared default local administrator credential. Store customer credentials and invitation material in an approved password manager; do not publish passwords, activation secrets or private keys in README files.
-
-## Staff accounts, HR employee records and route access
-
-Staff identity and HR employment data are intentionally separate:
-
-1. A Company Owner or delegated Company Administrator invites each staff member from **Company access** and must choose a **System access role** before sending the invitation. The selected role is written to the company membership when the invitation is accepted.
-2. The role's registered permissions decide which module and submodule navigation items are visible and which server routes pass authorization. Examples include **HR Staff**, **HR Manager**, **HR HOD**, **Payroll Manager** and **Payroll HOD**. A role change in Company Administration changes the member's effective access; it is not inferred from a department or job title.
-3. HR then creates the employee's employment record and links it to the existing active company login. The HR form displays the linked account's current access role. Linking an employee record does not assign, elevate or replace that role.
-4. An employee record without a linked active company login is employment/payroll data only and has no ERP sign-in or module access. Create/invite the login first when the employee needs to use ANERP.
-
-The Company Administration role designer controls grants from the registered module/submodule permission catalogue. Custom OVA roles remain tenant-local. A new software module or route still requires implementation and registration in the OVA codebase before it can be granted.
-
-The web test dashboard is a separate, **read-only** synthetic environment. It displays the baseline role hierarchy and route availability for its demo session; it cannot create staff, assign roles, access customer OVA memberships or synchronise tenant-specific custom roles.
