@@ -105,7 +105,7 @@ The Merchandising gap has now been implemented in the OVA source branch:
 - Explicit before/after snapshots for campaign and assortment mutations, including deletion; audit records retain the prior state after a draft is deleted.
 - Feature tests cover staff/HOD separation, independent HOD approval, activation, draft edit/cancel/delete, product validation, tenant isolation, row-level audit snapshots and scoped audit access.
 
-The matching ANERP-WEB branch adds the synthetic Merchandising catalog, campaign register fixtures, role-based create/submit/approve/reject/activate actions, three Merchandising evaluation accounts, and a read-only evaluation administrator. Its PostgreSQL function checks the fixed demo tenant, active membership, role permissions, user overrides and separation of duties.
+The matching ANERP-WEB main branch adds the synthetic Merchandising catalog, campaign register fixtures, role-based create/submit/approve/reject/activate/complete actions, three Merchandising evaluation accounts, and a read-only evaluation administrator. Active OVA campaigns now also price eligible sales orders automatically; campaign references persist onto customer invoice lines without mutating product base prices. Its PostgreSQL function checks the fixed demo tenant, active membership, role permissions, user overrides and separation of duties.
 
 The OVA implementation is merged and exact-head CI passed. The Web implementation remains in PR #12; its exact-head CI must pass, the demo migration/seed must be applied to the target database, and a Vercel Preview must reach READY before hosted acceptance. The Web demo ledger remains synthetic and separate from the operational OVA.
 
