@@ -37,6 +37,9 @@ final class AuditCreatedRecordCaptureTest extends TestCase
         ]);
         $request->attributes->set('activeCompany', $company);
         $request->setUserResolver(static fn () => $user);
+        $request->setRouteResolver(static fn () => null);
+        self::assertSame('POST', $request->method());
+        self::assertSame('inventory/warehouses', $request->path());
         app()->instance('request', $request);
 
         $created = null;
