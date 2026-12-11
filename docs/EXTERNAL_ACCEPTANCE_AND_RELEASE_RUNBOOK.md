@@ -156,7 +156,7 @@ Each scenario must record preconditions, synthetic data IDs, role/actor, expecte
 
 ## 8. Audit coverage: query-builder writes and non-FK relationships
 
-The request audit middleware captures Eloquent-bound before/after snapshots and tenant-owned Eloquent creations. A request-scoped database query listener is being added to record query-builder/raw SQL **write metadata**: operation, table, query count, duration and a hash fingerprint of SQL structure. It does not persist SQL text or bound values.
+The request audit middleware captures Eloquent-bound before/after snapshots and tenant-owned Eloquent creations. This branch adds a request-scoped database query listener that records query-builder/raw SQL **write-attempt metadata**: operation, table, query count, duration and a hash fingerprint of SQL structure. It does not persist SQL text or bound values. A statement can execute and then be rolled back by its surrounding transaction, so this metadata is not proof of a committed row change.
 
 This metadata proves which table/operation classes were written during an audited request; it is **not** a row-level before/after snapshot and does not prove the exact rows or values changed. The audit event explicitly records this boundary.
 
