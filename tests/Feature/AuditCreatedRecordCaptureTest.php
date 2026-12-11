@@ -106,9 +106,9 @@ final class AuditCreatedRecordCaptureTest extends TestCase
         self::assertSame('[REDACTED]', $after['request_payload']['tax_file_number'] ?? null);
         self::assertSame('[REDACTED]', $after['request_payload']['medical_diagnosis'] ?? null);
 
-        $databaseWrites = $after['database_writes'] ?? [];
+        $databaseWrites = $after['database_write_attempts'] ?? [];
         self::assertNotEmpty($databaseWrites);
-        self::assertGreaterThanOrEqual(2, (int) ($after['database_write_count'] ?? 0));
+        self::assertGreaterThanOrEqual(2, (int) ($after['database_write_attempt_count'] ?? 0));
         self::assertTrue(collect($databaseWrites)->contains(
             fn (array $write): bool => ($write['operation'] ?? null) === 'insert' && ($write['table'] ?? null) === 'branches'
         ));
