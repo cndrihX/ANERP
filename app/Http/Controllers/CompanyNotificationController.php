@@ -34,15 +34,43 @@ final class CompanyNotificationController extends Controller
     public function index(Request $request)
     {
         $companyId = CompanyAuthorizer::activeCompanyId($request);
-        $notifications = DB::table('company_notifications')
+        $filters = $request->validate([
+            'q' => ['nullable', 'string', 'max:150'],
+            'type' => ['nullable', 'string', 'max:80'],
+            'status' => ['nullable', 'in:read,unread'],
+            'from' => ['nullable', 'date'],
+            'to' => ['nullable', 'date', 'after_or_equal:from'],
+        ]);
+
+        $notificationQuery = DB::table('company_notifications')
+            ->where('company_id', $companyId)
+            ->where('user_id', $request->user()->id);
+
+        if (!empty($filters['q'])) {
+            $term = '%' . $filters['q'] . '%';
+            $notificationQuery->where(function ($query) use ($term): void {
+                $query->where('title', 'ilike', $term)
+                    ->orWhere('message', 'ilike', $term)
+                    ->orWhere('type', 'ilike', $term);
+            });
+        }
+        if (!empty($filters['type'])) $notificationQuery->where('type', $filters['type']);
+        if (($filters['status'] ?? null) === 'unread') $notificationQuery->whereNull('read_at');
+        if (($filters['status'] ?? null) === 'read') $notificationQuery->whereNotNull('read_at');
+        if (!empty($filters['from'])) $notificationQuery->whereDate('created_at', '>=', $filters['from']);
+        if (!empty($filters['to'])) $notificationQuery->whereDate('created_at', '<=', $filters['to']);
+
+        $notifications = $notificationQuery->orderByDesc('created_at')->paginate(30)->withQueryString();
+        $types = DB::table('company_notifications')
             ->where('company_id', $companyId)
             ->where('user_id', $request->user()->id)
-            ->orderByDesc('created_at')
-            ->paginate(30);
+            ->whereNotNull('type')->distinct()->orderBy('type')->pluck('type');
 
         return view('notifications.index', [
             'notifications' => $notifications,
             'unreadCount' => app(CompanyNotificationService::class)->unreadCount($companyId, (int) $request->user()->id),
+            'filters' => $filters,
+            'types' => $types,
         ]);
     }
 
