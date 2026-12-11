@@ -94,9 +94,18 @@ The adviser provides written approval or a defect list for every calculation fam
 
 The current GST return controller creates a monthly draft, requires internal approval, locks a return as filed when an operator enters a filing reference, and exports an internal CSV supporting schedule. That export is **not** proof of an official IRC G1 form, an IRC supplier-listing workbook, electronic transmission to ITAS, acceptance by IRC or payment.
 
-IRC's public Section 65A guidance says a notified withholder has a G1 return and a separate remittance form selected from G2, G4, G5 or G6; the supplier listing includes supplier name, TIN, expenditure, GST paid and expense nature. It also states the supplier's monthly GST return is due by the 21st of the following month. Confirm current instructions and actual notice requirements with IRC/adviser before filing. Reference: https://irc.gov.pg/pages/taxes/businesses-and-employers/gst-s-65a
+IRC's current public notices establish the following filing constraints:
+- Since 21 November 2025, IRC says it will reject obsolete GST forms. Use the revised G1 bearing the effective date 1 January 2024, or the quarterly G1 only where quarterly filing has been approved. The current Form CR is the sole credit-offset/refund request form; old CR1/CR2 forms are invalid.
+- A notified Section 65A withholder must lodge its G1 operating return and a separate withholding remittance form selected from G2, G4, G5 or G6 according to the actual notice. The supplier/withholder listing must include supplier name, TIN, expenditure amount, GST paid and expense nature.
+- IRC's public tax information states GST is due on the 21st of the month and Salary/Wages Tax on the 7th of the month. Confirm the period-specific deadline and any approved extension with IRC before each filing.
 
-The 2027 National Treasury Public Investment Program describes ITAS progress through 2026 as including UAT/data-conversion environments, data migration work and continued implementation activity in 2027, with additional infrastructure still planned. This is not an API specification or evidence that a taxpayer-facing integration sandbox is available. Reference: https://www.treasury.gov.pg/wp-content/uploads/2026/12/2027-Volume-3A.pdf
+Official references: revised GST form notice (7 November 2025), GST forms download page, Section 65A factsheet and tax payment dates:
+- https://irc.gov.pg/news/public-notices/mandatory-use-of-revised-goods-and-services-tax-gst-forms
+- https://irc.gov.pg/pages/downloadable-resources/goods-amp-services-tax-forms
+- https://irc.gov.pg/pages/taxes/businesses-and-employers/gst-s-65a
+- https://irc.gov.pg/pages/know-your-taxes/tax-information
+
+The 2027 National Treasury Public Investment Program reports ITAS progress in 2026 through UAT/data-conversion environments, migration preparation and continued implementation activity in 2027, with additional infrastructure still planned. This is not an API specification or evidence that a taxpayer-facing integration sandbox is available. Do not invent an endpoint or submit real returns through an unverified interface. Reference: https://www.treasury.gov.pg/wp-content/uploads/2026/12/2027-Volume-3A.pdf
 
 ### Required access and work
 
