@@ -8,25 +8,25 @@
 
 | Gate | Current status | Required owner / witness | Release evidence |
 |---|---|---|---|
-| Exact-commit CI, image build and security checks | Pending final PR checks | ANERP maintainer | Successful checks for the exact release commit; test totals and artifact/image digest recorded |
+| Exact-commit CI, image build and security checks | PARTIAL PASS — main commit `349f0afe2127ea9ff95161d7cece7cd79299dd2e`: 245 tests / 2,276 assertions; [CI](https://github.com/cndrihX/ANERP/actions/runs/48715026218), [container build](https://github.com/cndrihX/ANERP/actions/runs/48715026148), and [security](https://github.com/cndrihX/ANERP/actions/runs/48715026184) all successful. Image digest/artifact record remains outstanding. | ANERP maintainer | Exact-commit run links, test totals, build result, secret/dependency/container scan results, and release image digest |
 | Real ESXi export/import/boot and recovery | Blocked — no real hypervisor drill recorded | VMware/ESXi administrator plus ANERP operator | Signed drill record, OVA checksum, ESXi/vCenter version, inventory import, console/health checks, persistence test and isolated recovery result |
-| PNG statutory review | Blocked — independent reviewer sign-off required | PNG accountant/payroll/tax practitioner | Signed case matrix and approved tax/rate/form schedule with effective dates |
-| IRC / ITAS filing readiness | Blocked — no verified production filing | Company tax agent and authorised filer | Reconciled return pack, portal submission receipt/reference or documented filing outcome; no claim of automated filing |
+| PNG statutory review | BLOCKED — source review found PAYE earning/dependant-credit gaps and superannuation remittance/eligibility gaps; see [issue #3](https://github.com/cndrihX/ANERP/issues/3) | PNG accountant/payroll/tax practitioner | Signed case matrix and approved tax/rate/form schedule with effective dates |
+| IRC / ITAS filing readiness | BLOCKED — internal CSV/reference workflow only; no verified IRC acceptance or ANERP ITAS interface; see [issue #4](https://github.com/cndrihX/ANERP/issues/4) | Company tax agent and authorised filer | Reconciled return pack, portal submission receipt/reference or documented filing outcome; no claim of automated filing |
 | Live EFTPOS/acquirer certification | Blocked — no named acquirer certification | Acquirer integration/certification team | Acquirer-approved test evidence for terminal, authorisation, timeouts, reversals, settlement and signature/webhook validation |
 | Live SMTP/SMS acceptance | Blocked — provider credentials and callbacks not acceptance-tested | Mail/SMS provider administrator | Provider message IDs and accepted/delivered/failed callback evidence, plus retry and reconciliation results |
-| Independent penetration test | Blocked — independent test not supplied | Independent security assessor | Scope, report, remediation register, retest report and risk acceptance for any residual findings |
-| Formal customer UAT | Blocked — customer sign-off not supplied | Named pilot customer and business process owners | Approved UAT plan, executed test evidence, defect disposition and signed acceptance |
-| Backup, restore, RPO/RTO and data migration | Blocked — business objectives and witnessed restore evidence required | Infrastructure owner, backup custodian and finance/stock controllers | Off-host encrypted backup of database and private files, retained APP_KEY recovery material, timed isolated restore, measured RPO/RTO and reconciled opening balances |
+| Independent penetration test | BLOCKED — automated scans passed, but independent assessment not supplied; see [issue #5](https://github.com/cndrihX/ANERP/issues/5) | Independent security assessor | Scope, report, remediation register, retest report and risk acceptance for any residual findings |
+| Formal customer UAT | BLOCKED — no customer test execution or sign-off supplied; see [issue #5](https://github.com/cndrihX/ANERP/issues/5) | Named pilot customer and business process owners | Approved UAT plan, executed test evidence, defect disposition and signed acceptance |
+| Backup, restore, RPO/RTO and data migration | BLOCKED — CI uses mocks; no witnessed full OVA restore, measured objectives or customer opening-balance schedules; see [issue #6](https://github.com/cndrihX/ANERP/issues/6) | Infrastructure owner, backup custodian and finance/stock controllers | Off-host encrypted backup of database and private files, retained APP_KEY recovery material, timed isolated restore, measured RPO/RTO and reconciled opening balances |
 
 Statuses are intentionally **Blocked** or **Pending** rather than “Failed” where a real external test has not been performed. Update this register only when evidence exists and is linked in the release record.
 
 ## 1. Exact-commit automated verification
 
-- [ ] Record the ANERP main/head SHA and ANERP-WEB main SHA.
-- [ ] Confirm required pull-request checks are complete and green for the exact candidate commit, not an earlier parent or a different branch.
-- [ ] Record application test count/assertions, container image build result, deployment smoke result, secret scan, dependency advisory scan and container vulnerability scan.
-- [ ] Preserve build artifacts and image digest; verify the release tag resolves to the reviewed commit.
-- [ ] Confirm no generated test credentials, customer records, production secrets or plaintext configuration were committed.
+- [x] Record the ANERP main/head SHA (`349f0afe2127ea9ff95161d7cece7cd79299dd2e`) and ANERP-WEB main SHA (`0212d8bd6bdf4a0405e6da33a951f7c13f424179`).
+- [x] Confirm main-branch CI, container build and security workflows completed successfully for the exact ANERP main commit.
+- [x] Record the application test result (245 passed, 2,276 assertions), secret scan, PHP dependency audit and container vulnerability scan.
+- [ ] Preserve the built image digest/artifact and verify a release tag resolves to the reviewed commit.
+- [ ] Record an actual appliance deployment smoke test and confirm no generated test credentials, customer records, production secrets or plaintext configuration were committed.
 
 A successful mock govc/OVA fixture proves script behavior only. It does not satisfy the ESXi gate below.
 
