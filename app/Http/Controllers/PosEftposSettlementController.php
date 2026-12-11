@@ -98,6 +98,28 @@ class PosEftposSettlementController extends Controller
                     'amount' => $transaction->amount, 'created_at' => now(), 'updated_at' => now(),
                 ]);
             }
+
+            app(\App\Services\CompanyAuditRecorder::class)->record(
+                $request,
+                'pos_eftpos_settlements',
+                'insert',
+                $companyId,
+                $transactionBranchId,
+                [$settlementId],
+                null,
+                [
+                    'id' => $settlementId,
+                    'provider_name' => (string) $providers->first(),
+                    'settlement_reference' => (string) $data['settlement_reference'],
+                    'status' => 'draft',
+                    'gross_amount' => $gross,
+                    'fee_amount' => $fee,
+                    'net_amount' => round($gross - $fee, 2),
+                    'transaction_count' => $transactions->count(),
+                    'transaction_ids' => $transactions->pluck('id')->map(static fn ($id): int => (int) $id)->all(),
+                ],
+                (string) $data['settlement_reference']
+            );
         });
 
         return back()->with('status', 'EFTPOS settlement batch saved as a draft. Transactions are reserved against duplicate settlement until it is posted or cancelled.');
@@ -193,6 +215,24 @@ class PosEftposSettlementController extends Controller
                 'bank_transaction_id' => $bankTransaction->id,
                 'posted_by' => $request->user()->id, 'posted_at' => now(), 'updated_at' => now(),
             ]);
+            app(\App\Services\CompanyAuditRecorder::class)->record(
+                $request,
+                'pos_eftpos_settlements',
+                'post',
+                $companyId,
+                (int) $document->branch_id,
+                [(int) $document->id],
+                ['status' => $document->status, 'journal_entry_id' => $document->journal_entry_id],
+                [
+                    'status' => 'posted',
+                    'journal_entry_id' => (int) $journal->id,
+                    'bank_transaction_id' => (int) $bankTransaction->id,
+                    'gross_amount' => (float) $document->gross_amount,
+                    'fee_amount' => (float) $document->fee_amount,
+                    'net_amount' => (float) $document->net_amount,
+                ],
+                (string) $document->settlement_reference
+            );
         });
 
         return back()->with('status', 'EFTPOS settlement posted. Net funds and merchant fees are journalled, and the bank deposit is ready for bank reconciliation.');
@@ -212,6 +252,17 @@ class PosEftposSettlementController extends Controller
             abort_unless((int) $document->created_by === (int) $request->user()->id, 403, 'Only the settlement creator can cancel this batch.');
             DB::table('pos_eftpos_settlements')->where('id', $document->id)
                 ->update(['status' => 'cancelled', 'updated_at' => now()]);
+            app(\App\Services\CompanyAuditRecorder::class)->record(
+                $request,
+                'pos_eftpos_settlements',
+                'cancel',
+                $companyId,
+                (int) $document->branch_id,
+                [(int) $document->id],
+                ['status' => $document->status],
+                ['status' => 'cancelled'],
+                (string) $document->settlement_reference
+            );
         });
 
         return back()->with('status', 'EFTPOS settlement draft cancelled. Its transactions are available for a corrected batch.');
