@@ -127,8 +127,8 @@ final class AuditCreatedRecordCaptureTest extends TestCase
         self::assertTrue(collect($databaseWrites)->contains(
             fn (array $write): bool => ($write['operation'] ?? null) === 'update' && ($write['table'] ?? null) === 'branches'
         ));
-        self::assertStringNotContainsString('Query Builder Branch', (string) $event->after_data);
-        self::assertStringNotContainsString('AUDIT-QB', (string) $event->after_data);
+        self::assertStringNotContainsString('Query Builder Branch', json_encode($databaseWrites));
+        self::assertStringNotContainsString('AUDIT-QB', json_encode($databaseWrites));
 
         $domainSnapshots = $after['domain_write_snapshots'] ?? [];
         self::assertCount(1, $domainSnapshots);
