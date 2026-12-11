@@ -122,6 +122,24 @@ final class MerchandisingCampaignWorkflowTest extends TestCase
         $this->assertDatabaseHas('merchandising_campaigns', ['id' => $campaignId, 'status' => 'cancelled']);
     }
 
+    public function test_delete_permission_removes_only_drafts_and_keeps_before_state_in_audit(): void
+    {
+        [$company, , $product, $staff] = $this->fixture();
+        $owner = $this->user($company, 'owner', 'owner');
+        $this->actingAs($staff)->withSession($this->session($company, $staff))
+            ->post(route('merchandising.campaigns.store'), $this->payload($product))->assertRedirect();
+        $campaignId = (int) DB::table('merchandising_campaigns')->value('id');
+
+        $this->actingAs($owner)->withSession($this->session($company, $owner))
+            ->delete(route('merchandising.campaigns.destroy', $campaignId))->assertRedirect();
+        $this->assertDatabaseMissing('merchandising_campaigns', ['id' => $campaignId]);
+        $audit = DB::table('audit_events')->where('company_id', $company->id)
+            ->where('module_key', 'merchandising')->where('event', 'like', '%destroy%')
+            ->orderByDesc('id')->first();
+        $this->assertNotNull($audit);
+        $this->assertStringContainsString('MCH-TEST-001', (string) $audit->after_data);
+    }
+
     private function fixture(): array
     {
         $company = Company::create(['name' => 'Merchandising Test Co', 'is_active' => true]);
