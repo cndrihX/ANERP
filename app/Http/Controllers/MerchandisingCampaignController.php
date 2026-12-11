@@ -291,6 +291,22 @@ final class MerchandisingCampaignController extends Controller
         return back()->with('status', 'Approved campaign activated.');
     }
 
+    public function destroy(Request $request, int $campaign)
+    {
+        CompanyAuthorizer::requirePermission($request, 'crud.merchandising.campaigns.delete');
+        $companyId = CompanyAuthorizer::activeCompanyId($request);
+        DB::transaction(function () use ($request, $companyId, $campaign) {
+            $row = $this->campaign($companyId, $campaign, true);
+            $this->assertBranchScope($request, $row);
+            abort_unless(in_array($row->status, ['draft', 'cancelled'], true), 409, 'Only draft or cancelled campaigns can be deleted.');
+            $before = $this->campaignSnapshot($companyId, $campaign);
+            DB::table('merchandising_campaign_items')->where('company_id', $companyId)->where('campaign_id', $campaign)->delete();
+            DB::table('merchandising_campaigns')->where('company_id', $companyId)->where('id', $campaign)->delete();
+            $this->auditSnapshot($request, 'delete', $campaign, $before, null);
+        });
+        return back()->with('status', 'Draft campaign deleted. The before-state remains in the audit trail.');
+    }
+
     public function complete(Request $request, int $campaign)
     {
         CompanyAuthorizer::requirePermission($request, 'merchandising.manage');
