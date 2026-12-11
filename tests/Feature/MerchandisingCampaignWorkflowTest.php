@@ -31,6 +31,14 @@ final class MerchandisingCampaignWorkflowTest extends TestCase
             'campaign_id' => $campaignId, 'company_id' => $company->id, 'product_id' => $product->id,
         ]);
 
+        $audit = DB::table('audit_events')->where('company_id', $company->id)
+            ->where('module_key', 'merchandising')->where('submodule_key', 'campaigns')
+            ->orderByDesc('id')->first();
+        $this->assertNotNull($audit, 'Campaign creation must create a department-scoped audit event.');
+        $this->assertStringContainsString('MCH-TEST-001', (string) $audit->after_data);
+        $this->assertStringContainsString('domain_write_snapshots', (string) $audit->after_data);
+        $this->assertStringContainsString('"after"', (string) $audit->after_data);
+
         $this->actingAs($staff)->withSession($this->session($company, $staff))
             ->post(route('merchandising.campaigns.submit', $campaignId))
             ->assertRedirect()->assertSessionHasNoErrors();
