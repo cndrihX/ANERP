@@ -200,7 +200,7 @@ The maintained documentation set is:
 
 The in-product help is a user-facing operating aid; the technical runbooks remain the operator/maintainer references. Statutory examples must be checked against current official requirements by a qualified PNG reviewer. A draft return, entered filing reference, local sandbox or mock hypervisor test is not proof of external acceptance.
 
-## 5. Local company roles and permission model
+## 4. Local company roles and permission model
 
 The OVA's company roles are defined in `app/Support/CompanyPermissionMap.php`. Membership is attached to a company; the selected company is validated by `EnsureCompanyAccess`. A user's operating-location assignment further scopes records where a branch/location restriction applies. Company-wide administration is distinct from branch-scoped operating access.
 
@@ -615,7 +615,7 @@ CI workflow files under `.github/workflows/` cover application tests, container 
 - Approval, posting, security and company administration must remain role-bound. Ordinary user grants must not bypass protected role permissions.
 - Backups must be encrypted, independently stored off the ESXi host and restored in an isolated recovery target before they are treated as proven.
 
-## 11. Repository layout guide
+## 10. Repository layout guide
 
 The tree below is generated from the recursive Git tree for the inspected feature revision that adds company-defined roles and the module/submodule designer. It contains every tracked file and directory, including the complete Laravel application, migrations, deployment tooling, runbooks, tests and the full retained `web-preview/` mirror. Directory-level responsibilities are described above; individual filenames are preserved in the tree so that no tracked source path is omitted.
 
@@ -1333,7 +1333,7 @@ The `web-preview/` directory is a retained compatibility mirror, not the product
 
 The first local Company Admin is created during the licensed bootstrap. There is no shared default local administrator credential. Store customer credentials and invitation material in an approved password manager; do not publish passwords, activation secrets or private keys in README files.
 
-## Staff accounts, HR employee records and route access
+## 12. Staff accounts, HR employee records and route access
 
 Staff identity and HR employment data are intentionally separate:
 
