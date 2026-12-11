@@ -101,7 +101,7 @@ export function DashboardShell({ companyName, userName, roleCode, children }: {
   );
 
   return (
-    <div className="dashboard-root min-h-screen bg-[#f5f7fb]">
+    <div id="dashboard-shell" className="dashboard-root min-h-screen bg-[#f5f7fb]">
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-[258px] border-r border-slate-200/80 bg-white lg:block">{sidebar}</aside>
       {mobileOpen && <div className="fixed inset-0 z-40 lg:hidden"><button aria-label="Close menu" className="absolute inset-0 bg-slate-950/35" onClick={() => setMobileOpen(false)} /><aside className="absolute inset-y-0 left-0 w-[290px] bg-white shadow-2xl">{sidebar}</aside></div>}
       <div className="lg:pl-[258px]">
