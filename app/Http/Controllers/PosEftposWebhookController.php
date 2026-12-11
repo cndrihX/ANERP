@@ -170,8 +170,9 @@ class PosEftposWebhookController extends Controller
             'occurred_at' => ['nullable', 'date'],
         ])->validate();
 
+        $request = request();
         $result = DB::transaction(function () use (
-            $provider, $data, $hash, $adapterDriver, $adapterVersion, $companyId, $branchId
+            $provider, $data, $hash, $adapterDriver, $adapterVersion, $companyId, $branchId, $request
         ) {
             $transaction = DB::table('pos_transactions')
                 ->where('id', $data['pos_transaction_id'])
@@ -189,6 +190,36 @@ class PosEftposWebhookController extends Controller
             if ($existing) {
                 abort_unless(hash_equals($existing->payload_sha256, $hash), 409,
                     'This provider event ID was already used with a different payload.');
+                DB::table('audit_events')->insert([
+                    'company_id' => $resolvedCompanyId,
+                    'user_id' => null,
+                    'event' => 'SYSTEM EFTPOS PROVIDER EVENT [duplicate]',
+                    'module_key' => 'finance',
+                    'submodule_key' => 'eftpos',
+                    'action_key' => 'receive',
+                    'outcome' => 'duplicate',
+                    'http_method' => 'POST',
+                    'route_name' => $request->route()?->getName() ?: 'eftpos.webhook',
+                    'actor_role_code' => 'system:eftpos_provider',
+                    'actor_branch_id' => $transaction->branch_id,
+                    'user_agent' => substr((string) $request->userAgent(), 0, 500),
+                    'auditable_type' => 'pos_eftpos_provider_events',
+                    'auditable_id' => $existing->id,
+                    'before_data' => json_encode(['provider_status' => $transaction->eftpos_provider_status]),
+                    'after_data' => json_encode([
+                        'provider' => $provider,
+                        'provider_event_id' => $data['event_id'],
+                        'event_type' => $data['event_type'],
+                        'pos_transaction_id' => (int) $transaction->id,
+                        'payload_sha256' => $hash,
+                        'signature_verified' => true,
+                        'duplicate' => true,
+                        'processing_status' => $existing->processing_status,
+                        'accounting_changed' => false,
+                    ], JSON_THROW_ON_ERROR),
+                    'ip_address' => $request->ip(),
+                    'created_at' => now(),
+                ]);
                 return ['duplicate' => true, 'processing_status' => $existing->processing_status];
             }
             abort_unless(Str::slug((string) $transaction->eftpos_provider) === $provider, 409,
@@ -226,7 +257,7 @@ class PosEftposWebhookController extends Controller
             }
 
             $now = now();
-            DB::table('pos_eftpos_provider_events')->insert([
+            $providerEventId = DB::table('pos_eftpos_provider_events')->insertGetId([
                 'company_id' => $resolvedCompanyId,
                 'provider' => $provider,
                 'event_id' => $data['event_id'],
@@ -250,6 +281,41 @@ class PosEftposWebhookController extends Controller
                 'processed_at' => $now,
                 'created_at' => $now,
                 'updated_at' => $now,
+            ]);
+
+            DB::table('audit_events')->insert([
+                'company_id' => $resolvedCompanyId,
+                'user_id' => null,
+                'event' => 'SYSTEM EFTPOS PROVIDER EVENT [' . ($needsReconciliation ? 'needs_reconciliation' : 'processed') . ']',
+                'module_key' => 'finance',
+                'submodule_key' => 'eftpos',
+                'action_key' => 'receive',
+                'outcome' => $needsReconciliation ? 'pending_reconciliation' : 'completed',
+                'http_method' => 'POST',
+                'route_name' => $request->route()?->getName() ?: 'eftpos.webhook',
+                'actor_role_code' => 'system:eftpos_provider',
+                'actor_branch_id' => $transaction->branch_id,
+                'user_agent' => substr((string) $request->userAgent(), 0, 500),
+                'auditable_type' => 'pos_eftpos_provider_events',
+                'auditable_id' => $providerEventId,
+                'before_data' => json_encode(['provider_status' => $currentStatus]),
+                'after_data' => json_encode([
+                    'provider' => $provider,
+                    'provider_event_id' => $data['event_id'],
+                    'event_type' => $data['event_type'],
+                    'pos_transaction_id' => (int) $transaction->id,
+                    'transaction_number' => (string) $transaction->transaction_number,
+                    'provider_reference_present' => !empty($data['provider_reference']),
+                    'payload_sha256' => $hash,
+                    'signature_verified' => true,
+                    'adapter_driver' => $adapterDriver,
+                    'adapter_version' => $adapterVersion,
+                    'provider_status' => $nextStatus,
+                    'processing_status' => $needsReconciliation ? 'needs_reconciliation' : 'processed',
+                    'accounting_changed' => false,
+                ], JSON_THROW_ON_ERROR),
+                'ip_address' => $request->ip(),
+                'created_at' => $now,
             ]);
 
             DB::table('pos_transactions')->where('id', $transaction->id)->update([

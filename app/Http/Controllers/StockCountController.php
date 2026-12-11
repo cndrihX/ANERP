@@ -68,6 +68,8 @@ class StockCountController extends Controller
                 'created_by' => $request->user()->id,
             ]);
 
+            $lineAudit = [];
+            $varianceTotal = 0.0;
             foreach ($data['lines'] as $line) {
                 $product = Product::where('company_id', $companyId)->lockForUpdate()->findOrFail($line['product_id']);
                 $systemQuantity = InventoryLedger::onHand($companyId, (int) $warehouse->id, (int) $product->id);
@@ -81,16 +83,45 @@ class StockCountController extends Controller
                     ->where('product_id', $product->id)->value('average_unit_cost');
                 $unitCost = (float) ($averageCost ?? $product->standard_cost);
                 $counted = (float) $line['counted_quantity'];
+                $variance = round($counted - $systemQuantity, 3);
                 StockCountLine::create([
                     'stock_count_id' => $count->id,
                     'product_id' => $product->id,
                     'system_quantity' => $systemQuantity,
                     'counted_quantity' => $counted,
-                    'variance_quantity' => round($counted - $systemQuantity, 3),
+                    'variance_quantity' => $variance,
                     'unit_cost' => $unitCost,
                     'notes' => $line['notes'] ?? null,
                 ]);
+                $varianceTotal += $variance;
+                $lineAudit[] = [
+                    'product_id' => (int) $product->id,
+                    'system_quantity' => (float) $systemQuantity,
+                    'counted_quantity' => $counted,
+                    'variance_quantity' => $variance,
+                    'unit_cost' => $unitCost,
+                ];
             }
+            app(\App\Services\CompanyAuditRecorder::class)->record(
+                $request,
+                'stock_counts',
+                'insert',
+                $companyId,
+                $branchId,
+                [(int) $count->id],
+                null,
+                [
+                    'id' => (int) $count->id,
+                    'count_number' => (string) $count->count_number,
+                    'warehouse_id' => (int) $warehouse->id,
+                    'count_date' => (string) $count->count_date,
+                    'status' => 'draft',
+                    'line_count' => count($lineAudit),
+                    'variance_quantity_total' => round($varianceTotal, 3),
+                    'lines' => $lineAudit,
+                ],
+                (string) $count->count_number
+            );
         });
 
         return back()->with('status', 'Draft stock count created. Review variances and submit it for independent approval.');
@@ -106,7 +137,14 @@ class StockCountController extends Controller
                 ->when($branchId, fn ($query) => $query->whereHas('warehouse', fn ($warehouse) => $warehouse->where('branch_id', $branchId)))
                 ->withCount('lines')->lockForUpdate()->findOrFail($count);
             abort_unless($stockCount->status === 'draft' && $stockCount->lines_count > 0, 409, 'Only non-empty draft stock counts can be submitted.');
+            $before = ['status' => $stockCount->status, 'line_count' => (int) $stockCount->lines_count];
             $stockCount->update(['status' => 'submitted', 'submitted_by' => $request->user()->id]);
+            app(\App\Services\CompanyAuditRecorder::class)->record(
+                $request, 'stock_counts', 'update', $companyId, $branchId, [(int) $stockCount->id],
+                $before,
+                ['status' => 'submitted', 'submitted_by' => (int) $request->user()->id, 'line_count' => (int) $stockCount->lines_count],
+                (string) $stockCount->count_number
+            );
         });
 
         return back()->with('status', 'Stock count submitted for independent approval.');
@@ -125,6 +163,13 @@ class StockCountController extends Controller
             abort_unless($stockCount->status === 'submitted', 409, 'Only submitted stock counts can be approved.');
             abort_if((int) $stockCount->created_by === (int) $request->user()->id || (int) $stockCount->submitted_by === (int) $request->user()->id, 403, 'The stock count creator or submitter cannot approve their own count.');
 
+            $before = [
+                'status' => $stockCount->status,
+                'line_count' => $stockCount->lines->count(),
+                'variance_quantity_total' => round((float) $stockCount->lines->sum('variance_quantity'), 3),
+                'warehouse_id' => (int) $stockCount->warehouse_id,
+            ];
+            $movementCount = 0;
             foreach ($stockCount->lines as $line) {
                 Product::where('company_id', $companyId)->lockForUpdate()->findOrFail($line->product_id);
                 $currentQuantity = InventoryLedger::onHand($companyId, (int) $stockCount->warehouse_id, (int) $line->product_id);
@@ -151,6 +196,7 @@ class StockCountController extends Controller
                     $stockCount->id,
                     $line->notes ?: $stockCount->notes
                 );
+                $movementCount++;
             }
 
             $stockCount->update([
@@ -159,6 +205,18 @@ class StockCountController extends Controller
                 'approved_at' => now(),
                 'posted_at' => now(),
             ]);
+            app(\App\Services\CompanyAuditRecorder::class)->record(
+                $request, 'stock_counts', 'approve', $companyId, $branchId, [(int) $stockCount->id],
+                $before,
+                [
+                    'status' => 'posted',
+                    'approved_by' => (int) $request->user()->id,
+                    'line_count' => $stockCount->lines->count(),
+                    'variance_quantity_total' => $before['variance_quantity_total'],
+                    'inventory_movements_posted' => $movementCount,
+                ],
+                (string) $stockCount->count_number
+            );
         });
 
         return back()->with('status', 'Stock count approved. Variance adjustments were posted to inventory and the general ledger.');

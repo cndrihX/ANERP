@@ -36,6 +36,14 @@ ANERP calculates the 6% and 8.4% contributions on base pay only. Overtime, bonus
 
 The system uses the company-wide active headcount across branches. Below 15 employees, the employer must elect voluntary participation at company level and the employee's voluntary opt-in flag must also be set. HR can mark a documented exemption; exemptions and special industries must be reviewed by the employer. The application does not automatically determine legal exemptions or employee nationality/residency eligibility.
 
+## Release-readiness gap identified in the current payroll workflow
+
+The current `PayrollController` still sets `$allowances = 0.0` and calculates gross pay as base pay only. The employee-level payroll form does not capture period-specific overtime, commission, bonuses, assessable benefits, housing/vehicle benefits, or other taxable allowances. The controller therefore cannot calculate the full assessable employment income described by the certified Act for an employee who receives those components. The current rule engine must not be described as filing-ready for such payrolls.
+
+Before live payroll approval is enabled, ANERP needs a controlled per-period earnings register with separate taxable/non-taxable categories, evidence/approval, effective-date tax treatment and traceable source documents. It must support current-period overtime and commissions, recurring and one-off allowances, non-cash benefits using IRC-prescribed values, back-pay allocation, multiple payments within a fortnight, and termination payments including the Act's redundancy and qualifying long-service-leave treatment. It must then produce the monthly employer remittance statement (employee count, total wages and PAYE withheld), annual employee statements of earnings and the annual employer reconciliation pack.
+
+The IRC's public Salary and Wages Tax webpage still describes the older 2024 rates and explicitly says its website was being updated after the Income Tax Act 2025 was published. For 2026 payroll, the certified Income Tax Act 2025 effective 1 January 2026 is the controlling source for the new fortnightly bands and Schedule 6 rules. The legacy IRC web page must not be used to override that Act. Obtain written IRC clarification if an operational conflict remains.
+
 ## Implemented controls and exclusions
 
 - Tax residency is stored per employee (resident/non-resident).

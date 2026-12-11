@@ -34,6 +34,16 @@ final class StockCountApprovalTest extends TestCase
             'stock_count_id' => $countId, 'system_quantity' => 10,
             'counted_quantity' => 8.5, 'variance_quantity' => -1.5,
         ]);
+        $createdAudit = DB::table('audit_events')->where('company_id', $company->id)
+            ->where('auditable_type', 'inventory.counts.store')->latest('id')->first();
+        self::assertNotNull($createdAudit);
+        $createdAfter = json_decode((string) $createdAudit->after_data, true, 512, JSON_THROW_ON_ERROR);
+        $createdSnapshot = collect($createdAfter['domain_write_snapshots'] ?? [])
+            ->firstWhere('table', 'stock_counts');
+        self::assertSame('insert', $createdSnapshot['operation'] ?? null);
+        self::assertSame('draft', $createdSnapshot['after']['status'] ?? null);
+        self::assertSame(1, $createdSnapshot['after']['line_count'] ?? null);
+        self::assertSame(-1.5, $createdSnapshot['after']['variance_quantity_total'] ?? null);
 
         $this->actingAs($creator)->withSession($this->sessionData($company, $creator))
             ->post(route('inventory.counts.submit', $countId))->assertRedirect();
@@ -45,6 +55,15 @@ final class StockCountApprovalTest extends TestCase
             ->post(route('inventory.counts.approve', $countId))->assertRedirect();
 
         $this->assertDatabaseHas('stock_counts', ['id' => $countId, 'status' => 'posted', 'approved_by' => $approver->id]);
+        $approvedAudit = DB::table('audit_events')->where('company_id', $company->id)
+            ->where('auditable_type', 'inventory.counts.approve')->latest('id')->first();
+        self::assertNotNull($approvedAudit);
+        $approvedAfter = json_decode((string) $approvedAudit->after_data, true, 512, JSON_THROW_ON_ERROR);
+        $approvedSnapshot = collect($approvedAfter['domain_write_snapshots'] ?? [])
+            ->firstWhere('table', 'stock_counts');
+        self::assertSame('approve', $approvedSnapshot['operation'] ?? null);
+        self::assertSame('posted', $approvedSnapshot['after']['status'] ?? null);
+        self::assertSame(1, $approvedSnapshot['after']['inventory_movements_posted'] ?? null);
         $this->assertDatabaseHas('stock_movements', [
             'company_id' => $company->id, 'warehouse_id' => $warehouse->id,
             'product_id' => $product->id, 'movement_type' => 'adjustment_out',

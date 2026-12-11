@@ -94,9 +94,20 @@ The adviser provides written approval or a defect list for every calculation fam
 
 The current GST return controller creates a monthly draft, requires internal approval, locks a return as filed when an operator enters a filing reference, and exports an internal CSV supporting schedule. That export is **not** proof of an official IRC G1 form, an IRC supplier-listing workbook, electronic transmission to ITAS, acceptance by IRC or payment.
 
-IRC's public Section 65A guidance says a notified withholder has a G1 return and a separate remittance form selected from G2, G4, G5 or G6; the supplier listing includes supplier name, TIN, expenditure, GST paid and expense nature. It also states the supplier's monthly GST return is due by the 21st of the following month. Confirm current instructions and actual notice requirements with IRC/adviser before filing. Reference: https://irc.gov.pg/pages/taxes/businesses-and-employers/gst-s-65a
+The IRC's current downloadable-resource catalogue also lists the Salary/Wages Tax employer forms S1 (Statement of Earnings), S2 (monthly remittance), S3 (employee declaration), S5 (lost/destroyed statement) and S6 (annual reconciliation), including electronic-submission templates. The official employer guidance requires monthly PAYE remittance by the 7th of the following month with employee count, total wages and total deductions, annual S1 statements by 14 January and the S6 annual reconciliation by 14 February. ANERP currently has no complete S1/S2/S6 generation or submission workflow. The payroll controller also sets allowances to zero and uses base salary only, so those exports would be materially incomplete for employees with overtime, commission, allowances or assessable benefits.
 
-The 2027 National Treasury Public Investment Program describes ITAS progress through 2026 as including UAT/data-conversion environments, data migration work and continued implementation activity in 2027, with additional infrastructure still planned. This is not an API specification or evidence that a taxpayer-facing integration sandbox is available. Reference: https://www.treasury.gov.pg/wp-content/uploads/2026/12/2027-Volume-3A.pdf
+IRC's current public notices establish the following filing constraints:
+- Since 21 November 2025, IRC says it will reject obsolete GST forms. Use the revised G1 bearing the effective date 1 January 2024, or the quarterly G1 only where quarterly filing has been approved. The current Form CR is the sole credit-offset/refund request form; old CR1/CR2 forms are invalid.
+- A notified Section 65A withholder must lodge its G1 operating return and a separate withholding remittance form selected from G2, G4, G5 or G6 according to the actual notice. The supplier/withholder listing must include supplier name, TIN, expenditure amount, GST paid and expense nature.
+- IRC's public tax information states GST is due on the 21st of the month and Salary/Wages Tax on the 7th of the month. Confirm the period-specific deadline and any approved extension with IRC before each filing.
+
+Official references: revised GST form notice (7 November 2025), GST forms download page, Section 65A factsheet and tax payment dates:
+- https://irc.gov.pg/news/public-notices/mandatory-use-of-revised-goods-and-services-tax-gst-forms
+- https://irc.gov.pg/pages/downloadable-resources/goods-amp-services-tax-forms
+- https://irc.gov.pg/pages/taxes/businesses-and-employers/gst-s-65a
+- https://irc.gov.pg/pages/know-your-taxes/tax-information
+
+The 2027 National Treasury Public Investment Program reports ITAS progress in 2026 through UAT/data-conversion environments, migration preparation and continued implementation activity in 2027, with additional infrastructure still planned. This is not an API specification or evidence that a taxpayer-facing integration sandbox is available. Do not invent an endpoint or submit real returns through an unverified interface. Reference: https://www.treasury.gov.pg/wp-content/uploads/2026/12/2027-Volume-3A.pdf
 
 ### Required access and work
 
@@ -177,17 +188,22 @@ The request audit middleware captures Eloquent-bound before/after snapshots and 
 
 This metadata proves which table/operation classes were written during an audited request; it is **not** a row-level before/after snapshot and does not prove the exact rows or values changed. The audit event explicitly records this boundary.
 
-### Additional domain hooks still required
+### Domain snapshots now implemented and remaining
 
-Prioritise explicit row/domain before/after snapshots and tests for:
-1. EFTPOS settlement batches, settlement lines and reversals/chargeback cases.
-2. GST return preparation, approval and filed status, plus Section 65A remittances.
-3. Warehouse-bin stock movements, cycle counts, quarantine and replenishment rules.
-4. Sales dispatch pick scans, bin allocations, dispatch variances, POD attachments and resulting invoice/debit-note changes.
-5. Provider webhooks: signature result, normalized event identity, provider connection and state transition (never raw card payload).
-6. Other raw query-builder writes identified by the code review or query observer in release testing.
+The current mainline includes explicit domain snapshots for:
+1. EFTPOS settlement batches: draft creation, posting and cancellation; reversal/chargeback cases: draft creation, posting and cancellation.
+2. GST returns: draft preparation, independent approval and filing-reference capture. The filing snapshot explicitly records that the external submission is not independently verified.
+3. Sales dispatch: pick scans, bin movements generated by dispatch, dispatch variances and their decisions, dispatch posting, POD state and POD attachment metadata.
+4. Stock counts: creation with line-level quantities and variance, submission, and approval/posting with the count of resulting inventory movements.
+5. Verified EFTPOS provider callbacks: normalized event identity, provider, transaction reference, payload hash, signature-verification result, adapter version, resulting provider status, reconciliation requirement and duplicate replay. Raw callback payloads and cardholder data are never copied into audit history.
 
-For every hook, capture the company, branch, actor ID, role-at-time, source record IDs, action, result, before/after state and correlation/reference IDs. Redact passwords, secrets, card data, payroll, bank, tax and identity fields. Keep the audit table append-only; add a separate audit event for compensating or correction actions rather than mutating prior audit evidence.
+Still required before audit-domain coverage can be called complete:
+- Add row-level snapshots for warehouse-bin adjustments, quarantine/replenishment and other stock movements that are not generated by the audited dispatch or stock-count workflows.
+- Add domain snapshots for Section 65A supplier withholding/remittance preparation, approval, payment allocation and correction workflows.
+- Add explicit coverage for any other raw query-builder write found by the release query observer or source review.
+- Add regression tests for provider callback replay, cross-tenant reference rejection and the new immutable system audit event.
+
+For every hook, capture the company, branch, actor ID or named system actor, role-at-time, source record IDs, action, result, before/after state and correlation/reference IDs. Redact passwords, secrets, card data, payroll, bank, tax and identity fields. Keep the audit table append-only; add a separate audit event for compensating or correction actions rather than mutating prior audit evidence.
 
 ### Relationship coverage
 
@@ -206,8 +222,8 @@ Heuristic column discovery cannot find every custom name, UUID mapping, composit
 | Live SMTP/SMS acceptance | Retry/receipt code and local tests | Test sender/domain, provider sandbox, test recipients, callback credentials | BLOCKED |
 | Penetration test | Automated app/security scans | Written scope, independent tester, isolated staging access | BLOCKED |
 | Customer UAT | Repository CI and documented scenarios | Named customer testers, QA company and signed result pack | BLOCKED |
-| Query-builder audit metadata | New observer + regression tests in this branch | Green CI, review and merge | IN PROGRESS |
-| Non-FK account relationship discovery/restore | Heuristic manifest and regression tests in this branch | Green CI, reviewed relationship inventory | IN PROGRESS |
-| Row-level snapshots for high-risk query-builder writes | Request table/operation metadata only | Explicit domain hooks + before/after tests for each high-risk workflow | IN PROGRESS |
+| Query-builder audit metadata | Request-scoped table/operation fingerprints; not proof of committed rows | Green CI and release query review | IN PROGRESS |
+| Non-FK account relationship discovery/restore | Integer FK + naming-heuristic discovery and manifest-backed restore | Explicit reviewed registry for UUID/composite/JSON/polymorphic/external links and full restore matrix | IN PROGRESS |
+| Row-level snapshots for high-risk query-builder writes | EFTPOS settlements/reversals, GST return lifecycle, sales dispatch/POD, stock counts and verified provider callbacks now have explicit domain snapshots | Bin adjustments/quarantine/replenishment, Section 65A supplier remittance and all remaining raw writes need hooks and regression coverage | IN PROGRESS |
 
 **Production release rule:** do not label an external gate PASS without the evidence artefact and named reviewer. Do not create live tax filings, bank transactions, payment authorisations, SMS messages or customer emails as test traffic.
