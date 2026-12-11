@@ -46,6 +46,15 @@ final class MerchandisingCatalogRegistrationTest extends TestCase
         $this->assertNotContains('crud.merchandising.campaigns.delete', $staff);
         $this->assertContains('crud.merchandising.campaigns.update', $manager);
         $this->assertNotContains('crud.merchandising.campaigns.delete', $manager);
+
+        $hod = CompanyModuleCatalog::defaultCrudPermissions([
+            'merchandising.view', 'merchandising.create', 'merchandising.manage',
+            'merchandising.approve', 'approval.manage.merchandising',
+        ]);
+        $this->assertContains('crud.merchandising.campaigns.read', $hod);
+        $this->assertContains('crud.merchandising.campaigns.create', $hod);
+        $this->assertContains('crud.merchandising.campaigns.update', $hod);
+        $this->assertNotContains('crud.merchandising.campaigns.delete', $hod);
     }
 
     public function test_merchandising_campaign_routes_resolve_to_department_and_audit_scopes(): void
@@ -55,5 +64,11 @@ final class MerchandisingCatalogRegistrationTest extends TestCase
             CompanyModuleCatalog::moduleScopeForPath('/merchandising/campaigns/42/approve')
         );
         $this->assertContains('merchandising', CompanyModuleCatalog::auditScopes());
+        $audit = collect(CompanyModuleCatalog::all())->firstWhere('key', 'audit');
+        $auditMerchandising = collect($audit['submodules'])->firstWhere('key', 'merchandising');
+        $this->assertNotNull($auditMerchandising);
+        $this->assertSame('audit.merchandising', $auditMerchandising['route']);
+        $this->assertContains('audit.view.merchandising', $auditMerchandising['view']);
+        $this->assertTrue(Route::has('audit.merchandising'));
     }
 }
