@@ -215,6 +215,7 @@ class SalesDispatchController extends Controller
                 throw ValidationException::withMessages(['quantity' => 'Scanned quantity exceeds the manifest requirement.']);
             }
 
+            $binMovementId = null;
             if ($bin) {
                 $binBalance = (float) DB::table('stock_bin_movements')->where('company_id', $companyId)
                     ->where('warehouse_id', $order->warehouse_id)->where('warehouse_bin_id', $bin->id)
@@ -239,7 +240,7 @@ class SalesDispatchController extends Controller
                     ]);
                 }
 
-                DB::table('stock_bin_movements')->insert([
+                $binMovementId = DB::table('stock_bin_movements')->insertGetId([
                     'company_id' => $companyId, 'warehouse_id' => $order->warehouse_id, 'warehouse_bin_id' => $bin->id,
                     'product_id' => $line->orderLine->product_id, 'movement_type' => 'pick',
                     'quantity' => round((float) $data['quantity'], 3), 'reference_type' => 'sales_dispatch',
@@ -248,19 +249,40 @@ class SalesDispatchController extends Controller
                 ]);
             }
 
-            DB::table('sales_dispatch_pick_scans')->insert([
+            $quantity = round((float) $data['quantity'], 3);
+            $scanId = DB::table('sales_dispatch_pick_scans')->insertGetId([
                 'sales_dispatch_id' => $manifest->id,
                 'sales_dispatch_line_id' => $line->id,
                 'product_id' => $line->orderLine->product_id,
                 'warehouse_bin_id' => $bin?->id,
                 'scan_code' => $data['scan_code'],
-                'quantity' => round((float) $data['quantity'], 3),
+                'quantity' => $quantity,
                 'scanned_by' => $request->user()->id,
                 'scanned_at' => now(),
                 'created_at' => now(),
                 'updated_at' => now(),
             ]);
             $line->update(['picked_quantity' => $newPicked]);
+            app(\App\Services\CompanyAuditRecorder::class)->record(
+                $request, 'sales_dispatch_pick_scans', 'insert', $companyId, $branchId, [(int) $scanId], null,
+                [
+                    'id' => (int) $scanId, 'sales_dispatch_id' => (int) $manifest->id,
+                    'sales_dispatch_line_id' => (int) $line->id, 'product_id' => (int) $line->orderLine->product_id,
+                    'warehouse_bin_id' => $bin ? (int) $bin->id : null, 'quantity' => $quantity,
+                    'picked_quantity_before' => round((float) $line->picked_quantity - $quantity, 3),
+                    'picked_quantity_after' => $newPicked, 'stock_bin_movement_id' => $binMovementId ? (int) $binMovementId : null,
+                ],
+                'sales_dispatch:'.$manifest->id
+            );
+            if ($binMovementId !== null) {
+                app(\App\Services\CompanyAuditRecorder::class)->record(
+                    $request, 'stock_bin_movements', 'insert', $companyId, $branchId, [(int) $binMovementId], null,
+                    ['id' => (int) $binMovementId, 'movement_type' => 'pick', 'warehouse_bin_id' => (int) $bin->id,
+                     'product_id' => (int) $line->orderLine->product_id, 'quantity' => $quantity,
+                     'sales_dispatch_id' => (int) $manifest->id],
+                    'sales_dispatch:'.$manifest->id
+                );
+            }
         });
 
         return back()->with('status', 'Warehouse pick scan recorded.');
@@ -358,7 +380,7 @@ class SalesDispatchController extends Controller
             }
 
             $now = now();
-            DB::table('sales_dispatch_variances')->insert([
+            $varianceId = DB::table('sales_dispatch_variances')->insertGetId([
                 'company_id' => $companyId,
                 'branch_id' => $manifest->branch_id,
                 'sales_dispatch_id' => $manifest->id,
@@ -375,6 +397,16 @@ class SalesDispatchController extends Controller
                 'created_at' => $now,
                 'updated_at' => $now,
             ]);
+            app(\App\Services\CompanyAuditRecorder::class)->record(
+                $request, 'sales_dispatch_variances', 'insert', $companyId, (int) $manifest->branch_id, [(int) $varianceId], null,
+                ['id' => (int) $varianceId, 'sales_dispatch_id' => (int) $manifest->id,
+                 'sales_dispatch_line_id' => (int) $line->id, 'sales_order_line_id' => (int) $line->sales_order_line_id,
+                 'variance_type' => $data['variance_type'], 'quantity' => $quantity,
+                 'source_bin_id' => $sourceBin ? (int) $sourceBin->id : null,
+                 'quarantine_bin_id' => $quarantineBin ? (int) $quarantineBin->id : null,
+                 'status' => 'pending'],
+                'sales_dispatch:'.$manifest->id
+            );
         });
 
         return back()->with('status', 'Dispatch discrepancy recorded. The manifest line remains unchanged until an independent reviewer approves or rejects it.');
@@ -417,6 +449,13 @@ class SalesDispatchController extends Controller
                     'status' => 'rejected', 'reviewed_by' => $request->user()->id,
                     'reviewed_at' => now(), 'review_notes' => $data['review_notes'], 'updated_at' => now(),
                 ]);
+                app(\App\Services\CompanyAuditRecorder::class)->record(
+                    $request, 'sales_dispatch_variances', 'update', $companyId, $branchId, [(int) $record->id],
+                    ['status' => $record->status, 'quantity' => (float) $record->quantity],
+                    ['status' => 'rejected', 'reviewed_by' => (int) $request->user()->id,
+                     'review_notes' => $data['review_notes'], 'quantity' => (float) $record->quantity],
+                    'sales_dispatch_variance:'.$record->id
+                );
                 return;
             }
 
