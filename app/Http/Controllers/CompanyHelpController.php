@@ -1,13 +1,12 @@
 <?php
 
-namespace App\\Http\\Controllers;
+namespace App\Http\Controllers;
 
-use App\\Support\\CompanyAuthorizer;
-use App\\Support\\CompanyModuleCatalog;
-use Illuminate\\Http\\Request;
-use Illuminate\\Support\\Facades\\Route;
-use Illuminate\\Support\\Str;
-use Illuminate\\View\\View;
+use App\Support\CompanyAuthorizer;
+use App\Support\CompanyModuleCatalog;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Route;
+use Illuminate\View\View;
 
 final class CompanyHelpController extends Controller
 {
