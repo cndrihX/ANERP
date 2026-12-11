@@ -107,7 +107,7 @@ export function DashboardShell({ companyName, userName, roleCode, children }: {
       <div className="lg:pl-[258px]">
         <header className="sticky top-0 z-20 flex h-[68px] items-center justify-between border-b border-slate-200/80 bg-white/90 px-4 backdrop-blur-xl sm:px-7">
           <div className="flex min-w-0 items-center gap-3">
-            <button aria-label="Open navigation" onClick={() => setMobileOpen(true)} className="rounded-xl p-2 text-slate-500 hover:bg-slate-100 lg:hidden"><Menu className="h-5 w-5" /></button>
+            <button aria-label="Open navigation" onClick={() => setMobileOpen(true)} className="rounded-xl p-2 text-slate-500 !shadow-none hover:bg-slate-100 hover:!shadow-none active:!shadow-none focus:!shadow-none focus-visible:!shadow-none focus-visible:ring-0 lg:hidden"><Menu className="h-5 w-5" /></button>
             <div className="flex items-center gap-2 lg:hidden">
               <Image src="/anerplogo.svg" alt="ANERP" width={26} height={26} priority className="h-[26px] w-[26px] shrink-0 object-contain" />
               <span className="text-xs font-semibold tracking-tight text-slate-800">ANERP</span>
@@ -127,7 +127,7 @@ export function DashboardShell({ companyName, userName, roleCode, children }: {
                 aria-haspopup="menu"
                 aria-expanded={accountOpen}
                 onClick={() => setAccountOpen((open) => !open)}
-                className="flex items-center gap-2 rounded-full p-1.5 text-left transition hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                className="flex items-center gap-2 rounded-full p-1.5 text-left !shadow-none transition hover:bg-slate-100 hover:!shadow-none active:!shadow-none focus:outline-none focus:!shadow-none focus-visible:!shadow-none focus-visible:ring-0"
               >
                 <div className="dashboard-avatar grid h-9 w-9 shrink-0 place-items-center rounded-full bg-blue-100 text-[11px] font-bold text-blue-700">{userName.split(" ").map((n) => n[0]).slice(0,2).join("").toUpperCase()}</div>
                 <span className="hidden max-w-[140px] truncate text-xs font-semibold text-slate-700 sm:block">{userName}</span>
