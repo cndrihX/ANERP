@@ -199,9 +199,9 @@ final class AuditCreatedRecordCaptureTest extends TestCase
                             'company_id' => $company->id,
                             'label' => 'rolled-back-write',
                         ]);
-                        throw new \\RuntimeException('rollback audit fixture');
+                        throw new \RuntimeException('rollback audit fixture');
                     });
-                } catch (\\RuntimeException) {
+                } catch (\RuntimeException) {
                     // The statement executed, but its enclosing transaction did not commit.
                 }
                 $rollbackRowPersisted = DB::table('audit_write_probe')
