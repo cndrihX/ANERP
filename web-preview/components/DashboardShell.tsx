@@ -107,7 +107,7 @@ export function DashboardShell({ companyName, userName, roleCode, children }: {
       <div className="lg:pl-[258px]">
         <header className="sticky top-0 z-20 flex h-[68px] items-center justify-between border-b border-slate-200/80 bg-white/90 px-4 backdrop-blur-xl sm:px-7">
           <div className="flex min-w-0 items-center gap-3">
-            <button aria-label="Open navigation" onClick={() => setMobileOpen(true)} className="rounded-xl p-2 text-slate-500 !shadow-none hover:bg-slate-100 hover:!shadow-none active:!shadow-none focus:!shadow-none focus-visible:!shadow-none focus-visible:ring-0 lg:hidden"><Menu className="h-5 w-5" /></button>
+            <button aria-label="Open navigation" data-toolbar-control onClick={() => setMobileOpen(true)} className="rounded-xl p-2 text-slate-500 !shadow-none hover:bg-slate-100 hover:!shadow-none active:!shadow-none focus:!shadow-none focus-visible:!shadow-none focus-visible:ring-0 lg:hidden"><Menu className="h-5 w-5" /></button>
             <div className="flex items-center gap-2 lg:hidden">
               <Image src="/anerplogo.svg" alt="ANERP" width={26} height={26} priority className="h-[26px] w-[26px] shrink-0 object-contain" />
               <span className="text-xs font-semibold tracking-tight text-slate-800">ANERP</span>
@@ -123,7 +123,7 @@ export function DashboardShell({ companyName, userName, roleCode, children }: {
             <div className="relative">
               <button
                 type="button"
-                aria-label="Open account menu"
+                aria-label="Open account menu" data-toolbar-control
                 aria-haspopup="menu"
                 aria-expanded={accountOpen}
                 onClick={() => setAccountOpen((open) => !open)}
