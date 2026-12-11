@@ -158,6 +158,19 @@ final class MerchandisingCampaignWorkflowTest extends TestCase
         $this->assertDatabaseHas('merchandising_campaigns', ['id' => $campaignId, 'status' => 'cancelled']);
     }
 
+    public function test_campaign_register_renders_delete_controls_only_for_roles_with_delete_permission(): void
+    {
+        [$company, , $product, $staff] = $this->fixture();
+        $owner = $this->user($company, 'owner', 'register-owner');
+        $this->actingAs($staff)->withSession($this->companySession($company, $staff))
+            ->post(route('merchandising.campaigns.store'), $this->payload($product))->assertRedirect();
+
+        $this->actingAs($owner)->withSession($this->companySession($company, $owner))
+            ->get(route('merchandising.campaigns.index'))->assertOk()->assertSee('Delete draft');
+        $this->actingAs($staff)->withSession($this->companySession($company, $staff))
+            ->get(route('merchandising.campaigns.index'))->assertOk()->assertDontSee('Delete draft');
+    }
+
     public function test_delete_permission_removes_only_drafts_and_keeps_before_state_in_audit(): void
     {
         [$company, , $product, $staff] = $this->fixture();
