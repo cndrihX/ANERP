@@ -70,7 +70,7 @@ final class CompanyUserArchiveRelationshipDiscoveryTest extends TestCase
         self::assertSame($user->id, (int) ($records['archive_identity_link_fixture'][0]['approved_by_user_id'] ?? 0));
         self::assertSame($user->id, (int) ($records['archive_identity_link_fixture'][0]['operator_id'] ?? 0));
         self::assertContains('approved_by_user_id', $coverage['user_heuristic_columns']['archive_identity_link_fixture'] ?? []);
-        self::assertContains('operator_id', $coverage['user_heuristic_columns']['archive_identity_link_fixture'] ?? []);
+        self::assertContains('operator_id', $coverage['user_reference_columns']['archive_identity_link_fixture'] ?? []);
         self::assertContains('archive_unscoped_identity_fixture', $coverage['unscoped_user_reference_tables'] ?? []);
         self::assertArrayNotHasKey('archive_unscoped_identity_fixture', $records);
 
