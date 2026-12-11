@@ -102,7 +102,7 @@ class StockCountController extends Controller
                     'unit_cost' => $unitCost,
                 ];
             }
-            app(\\App\\Services\\CompanyAuditRecorder::class)->record(
+            app(\App\Services\CompanyAuditRecorder::class)->record(
                 $request,
                 'stock_counts',
                 'insert',
@@ -139,7 +139,7 @@ class StockCountController extends Controller
             abort_unless($stockCount->status === 'draft' && $stockCount->lines_count > 0, 409, 'Only non-empty draft stock counts can be submitted.');
             $before = ['status' => $stockCount->status, 'line_count' => (int) $stockCount->lines_count];
             $stockCount->update(['status' => 'submitted', 'submitted_by' => $request->user()->id]);
-            app(\\App\\Services\\CompanyAuditRecorder::class)->record(
+            app(\App\Services\CompanyAuditRecorder::class)->record(
                 $request, 'stock_counts', 'update', $companyId, $branchId, [(int) $stockCount->id],
                 $before,
                 ['status' => 'submitted', 'submitted_by' => (int) $request->user()->id, 'line_count' => (int) $stockCount->lines_count],
@@ -205,7 +205,7 @@ class StockCountController extends Controller
                 'approved_at' => now(),
                 'posted_at' => now(),
             ]);
-            app(\\App\\Services\\CompanyAuditRecorder::class)->record(
+            app(\App\Services\CompanyAuditRecorder::class)->record(
                 $request, 'stock_counts', 'approve', $companyId, $branchId, [(int) $stockCount->id],
                 $before,
                 [
