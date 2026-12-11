@@ -59,7 +59,8 @@ Primary reference material to check at review time:
 - Certified Income Tax Act 2025, including Schedule 1 salary/wages tax rates: https://www.treasury.gov.pg/wp-content/uploads/2025/10/Certified-Income-Tax-Act-2025.pdf
 - IRC GST/Section 65A factsheet: https://irc.gov.pg/pages/taxes/businesses-and-employers/gst-s-65a
 - IRC tax payment due dates: https://irc.gov.pg/pages/know-your-taxes/tax-information
-- Nambawan Super employer contribution guidance (reference for review, not a substitute for the legislation/adviser's opinion): https://www.nambawansuper.com.pg/
+- Bank of Papua New Guinea public notice on employer and employee contributions: https://www.bankpng.gov.pg/publications/public-notices/employer-and-employee-superannuation-contributions
+- Nambawan Super contribution guidance (fund guidance, not a substitute for the Act/adviser's opinion): https://www.nambawansuper.com.pg/what-is-super
 
 ### Required case review
 
@@ -77,7 +78,11 @@ The payroll calculator also receives a single approved annual credit amount rath
 
 The current payroll controller sets allowances to zero and calculates gross/taxable pay from base salary only. It does not yet model the full statutory treatment of overtime/allowances or Schedule 2 non-cash benefits, and the calculator does not implement the separate Schedule 1 rates for redundancy and qualifying long-service-leave payments. These are implementation gaps, not merely UAT cases. Block any claim of complete PNG payroll statutory compliance until the missing earning/tax treatments are implemented and independently tested.
 
-The current superannuation calculation assumes 6% employee and 8.4% employer contributions after applying the code's three-month service, employer-size/voluntary-participation and exemption flags. Confirm the legal eligibility, employer threshold, contribution base, service continuity, exceptions, payment timing and rate for each employment type with the adviser and relevant approved fund; fund guidance is supporting reference material, not a statutory opinion.
+The current superannuation calculation assumes 6% employee and 8.4% employer contributions after applying the code's three-month service, employer-size/voluntary-participation and exemption flags. The Bank of Papua New Guinea's public notice describes the mandatory rule for employers with 15 or more employees, voluntary participation for smaller employers, three months' continuous service, 6% employee and 8.4% employer contributions, and remittance within 14 days after month-end. Nambawan's published guidance says non-citizen employees are not legally required to contribute, although they may participate voluntarily.
+
+**A schema gap is identified:** ANERP's employee records and HR validation currently contain `tax_residency` but no citizenship field. Tax residency is not citizenship. For an employer with 15 or more employees, the current calculator can therefore mark a non-citizen employee as eligible if service is long enough, because it cannot test the published non-citizen exception. The current payroll poster creates superannuation payable accounts, but does not itself remit contributions to an approved fund or verify remittance within 14 days after month-end. These items require adviser/BPNG/approved-fund confirmation and implementation before statutory sign-off.
+
+Confirm the legal eligibility, employer threshold, contribution base, service continuity, citizenship/employee status, exceptions, payment timing and rate for each employment type with the adviser and relevant approved fund; fund guidance is supporting reference material, not a statutory opinion.
 
 The adviser must also validate leave fares, advance payments, multiple payments within one fortnight, benefits and any other Schedule 6 withholding case. Do not infer that general salary/wages bands cover these cases.
 
