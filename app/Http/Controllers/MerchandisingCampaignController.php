@@ -42,6 +42,28 @@ final class MerchandisingCampaignController extends Controller
         ]);
     }
 
+    private function auditSnapshot(Request $request, string $action, int $campaignId, mixed $before, mixed $after): void
+    {
+        $snapshots = $request->attributes->get('anerp.audit.domain_write_snapshots', []);
+        $snapshots[] = [
+            'module_key' => 'merchandising',
+            'submodule_key' => 'campaigns',
+            'entity' => 'merchandising_campaigns',
+            'record_id' => $campaignId,
+            'action' => $action,
+            'before' => $before,
+            'after' => $after,
+        ];
+        $request->attributes->set('anerp.audit.domain_write_snapshots', $snapshots);
+    }
+
+    private function campaignSnapshot(int $companyId, int $campaignId): array
+    {
+        $campaign = DB::table('merchandising_campaigns')->where('company_id', $companyId)->where('id', $campaignId)->first();
+        $items = DB::table('merchandising_campaign_items')->where('company_id', $companyId)->where('campaign_id', $campaignId)->orderBy('display_order')->get();
+        return ['campaign' => $campaign, 'items' => $items];
+    }
+
     public function edit(Request $request, int $campaign)
     {
         CompanyAuthorizer::requirePermission($request, 'merchandising.manage');
@@ -62,10 +84,12 @@ final class MerchandisingCampaignController extends Controller
         $companyId = CompanyAuthorizer::activeCompanyId($request);
         DB::transaction(function () use ($request, $companyId, $campaign) {
             $row = $this->campaign($companyId, $campaign, true);
+            $before = $this->campaignSnapshot($companyId, $campaign);
             $this->assertBranchScope($request, $row);
             abort_unless(in_array($row->status, ['draft', 'rejected'], true), 409, 'Only draft or rejected campaigns can be cancelled.');
             DB::table('merchandising_campaigns')->where('company_id', $companyId)->where('id', $campaign)
                 ->update(['status' => 'cancelled', 'updated_at' => now()]);
+            $this->auditSnapshot($request, 'cancel', $campaign, $before, $this->campaignSnapshot($companyId, $campaign));
         });
         return back()->with('status', 'Campaign cancelled and retained in the audit history.');
     }
@@ -94,6 +118,7 @@ final class MerchandisingCampaignController extends Controller
                 'updated_at' => now(),
             ]);
             $this->syncItems($companyId, $campaignId, $data['items']);
+            $this->auditSnapshot($request, 'create', $campaignId, null, $this->campaignSnapshot($companyId, $campaignId));
             return $campaignId;
         });
 
@@ -108,6 +133,7 @@ final class MerchandisingCampaignController extends Controller
 
         DB::transaction(function () use ($companyId, $campaign, $data, $request) {
             $row = $this->campaign($companyId, $campaign, true);
+            $before = $this->campaignSnapshot($companyId, $campaign);
             abort_unless($row->status === 'draft', 409, 'Only draft campaigns can be edited.');
             $this->assertBranchScope($request, $row);
             DB::table('merchandising_campaigns')->where('id', $campaign)->where('company_id', $companyId)->update([
@@ -123,6 +149,7 @@ final class MerchandisingCampaignController extends Controller
             ]);
             DB::table('merchandising_campaign_items')->where('company_id', $companyId)->where('campaign_id', $campaign)->delete();
             $this->syncItems($companyId, $campaign, $data['items']);
+            $this->auditSnapshot($request, 'update', $campaign, $before, $this->campaignSnapshot($companyId, $campaign));
         });
 
         return back()->with('status', 'Merchandising campaign draft updated.');
@@ -134,6 +161,7 @@ final class MerchandisingCampaignController extends Controller
         $companyId = CompanyAuthorizer::activeCompanyId($request);
         DB::transaction(function () use ($request, $companyId, $campaign) {
             $row = $this->campaign($companyId, $campaign, true);
+            $before = $this->campaignSnapshot($companyId, $campaign);
             $this->assertBranchScope($request, $row);
             abort_unless($row->status === 'draft', 409, 'Only draft campaigns can be submitted.');
             abort_if(!DB::table('merchandising_campaign_items')->where('company_id', $companyId)->where('campaign_id', $campaign)->exists(), 422, 'Add at least one product before submitting.');
@@ -151,6 +179,7 @@ final class MerchandisingCampaignController extends Controller
                     'approved_at' => now(), 'approval_note' => 'Direct approval under company policy.',
                     'updated_at' => now(),
                 ]);
+                $this->auditSnapshot($request, 'direct_approve', $campaign, $before, $this->campaignSnapshot($companyId, $campaign));
                 return;
             }
 
@@ -160,6 +189,7 @@ final class MerchandisingCampaignController extends Controller
                 'approval_stage_role_codes' => json_encode($policy['approval_stage_role_codes'] ?? []),
                 'updated_at' => now(),
             ]);
+            $this->auditSnapshot($request, 'submit', $campaign, $before, $this->campaignSnapshot($companyId, $campaign));
         });
 
         return back()->with('status', 'Campaign submitted to the Merchandising approval workflow.');
@@ -173,6 +203,7 @@ final class MerchandisingCampaignController extends Controller
 
         DB::transaction(function () use ($request, $companyId, $campaign) {
             $row = $this->campaign($companyId, $campaign, true);
+            $before = $this->campaignSnapshot($companyId, $campaign);
             $this->assertBranchScope($request, $row);
             abort_unless($row->status === 'submitted', 409, 'Only submitted campaigns can be approved.');
             abort_unless((int) $row->submitted_by !== (int) $request->user()->id, 403, 'A campaign cannot be approved by its submitter.');
@@ -189,6 +220,7 @@ final class MerchandisingCampaignController extends Controller
                         'approval_stage_index' => $next, 'approval_note' => 'Stage '.$next.' approved by '.$role,
                         'updated_at' => now(),
                     ]);
+                    $this->auditSnapshot($request, 'approve_stage', $campaign, $before, $this->campaignSnapshot($companyId, $campaign));
                     return;
                 }
             } else {
@@ -202,6 +234,7 @@ final class MerchandisingCampaignController extends Controller
                 'approved_at' => now(), 'approval_note' => $request->input('approval_note'),
                 'updated_at' => now(),
             ]);
+            $this->auditSnapshot($request, 'approve', $campaign, $before, $this->campaignSnapshot($companyId, $campaign));
         });
 
         return back()->with('status', 'Merchandising approval stage recorded.');
@@ -216,6 +249,7 @@ final class MerchandisingCampaignController extends Controller
 
         DB::transaction(function () use ($request, $companyId, $campaign, $data) {
             $row = $this->campaign($companyId, $campaign, true);
+            $before = $this->campaignSnapshot($companyId, $campaign);
             $this->assertBranchScope($request, $row);
             abort_unless($row->status === 'submitted', 409, 'Only submitted campaigns can be rejected.');
             abort_unless((int) $row->submitted_by !== (int) $request->user()->id, 403, 'A campaign cannot be rejected by its submitter.');
@@ -231,6 +265,7 @@ final class MerchandisingCampaignController extends Controller
             DB::table('merchandising_campaigns')->where('id', $campaign)->update([
                 'status' => 'rejected', 'approval_note' => $data['approval_note'], 'updated_at' => now(),
             ]);
+            $this->auditSnapshot($request, 'reject', $campaign, $before, $this->campaignSnapshot($companyId, $campaign));
         });
 
         return back()->with('status', 'Merchandising campaign rejected with a recorded reason.');
@@ -242,6 +277,7 @@ final class MerchandisingCampaignController extends Controller
         $companyId = CompanyAuthorizer::activeCompanyId($request);
         DB::transaction(function () use ($request, $companyId, $campaign) {
             $row = $this->campaign($companyId, $campaign, true);
+            $before = $this->campaignSnapshot($companyId, $campaign);
             $this->assertBranchScope($request, $row);
             abort_unless($row->status === 'approved', 409, 'Only approved campaigns can be activated.');
             abort_if($row->starts_on > now()->toDateString(), 409, 'The campaign start date has not arrived.');
@@ -249,6 +285,7 @@ final class MerchandisingCampaignController extends Controller
             DB::table('merchandising_campaigns')->where('id', $campaign)->update([
                 'status' => 'active', 'activated_at' => now(), 'updated_at' => now(),
             ]);
+            $this->auditSnapshot($request, 'activate', $campaign, $before, $this->campaignSnapshot($companyId, $campaign));
         });
         return back()->with('status', 'Approved campaign activated.');
     }
@@ -258,11 +295,13 @@ final class MerchandisingCampaignController extends Controller
         CompanyAuthorizer::requirePermission($request, 'merchandising.manage');
         $companyId = CompanyAuthorizer::activeCompanyId($request);
         $row = $this->campaign($companyId, $campaign);
+        $before = $this->campaignSnapshot($companyId, $campaign);
         $this->assertBranchScope($request, $row);
         abort_unless($row->status === 'active', 409, 'Only active campaigns can be completed.');
         DB::table('merchandising_campaigns')->where('id', $campaign)->where('company_id', $companyId)->update([
             'status' => 'completed', 'completed_at' => now(), 'updated_at' => now(),
         ]);
+        $this->auditSnapshot($request, 'complete', $campaign, $before, $this->campaignSnapshot($companyId, $campaign));
         return back()->with('status', 'Campaign marked completed.');
     }
 
