@@ -101,7 +101,7 @@ final class MerchandisingCampaignController extends Controller
         $branchId = CompanyAuthorizer::activeBranchId($request);
         $data = $this->validatedCampaign($request, $companyId);
 
-        $id = DB::transaction(function () use ($data, $companyId, $branchId) {
+        $id = DB::transaction(function () use ($data, $companyId, $branchId, $request) {
             $campaignId = DB::table('merchandising_campaigns')->insertGetId([
                 'company_id' => $companyId,
                 'branch_id' => $branchId,
