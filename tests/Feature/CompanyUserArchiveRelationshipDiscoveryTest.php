@@ -1,0 +1,60 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Company;
+use App\Models\User;
+use App\Services\CompanyUserArchiveService;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Tests\TestCase;
+
+final class CompanyUserArchiveRelationshipDiscoveryTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_archive_discovers_integer_user_references_without_foreign_keys(): void
+    {
+        $company = Company::create(['name' => 'Archive Relationship Fixture', 'is_active' => true]);
+        $user = User::create([
+            'name' => 'Archive Target',
+            'email' => 'archive-relationship-' . uniqid() . '@example.test',
+            'password' => 'test-password',
+        ]);
+
+        Schema::create('archive_identity_link_fixture', function (Blueprint $table): void {
+            $table->id();
+            $table->foreignId('company_id')->constrained()->cascadeOnDelete();
+            // Deliberately omit foreign keys for these legacy/application-level links.
+            $table->unsignedBigInteger('approved_by_user_id')->nullable();
+            $table->unsignedBigInteger('operator_id')->nullable();
+            $table->timestamps();
+        });
+
+        DB::table('archive_identity_link_fixture')->insert([
+            'company_id' => $company->id,
+            'approved_by_user_id' => $user->id,
+            'operator_id' => $user->id,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $service = app(CompanyUserArchiveService::class);
+        $method = new \ReflectionMethod($service, 'collectCompanyRecords');
+        $method->setAccessible(true);
+        [$records, $counts, $total, $employeeIds, $coverage] = $method->invoke(
+            $service,
+            $company->id,
+            $user->id
+        );
+
+        self::assertSame(1, $counts['archive_identity_link_fixture'] ?? 0);
+        self::assertSame(1, $total > 0 ? $counts['archive_identity_link_fixture'] : 0);
+        self::assertSame($user->id, (int) ($records['archive_identity_link_fixture'][0]['approved_by_user_id'] ?? 0));
+        self::assertSame($user->id, (int) ($records['archive_identity_link_fixture'][0]['operator_id'] ?? 0));
+        self::assertContains('approved_by_user_id', $coverage['user_heuristic_columns']['archive_identity_link_fixture'] ?? []);
+        self::assertContains('operator_id', $coverage['user_heuristic_columns']['archive_identity_link_fixture'] ?? []);
+    }
+}
