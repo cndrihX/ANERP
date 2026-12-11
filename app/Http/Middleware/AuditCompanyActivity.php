@@ -15,6 +15,10 @@ final class AuditCompanyActivity
 {
     public function handle(Request $request, Closure $next): Response
     {
+        // Keep the container's current-request binding in sync for Eloquent
+        // created listeners that capture request-scoped audit metadata.
+        app()->instance('request', $request);
+
         $method = strtoupper($request->method());
         $routeName = $request->route()?->getName() ?: $request->path();
         $path = '/' . ltrim($request->path(), '/');
