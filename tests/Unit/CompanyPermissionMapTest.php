@@ -56,24 +56,6 @@ final class CompanyPermissionMapTest extends TestCase
         self::assertFalse(CompanyPermissionMap::allows('sales_approver', 'sales.create'));
     }
 
-
-    public function test_hr_payroll_and_it_hod_profiles_keep_approval_boundaries_separate(): void
-    {
-        self::assertTrue(CompanyPermissionMap::allows('hr_hod', 'hr.manage'));
-        self::assertTrue(CompanyPermissionMap::allows('hr_hod', 'hr.leave.approve'));
-        self::assertFalse(CompanyPermissionMap::allows('hr_hod', 'payroll.approve'));
-
-        self::assertTrue(CompanyPermissionMap::allows('payroll_hod', 'payroll.approve'));
-        self::assertFalse(CompanyPermissionMap::allows('payroll_hod', 'hr.manage'));
-        self::assertTrue(CompanyPermissionMap::allows('payroll_manager', 'payroll.create'));
-        self::assertFalse(CompanyPermissionMap::allows('payroll_manager', 'payroll.approve'));
-
-        self::assertTrue(CompanyPermissionMap::allows('it_manager', 'roles.manage'));
-        self::assertTrue(CompanyPermissionMap::allows('it_manager', 'company.settings.manage'));
-        self::assertFalse(CompanyPermissionMap::allows('it_manager', 'finance.post'));
-        self::assertFalse(CompanyPermissionMap::allows('it_manager', 'payroll.approve'));
-    }
-
     public function test_viewer_is_read_only_and_unknown_roles_deny_by_default(): void
     {
         self::assertTrue(CompanyPermissionMap::allows('viewer', 'inventory.view'));

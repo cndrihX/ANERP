@@ -127,7 +127,7 @@ class CompanyAuthorizer
             return true;
         }
 
-        return CompanyPermissionMap::allows($role, $permission, $companyId);
+        return CompanyPermissionMap::allows($role, $permission);
     }
 
     public static function requirePermission(Request $request, string $permission): void

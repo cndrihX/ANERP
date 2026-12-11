@@ -5,7 +5,6 @@ use App\Models\Company;
 use App\Models\User;
 use App\Support\CompanyAuthorizer;
 use App\Support\CompanyPermissionMap;
-use App\Support\CompanyRoleService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -16,38 +15,26 @@ use Illuminate\Validation\ValidationException;
 use Throwable;
 
 class CompanyAdministrationController extends Controller {
+ private const ROLES=['owner','admin','finance_hod','finance_manager_gl','finance_manager_ap','finance_manager_ar','cost_controller','accountant','hr_payroll_hod','hr_manager','hr_staff','payroll_manager','payroll_staff','procurement_hod','procurement_manager','purchasing_staff','merchandising_hod','merchandising_manager','merchandising_staff','sales_rsm','sales_manager','sales_staff','warehouse_hod','warehouse_manager','warehouse_staff','dispatch_staff','receiving_staff','inventory_manager','procurement_approver','sales_cashier','sales_approver','finance_manager','employee','viewer'];
  private function company(Request $r): Company {
   CompanyAuthorizer::requirePermission($r,'users.manage');
   CompanyAuthorizer::requirePermission($r,'roles.manage');
   CompanyAuthorizer::requireCompanyWideAccess($r);
   return $r->attributes->get('activeCompany');
  }
-
- private function assertRoleDelegation(Request $r, object $company, string $targetRoleCode): void {
-  $membership=$r->user()->companies()->where('companies.id',$company->id)->wherePivot('is_active',true)->first();
-  $actorRole=$membership?->pivot?->role_code;
-  abort_unless(
-   $actorRole && CompanyRoleService::canDelegateRole((int)$company->id,(string)$actorRole,$targetRoleCode),
-   403,
-   'You can only assign roles whose permissions are included in your own company role. Ask a Company Owner or Administrator to delegate higher-level access.'
-  );
- }
-
  private function isOwner(Request $r): bool {
   return $r->user()->companies()->where('companies.id',CompanyAuthorizer::activeCompanyId($r))->wherePivot('is_active',true)->first()?->pivot?->role_code==='owner';
  }
  public function index(Request $r) {
-  $company=$this->company($r); CompanyRoleService::ensureDefaults((int)$company->id); $users=$company->users()->orderBy('name')->get();
+  $company=$this->company($r); $users=$company->users()->orderBy('name')->get();
   $branchNames=Branch::where('company_id',$company->id)->pluck('name','id');
   $invitations=DB::table('company_invitations')->where('company_id',$company->id)->whereNull('accepted_at')->whereNull('revoked_at')->orderByDesc('created_at')->get();
   $overrides=DB::table('company_user_permissions')->where('company_id',$company->id)->whereIn('user_id',$users->pluck('id'))->where('effect','allow')->get()->groupBy('user_id')->map(fn($rows)=>$rows->pluck('permission_code')->values()->all())->all();
-  $roles=CompanyRoleService::definitions((int)$company->id);
-  return view('companies.administration',['company'=>$company,'users'=>$users,'branchNames'=>$branchNames,'branches'=>Branch::where('company_id',$company->id)->where('is_active',true)->orderBy('name')->get(),'invitations'=>$invitations,'roles'=>$roles,'roleNames'=>collect($roles)->pluck('name','code')->all(),'isOwner'=>$this->isOwner($r),'permissionOptions'=>CompanyPermissionMap::userGrantablePermissions(),'memberPermissionOverrides'=>$overrides]);
+  return view('companies.administration',['company'=>$company,'users'=>$users,'branchNames'=>$branchNames,'branches'=>Branch::where('company_id',$company->id)->where('is_active',true)->orderBy('name')->get(),'invitations'=>$invitations,'roles'=>self::ROLES,'isOwner'=>$this->isOwner($r),'permissionOptions'=>CompanyPermissionMap::userGrantablePermissions(),'memberPermissionOverrides'=>$overrides]);
  }
  public function invite(Request $r) {
   $company=$this->company($r);
-  $d=$r->validate(['email'=>['required','email','max:255'],'role_code'=>['required',Rule::in(CompanyRoleService::roleCodes((int)$company->id))],'branch_id'=>['nullable','integer',Rule::exists('branches','id')->where(fn($q)=>$q->where('company_id',$company->id)->where('is_active',true))]]);
-  $this->assertRoleDelegation($r,$company,$d['role_code']);
+  $d=$r->validate(['email'=>['required','email','max:255'],'role_code'=>['required',Rule::in(self::ROLES)],'branch_id'=>['nullable','integer',Rule::exists('branches','id')->where(fn($q)=>$q->where('company_id',$company->id)->where('is_active',true))]]);
   if(in_array($d['role_code'],['admin','owner'],true)&&!$this->isOwner($r)) throw ValidationException::withMessages(['role_code'=>'Only a company owner can invite an administrator or another owner.']);
   $existing=User::where('email',$d['email'])->first();
   if($existing&&$company->users()->where('users.id',$existing->id)->exists()) throw ValidationException::withMessages(['email'=>'This user already has a company membership.']);
@@ -65,8 +52,7 @@ class CompanyAdministrationController extends Controller {
  }
  public function updateMembership(Request $r,int $user) {
   $company=$this->company($r);
-  $d=$r->validate(['role_code'=>['required',Rule::in(CompanyRoleService::roleCodes((int)$company->id))],'branch_id'=>['nullable','integer',Rule::exists('branches','id')->where(fn($q)=>$q->where('company_id',$company->id)->where('is_active',true))],'is_active'=>['required','boolean']]);
-  $this->assertRoleDelegation($r,$company,$d['role_code']);
+  $d=$r->validate(['role_code'=>['required',Rule::in(array_merge(['owner'],self::ROLES))],'branch_id'=>['nullable','integer',Rule::exists('branches','id')->where(fn($q)=>$q->where('company_id',$company->id)->where('is_active',true))],'is_active'=>['required','boolean']]);
   $target=$company->users()->where('users.id',$user)->firstOrFail();
   if(in_array($target->pivot->role_code,['owner','admin'],true)&&!$this->isOwner($r)) abort(403,'Only a company owner can change an owner or administrator membership.');
   if(in_array($d['role_code'],['owner','admin'],true)&&!$this->isOwner($r)) abort(403,'Only a company owner can grant owner or administrator access.');
@@ -89,8 +75,6 @@ class CompanyAdministrationController extends Controller {
   $allowed=CompanyPermissionMap::userGrantablePermissions();
   $d=$r->validate(['permissions'=>['nullable','array','max:100'],'permissions.*'=>['string',Rule::in($allowed)]]);
   $selected=array_values(array_unique($d['permissions']??[]));
-  $notDelegable=array_values(array_filter($selected,fn($permission)=>!CompanyAuthorizer::hasPermission($r,$permission)));
-  if($notDelegable!==[]) throw ValidationException::withMessages(['permissions'=>'You can only grant permissions already included in your own company role.']);
   if(in_array($target->pivot->role_code,['owner','admin'],true)) {
    throw ValidationException::withMessages(['permissions'=>'Company owners and administrators receive their authority through their company role, not individual overrides.']);
   }

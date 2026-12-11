@@ -31,7 +31,6 @@ class EnsureCompanyPermission
 
         if ($first === 'company') {
             if (str_starts_with($path, '/company/users') || str_starts_with($path, '/company/invitations')) return 'users.manage';
-            if (str_starts_with($path, '/company/roles')) return 'roles.manage';
             if (str_contains($path, '/audit')) return 'audit.view';
             return 'company.settings.manage';
         }
@@ -83,7 +82,7 @@ class EnsureCompanyPermission
         }
 
         if (in_array($first, ['inventory', 'stock', 'warehouses'], true)) {
-            if (preg_match('~/(adjustments|stock-counts|cycle-counts|counts)/[^/]+/approve$~', $path)) return 'inventory.adjust.approve';
+            if (preg_match('~/(adjustments|stock-counts|counts)/[^/]+/approve$~', $path)) return 'inventory.adjust.approve';
             if (str_contains($path, 'transfer')) return 'inventory.transfer';
             if (str_contains($path, 'receive')) return 'inventory.receive';
             if (str_contains($path, 'replenish')) return 'inventory.replenishment.manage';

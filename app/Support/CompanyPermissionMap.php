@@ -11,23 +11,6 @@ namespace App\Support;
  */
 final class CompanyPermissionMap
 {
-    public static function moduleCatalog(): array
-    {
-        return CompanyModuleCatalog::all();
-    }
-
-    public static function permissionGroups(): array
-    {
-        return CompanyModuleCatalog::permissionGroups();
-    }
-
-    public static function permissionCodes(): array
-    {
-        $codes = array_values(array_unique(array_merge(self::KNOWN_PERMISSIONS, CompanyModuleCatalog::permissionCodes())));
-        sort($codes);
-        return $codes;
-    }
-
     private const ALL = ['*'];
 
     private const KNOWN_PERMISSIONS = [
@@ -68,7 +51,6 @@ final class CompanyPermissionMap
     private const ROLE_PERMISSIONS = [
         'owner' => self::ALL,
         'admin' => self::ALL,
-        'it_manager' => ['company.settings.manage', 'users.manage', 'roles.manage', 'audit.view', 'reports.view', 'reports.export'],
 
         // Finance & Accounting
         'finance_hod' => [
@@ -86,8 +68,6 @@ final class CompanyPermissionMap
         'finance_manager' => ['finance.view', 'finance.create', 'finance.reconcile', 'procurement.view', 'procurement.invoice.match', 'reports.view', 'reports.export'],
 
         // Human Resources & Payroll
-        'hr_hod' => ['hr.view', 'hr.manage', 'hr.leave.approve', 'reports.view', 'reports.export'],
-        'payroll_hod' => ['hr.view', 'payroll.view', 'payroll.create', 'payroll.approve', 'reports.view', 'reports.export'],
         'hr_payroll_hod' => [
             'hr.view', 'hr.manage', 'hr.leave.approve',
             'payroll.view', 'payroll.create', 'payroll.approve',
@@ -146,18 +126,10 @@ final class CompanyPermissionMap
         'viewer' => ['inventory.view', 'procurement.view', 'reports.view'],
     ];
 
-    public static function allows(string $role, string $permission, ?int $companyId = null): bool
+    public static function allows(string $role, string $permission): bool
     {
-        if (!self::isKnownPermission($permission)) {
+        if (!in_array($permission, self::KNOWN_PERMISSIONS, true)) {
             return false;
-        }
-
-        if ($companyId !== null) {
-            $tenantPermissions = CompanyRoleService::tenantPermissions($companyId, $role);
-            if ($tenantPermissions !== null) {
-                return in_array('*', $tenantPermissions, true)
-                    || in_array($permission, $tenantPermissions, true);
-            }
         }
 
         $permissions = self::ROLE_PERMISSIONS[$role] ?? [];
@@ -194,10 +166,5 @@ final class CompanyPermissionMap
     public static function matrix(): array
     {
         return self::ROLE_PERMISSIONS;
-    }
-
-    public static function isBuiltInRole(string $role): bool
-    {
-        return array_key_exists($role, self::ROLE_PERMISSIONS);
     }
 }

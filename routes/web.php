@@ -3,7 +3,6 @@
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\CompanySelectionController;
 use App\Http\Controllers\CompanyAdministrationController;
-use App\Http\Controllers\CompanyRoleController;
 use App\Http\Controllers\EftposProviderConnectionController;
 use App\Http\Controllers\CompanyInvitationController;
 use App\Http\Controllers\FinanceController;
@@ -100,10 +99,6 @@ Route::middleware(['auth', EnsureCompanyAccess::class, EnsureMfaVerified::class,
     Route::post('/settings/eftpos-providers/{connection}/rotate-endpoint', [EftposProviderConnectionController::class, 'rotateEndpoint'])->name('settings.eftpos-providers.rotate-endpoint');
     Route::post('/settings/eftpos-providers/{connection}/certify', [EftposProviderConnectionController::class, 'certify'])->name('settings.eftpos-providers.certify');
 
-    Route::get('/company/roles', [CompanyRoleController::class, 'index'])->name('company.roles.index');
-    Route::post('/company/roles', [CompanyRoleController::class, 'store'])->name('company.roles.store');
-    Route::patch('/company/roles/{roleCode}', [CompanyRoleController::class, 'update'])->name('company.roles.update');
-    Route::delete('/company/roles/{roleCode}', [CompanyRoleController::class, 'destroy'])->name('company.roles.destroy');
     Route::get('/company/users', [CompanyAdministrationController::class, 'index'])->name('company.users.index');
     Route::post('/company/users/invitations', [CompanyAdministrationController::class, 'invite'])->name('company.users.invite');
     Route::patch('/company/users/{user}', [CompanyAdministrationController::class, 'updateMembership'])->name('company.users.update');

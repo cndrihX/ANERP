@@ -85,8 +85,7 @@ The OVA's company roles are defined in `app/Support/CompanyPermissionMap.php`. M
 
 | Role family / role codes | Responsibility and typical authority |
 |---|---|
-| Company owner / administrator: `owner`, `admin` | Full company authority, including company settings, user/role administration, audit access and all operational modules. These are company-level roles and protected from role-editor changes. |
-| IT Manager: `it_manager` | Company-wide IT and access administration, including company settings, users, roles, audit and reports. Delegation is limited to permissions the IT Manager already holds. |
+| Company owner / administrator: `owner`, `admin` | Full company authority, including company settings, user/role administration, audit access and all operational modules. These are company-level roles. |
 | Finance Head of Department: `finance_hod` | Finance creation, posting and reconciliation; FX management/approval; AP invoice approval; reports. |
 | General Ledger Finance Manager: `finance_manager_gl` | Finance view/create, reconciliation and reporting; does not receive protected finance-post approval. |
 | Accounts Payable Finance Manager: `finance_manager_ap` | Finance view/create, supplier/procurement visibility and invoice matching; AP workflow support without protected final approval. |
@@ -94,9 +93,7 @@ The OVA's company roles are defined in `app/Support/CompanyPermissionMap.php`. M
 | Cost Controller: `cost_controller` | Read-only oversight across finance, inventory, procurement and sales, with report/export access. |
 | Accountant: `accountant` | Finance create/read, procurement visibility and supplier invoice matching; posting remains protected. |
 | Legacy Finance Manager: `finance_manager` | Backward-compatible finance role with non-approving access; use `finance_hod` for posting authority. |
-| HR Head of Department: `hr_hod` | HR management, employee administration, leave approval and HR reporting. |
-| Payroll Head of Department: `payroll_hod` | Payroll viewing, preparation, approval and payroll reporting. |
-| Combined HR/Payroll HOD: `hr_payroll_hod` | Combined HR management, leave approval, payroll preparation/approval and reporting; retained for businesses that combine both functions. |
+| HR/Payroll Head of Department: `hr_payroll_hod` | HR management, leave approval, payroll creation/approval and reporting. |
 | HR Manager / HR Staff: `hr_manager`, `hr_staff` | HR operations; HR Manager can manage employees and submit/handle leave, while HR Staff has view and leave-submission access. |
 | Payroll Manager / Payroll Staff: `payroll_manager`, `payroll_staff` | Payroll viewing/processing as mapped; payroll approval is reserved to the HOD/authorised role. |
 | Employee: `employee` | Submit own leave request; no general module administration. |
@@ -117,34 +114,16 @@ The OVA's company roles are defined in `app/Support/CompanyPermissionMap.php`. M
 | Legacy Inventory Manager: `inventory_manager` | Inventory management, receiving, transfer and procurement receipt visibility. |
 | Viewer: `viewer` | Read-only inventory, procurement and reporting access. |
 
-### Company-defined roles and module/submodule designer
-
-The role catalogue is stored per company in the local `company_roles` table. Open **Company access → Roles & module access** or visit `/company/roles`. A user must hold both `users.manage` and `roles.manage` and have company-wide access to administer it.
-
-The designer supports:
-
-- Creating company-specific roles with a unique name and description (for example, Branch IT Manager, Finance Supervisor or Payroll Viewer).
-- Renaming and editing the description of built-in profiles such as Finance HOD, HR HOD, Payroll HOD, Payroll Manager and IT Manager.
-- Allowing or removing registered permissions for each module and submodule, such as viewing, creating, receiving, matching, managing, approving, posting and exporting.
-- Assigning the role to invitations and existing members through Company access. The selected role applies to the member's company membership; branch assignment remains a separate data-scope control.
-- Removing a custom role only when no active member or pending invitation uses it. Built-in Owner and Administrator profiles cannot be deleted or edited.
-
-**Security boundary:** a role manager can delegate only permissions already granted to their own company role. A delegated IT Manager cannot grant themselves Finance posting or Payroll approval unless those permissions have first been granted by a Company Owner/Administrator. The role editor also preserves the OVA's route-level checks: hiding a menu entry does not replace server-side authorisation. Role changes are written to the company audit log.
-
-The executable navigation catalogue is `app/Support/CompanyModuleCatalog.php`. It maps each current module/submodule to an existing Laravel named route and registered permission codes. To add a genuinely new software module or submodule, a maintainer must add its page/controller and named route, register its permissions and add the route-to-permission mapping before the company role designer can grant access to it. The company admin can then allow or disallow those registered capabilities per role; the UI cannot invent arbitrary routes or bypass route middleware.
-
-Tenant role permissions are resolved by `CompanyRoleService` and `CompanyPermissionMap`. Existing per-user permission overrides remain an additive mechanism for ordinary grantable permissions and cannot bypass protected approval/posting boundaries.
-
 ### Permission enforcement rules
 
 - The protected ERP route group applies authentication, active-company membership, MFA verification, active licence, company permission mapping and company activity audit middleware.
-- The role map has an explicit allow-list of known permission codes. Unmapped/unknown permissions are denied. Company role grants are constrained to permissions already held by the actor; only an owner or administrator can delegate higher-level authority.
+- The role map has an explicit allow-list of known permission codes. Unmapped/unknown permissions are denied.
 - Explicit per-user overrides may add ordinary day-to-day access only. They cannot grant protected approval, posting, audit, role-management or company-wide security/settings permissions.
 - A per-user explicit deny takes precedence over ordinary role access.
 - Protected approvals include inventory adjustment approval, procurement/merchandising approval, finance posting and FX approval, sales approval/price override, leave approval, payroll approval, company user/role administration, audit visibility and company settings.
 - Company and branch/location scoping are data-access controls, not separate licence purchases. Company-wide actions require the appropriate company-wide role/access.
 
-The implementation source of truth is `CompanyModuleCatalog`, `CompanyRoleService`, `CompanyPermissionMap`, `CompanyAuthorizer`, `EnsureCompanyPermission` and `EnsureCompanyAccess`; this table is a readable role guide, not a substitute for those guards.
+The implementation source of truth is `CompanyPermissionMap`, `CompanyAuthorizer`, `EnsureCompanyPermission` and `EnsureCompanyAccess`; this table is a readable role guide, not a substitute for those guards.
 
 ## 4. Browser route catalogue
 
@@ -178,10 +157,6 @@ The production ERP uses Laravel session-based browser routes from `routes/web.ph
 | PATCH | `/company/users/{user}/permissions` | Manage permitted user-level permission overrides. |
 | DELETE | `/company/invitations/{invitation}` | Revoke a company invitation. |
 | GET | `/company/audit` | Review company audit activity. |
-| GET | `/company/roles` | Open the company-scoped role and module/submodule designer; requires `users.manage`, `roles.manage` and company-wide access. |
-| POST | `/company/roles` | Create a custom named role from registered module permission codes. |
-| PATCH | `/company/roles/{roleCode}` | Rename or update a role's description and module/submodule permissions. Owner/Administrator security profiles are protected. |
-| DELETE | `/company/roles/{roleCode}` | Delete an unused custom role. Built-in profiles and roles assigned to members or pending invitations cannot be deleted. |
 
 ### EFTPOS provider settings and inbound provider hooks
 
@@ -468,7 +443,7 @@ CI workflow files under `.github/workflows/` cover application tests, container 
 
 ## 9. Repository layout guide
 
-The tree below is generated from the recursive Git tree for the inspected feature revision that adds company-defined roles and the module/submodule designer. It contains every tracked file and directory, including the complete Laravel application, migrations, deployment tooling, runbooks, tests and the full retained `web-preview/` mirror. Directory-level responsibilities are described above; individual filenames are preserved in the tree so that no tracked source path is omitted.
+The tree below is generated from the recursive Git tree for the inspected `main` revision. It contains every tracked file and directory, including the complete Laravel application, migrations, deployment tooling, runbooks, tests and the full retained `web-preview/` mirror. Directory-level responsibilities are described above; individual filenames are preserved in the tree so that no tracked source path is omitted.
 
 | Path | Role |
 |---|---|
@@ -479,11 +454,7 @@ The tree below is generated from the recursive Git tree for the inspected featur
 | `app/Http/Middleware/` | Authentication, tenant/branch access, licence, MFA, permission and audit enforcement. |
 | `app/Models/` | Eloquent data entities and relationships. |
 | `app/Services/` | Domain calculation, posting, integration and licensing services. |
-| `app/Support/` | Company authorizer, static permission baseline, company-specific role resolver, executable module/submodule catalogue and ledger support. |
-| `app/Http/Controllers/CompanyRoleController.php` | Company-scoped role designer CRUD and audit events. |
-| `resources/views/companies/roles.blade.php` | Role naming and nested module/submodule permission editor. |
-| `database/migrations/2026_12_10_000074_create_company_roles_table.php` | Per-company role definitions and permission assignments. |
-| `tests/Feature/CompanyRoleManagementTest.php` | Role creation, assignment, escalation prevention and protected profile tests. |
+| `app/Support/` | Company authorization, permission map and ledger support. |
 | `assets/`, `resources/views/` | Branding and Blade interface. |
 | `config/` | Application and provider configuration. |
 | `database/migrations/` | Customer-local ERP schema history. |
@@ -497,8 +468,8 @@ The tree below is generated from the recursive Git tree for the inspected featur
 
 - Repository: `cndrihN/ANERP`
 - Branch: `main`
-- Commit inspected: `08595ad2a3815155db59986ba034e02b4aed6e1f`
-- Inventory: 500 tracked files; 173 directory entries.
+- Commit inspected: `bafeaf9489ce66506efc6ab356fd9ba0609b7e54`
+- Inventory: 494 tracked files; 173 directory entries.
 
 ~~~text
 ├── .dockerignore
@@ -530,7 +501,6 @@ The tree below is generated from the recursive Git tree for the inspected featur
 │   │   │   ├── CompanyAdministrationController.php
 │   │   │   ├── CompanyHelpController.php
 │   │   │   ├── CompanyInvitationController.php
-│   │   │   ├── CompanyRoleController.php
 │   │   │   ├── CompanySelectionController.php
 │   │   │   ├── CustomerCreditController.php
 │   │   │   ├── CustomerCreditNoteController.php
@@ -656,9 +626,7 @@ The tree below is generated from the recursive Git tree for the inspected featur
 │   │   └── TotpService.php
 │   └── Support/
 │       ├── CompanyAuthorizer.php
-│       ├── CompanyModuleCatalog.php
 │       ├── CompanyPermissionMap.php
-│       ├── CompanyRoleService.php
 │       └── InventoryLedger.php
 ├── assets/
 │   └── anerplogo.svg
@@ -744,8 +712,7 @@ The tree below is generated from the recursive Git tree for the inspected featur
 │       ├── 2026_12_01_000070_create_tenant_eftpos_provider_connections.php
 │       ├── 2026_12_09_000071_add_branch_id_to_supplier_payments.php
 │       ├── 2026_12_09_000072_add_central_ova_license_and_user_permissions.php
-│       ├── 2026_12_10_000073_remove_central_branch_license_binding.php
-│       └── 2026_12_10_000074_create_company_roles_table.php
+│       └── 2026_12_10_000073_remove_central_branch_license_binding.php
 ├── deploy/
 │   ├── bootstrap.sh
 │   ├── Dockerfile
@@ -797,7 +764,6 @@ The tree below is generated from the recursive Git tree for the inspected featur
 │       │   ├── accept-invitation.blade.php
 │       │   ├── administration.blade.php
 │       │   ├── audit.blade.php
-│       │   ├── roles.blade.php
 │       │   └── select.blade.php
 │       ├── dashboard.blade.php
 │       ├── finance/
@@ -894,7 +860,6 @@ The tree below is generated from the recursive Git tree for the inspected featur
 │   │   ├── BranchAccountingIsolationTest.php
 │   │   ├── CompanyAdministrationTest.php
 │   │   ├── CompanyIsolationTest.php
-│   │   ├── CompanyRoleManagementTest.php
 │   │   ├── CustomerCreditNoteTest.php
 │   │   ├── CustomerCreditPolicyTest.php
 │   │   ├── CustomerDebitNoteTest.php
@@ -1183,16 +1148,3 @@ Before a production OVA release, verify the target ESXi export/import, boot/hard
 The `web-preview/` directory is a retained compatibility mirror, not the production Web Platform deployment root. Changes to online onboarding, licensing, payments, support and portal features belong first in [cndrihN/ANERP-Web](https://github.com/cndrihN/ANERP-Web). The canonical production ERP, local data schema and OVA packaging process belong here in [cndrihN/ANERP](https://github.com/cndrihN/ANERP).
 
 The first local Company Admin is created during the licensed bootstrap. There is no shared default local administrator credential. Store customer credentials and invitation material in an approved password manager; do not publish passwords, activation secrets or private keys in README files.
-
-## Staff accounts, HR employee records and route access
-
-Staff identity and HR employment data are intentionally separate:
-
-1. A Company Owner or delegated Company Administrator invites each staff member from **Company access** and must choose a **System access role** before sending the invitation. The selected role is written to the company membership when the invitation is accepted.
-2. The role's registered permissions decide which module and submodule navigation items are visible and which server routes pass authorization. Examples include **HR Staff**, **HR Manager**, **HR HOD**, **Payroll Manager** and **Payroll HOD**. A role change in Company Administration changes the member's effective access; it is not inferred from a department or job title.
-3. HR then creates the employee's employment record and links it to the existing active company login. The HR form displays the linked account's current access role. Linking an employee record does not assign, elevate or replace that role.
-4. An employee record without a linked active company login is employment/payroll data only and has no ERP sign-in or module access. Create/invite the login first when the employee needs to use ANERP.
-
-The Company Administration role designer controls grants from the registered module/submodule permission catalogue. Custom OVA roles remain tenant-local. A new software module or route still requires implementation and registration in the OVA codebase before it can be granted.
-
-The web test dashboard is a separate, **read-only** synthetic environment. It displays the baseline role hierarchy and route availability for its demo session; it cannot create staff, assign roles, access customer OVA memberships or synchronise tenant-specific custom roles.
