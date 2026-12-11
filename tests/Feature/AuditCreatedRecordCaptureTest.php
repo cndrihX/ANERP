@@ -75,6 +75,17 @@ final class AuditCreatedRecordCaptureTest extends TestCase
                     'name' => 'Query Builder Branch Updated',
                     'updated_at' => now(),
                 ]);
+                app(\App\Services\CompanyAuditRecorder::class)->record(
+                    $request,
+                    'branches',
+                    'update',
+                    (int) $company->id,
+                    null,
+                    [(int) $queryBuilderBranchId],
+                    ['name' => 'Query Builder Branch'],
+                    ['name' => 'Query Builder Branch Updated'],
+                    'audit-query-builder-fixture'
+                );
 
                 return new Response('created', 201);
             }
@@ -117,5 +128,14 @@ final class AuditCreatedRecordCaptureTest extends TestCase
         ));
         self::assertStringNotContainsString('Query Builder Branch', (string) $event->after_data);
         self::assertStringNotContainsString('AUDIT-QB', (string) $event->after_data);
+
+        $domainSnapshots = $after['domain_write_snapshots'] ?? [];
+        self::assertCount(1, $domainSnapshots);
+        self::assertSame('branches', $domainSnapshots[0]['table'] ?? null);
+        self::assertSame('update', $domainSnapshots[0]['operation'] ?? null);
+        self::assertSame([$queryBuilderBranchId], $domainSnapshots[0]['record_ids'] ?? []);
+        self::assertSame('Query Builder Branch', $domainSnapshots[0]['before']['name'] ?? null);
+        self::assertSame('Query Builder Branch Updated', $domainSnapshots[0]['after']['name'] ?? null);
+        self::assertSame('audit-query-builder-fixture', $domainSnapshots[0]['reference'] ?? null);
     }
 }
