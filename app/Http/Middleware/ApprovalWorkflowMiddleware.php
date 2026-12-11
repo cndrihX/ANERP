@@ -129,6 +129,19 @@ final class ApprovalWorkflowMiddleware
         // stock-count approval, PO approval, receiving and dispatch). The
         // generic CRUD queue must not intercept them or create a second queue.
         $path = '/' . ltrim($request->path(), '/');
+
+        // Enforce the caller's branch boundary before an operation can be
+        // staged for approval. Otherwise an out-of-branch payload could be
+        // queued and only rejected later during replay.
+        $assignedBranchId = CompanyAuthorizer::activeBranchId($request);
+        $requestedBranchId = $request->input('branch_id');
+        if ($assignedBranchId !== null
+            && $requestedBranchId !== null
+            && $requestedBranchId !== ''
+            && (int) $requestedBranchId !== $assignedBranchId) {
+            abort(403, 'You cannot submit an operation for another branch.');
+        }
+
         $nativeWorkflowAction = preg_match(
             '~/(approve|approval|post|finalise|finalize|authorise|authorize|decision|reject|reverse|void|cancel|reconcile|refund|verify|activate|revoke|dispatch|fulfill|fulfil|receive|submit|match|run|putaway|scan|pod|arrive|fail|close|allocate-advance)(/|$)~i',
             $path
