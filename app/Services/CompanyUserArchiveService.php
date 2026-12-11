@@ -209,12 +209,20 @@ final class CompanyUserArchiveService
                 array_merge(['employee_id'], $employeeReferenceColumnsByTable[$table] ?? []),
                 $columns
             ));
+            $hasCompanyScope = in_array('company_id', $columns, true);
             $hasEmployeeReference = $employeeIds !== [] && $employeeReferences !== [];
-            if ($references === [] && !$hasEmployeeReference) continue;
 
-            $query = DB::table($table)->where(function ($builder) use ($references, $userId, $hasEmployeeReference, $employeeIds, $employeeReferences): void {
+            // A user ID alone is not enough to scope a table with no company_id:
+            // the same login may belong to several companies. Unscoped child
+            // tables are included only when their employee IDs prove company
+            // ownership; otherwise their rows are left for a global-account
+            // archive/review path rather than copied into one company's archive.
+            $queryUserReferences = $hasCompanyScope ? $references : [];
+            if ($queryUserReferences === [] && !$hasEmployeeReference) continue;
+
+            $query = DB::table($table)->where(function ($builder) use ($queryUserReferences, $userId, $hasEmployeeReference, $employeeIds, $employeeReferences): void {
                 $hasCondition = false;
-                foreach ($references as $column) {
+                foreach ($queryUserReferences as $column) {
                     if (!$hasCondition) {
                         $builder->where($column, $userId);
                         $hasCondition = true;
