@@ -364,7 +364,7 @@ class WarehouseBinController extends Controller
                 $companyId, $branchId, [(int) $caseId],
                 ['status' => $case->status, 'quantity' => (float) $case->quantity],
                 ['status' => $status, 'resolved_by' => (int) $request->user()->id, 'quantity' => $quantity,
-                 'resolution_notes' => $data['resolution_notes']],
+                 'resolution_notes_recorded' => trim((string) $data['resolution_notes']) !== ''],
                 'quarantine_case:'.$caseId
             );
             app(\App\Services\CompanyAuditRecorder::class)->record(
