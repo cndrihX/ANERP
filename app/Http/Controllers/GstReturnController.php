@@ -122,7 +122,7 @@ class GstReturnController extends Controller
                 'number' => $certificate->certificate_number, 'date' => $certificate->withholding_date,
                 'net' => 0.0, 'gst' => (float) $certificate->withheld_amount,
             ])->all();
-            DB::table('gst_returns')->insert([
+            $gstReturnId = DB::table('gst_returns')->insertGetId([
                 'company_id' => $companyId, 'branch_id' => $branchId, 'scope_key' => $branchId ? 'branch:'.$branchId : 'company',
                 'period_from' => $from->toDateString(), 'period_to' => $to->toDateString(),
                 'frequency' => $data['frequency'], 'due_date' => $to->copy()->addMonthNoOverflow()->day(21)->toDateString(),
@@ -139,6 +139,24 @@ class GstReturnController extends Controller
                 'summary_snapshot' => json_encode($summary, JSON_THROW_ON_ERROR),
                 'status' => 'draft', 'created_by' => $request->user()->id, 'created_at' => now(), 'updated_at' => now(),
             ]);
+            app(\App\Services\CompanyAuditRecorder::class)->record(
+                $request,
+                'gst_returns',
+                'insert',
+                $companyId,
+                $branchId,
+                [$gstReturnId],
+                null,
+                [
+                    'id' => $gstReturnId,
+                    'period_from' => $from->toDateString(),
+                    'period_to' => $to->toDateString(),
+                    'frequency' => $data['frequency'],
+                    'status' => 'draft',
+                    'reconciliation_status' => $reconciliationStatus,
+                ],
+                $to->toDateString()
+            );
         });
         return back()->with('status', 'GST return draft prepared with supporting schedules and ledger reconciliation.');
     }
@@ -155,6 +173,17 @@ class GstReturnController extends Controller
             abort_if((int) $r->created_by === (int) $request->user()->id, 403, 'The preparer cannot approve their own return.');
             abort_unless($r->reconciliation_status === 'reconciled' && abs((float) $r->output_difference) <= .01 && abs((float) $r->input_difference) <= .01, 422, 'GST control accounts do not reconcile. Resolve differences before approval.');
             DB::table('gst_returns')->where('id', $r->id)->update(['status' => 'approved', 'approved_by' => $request->user()->id, 'approved_at' => now(), 'updated_at' => now()]);
+            app(\App\Services\CompanyAuditRecorder::class)->record(
+                $request,
+                'gst_returns',
+                'approve',
+                $companyId,
+                $branchId,
+                [(int) $r->id],
+                ['status' => $r->status, 'reconciliation_status' => $r->reconciliation_status],
+                ['status' => 'approved', 'approved_by' => (int) $request->user()->id, 'reconciliation_status' => $r->reconciliation_status],
+                (string) $r->period_to
+            );
         });
         return back()->with('status', 'GST return approved by an independent finance user.');
     }
@@ -171,6 +200,17 @@ class GstReturnController extends Controller
             abort_unless($r && $r->status === 'approved', 409, 'Only approved GST returns can be marked filed.');
             abort_if((int) $r->created_by === (int) $request->user()->id, 403, 'The preparer cannot file their own return.');
             DB::table('gst_returns')->where('id', $r->id)->update(['status' => 'filed', 'filing_reference' => $data['filing_reference'], 'filed_by' => $request->user()->id, 'filed_at' => now(), 'updated_at' => now()]);
+            app(\App\Services\CompanyAuditRecorder::class)->record(
+                $request,
+                'gst_returns',
+                'file',
+                $companyId,
+                $branchId,
+                [(int) $r->id],
+                ['status' => $r->status],
+                ['status' => 'filed', 'filing_reference_recorded' => true, 'external_submission_verified' => false],
+                (string) $r->period_to
+            );
         });
         return back()->with('status', 'GST return marked filed and locked. Corrections require a separate adjustment return.');
     }

@@ -55,7 +55,7 @@ The Web repository owns the public website, platform staff identities, company/b
 
 The Web database does **not** store the customer's production general ledger, stock ledger, purchase orders, sales/POS, employees or payroll. Those records remain in this OVA's local database. The demo dashboard is a read-only product preview, not a hosted trial ERP.
 
-References: [Product and deployment boundaries](docs/PRODUCT_DEPLOYMENT_BOUNDARIES.md), [ESXi deployment](docs/ESXI_DEPLOYMENT.md), [backup and restore](docs/OPERATIONS_BACKUP_RESTORE.md), and the Web repository's [platform architecture](https://github.com/cndrihX/ANERP-WEB/blob/main/docs/WEB_PLATFORM.md).
+References: [Product and deployment boundaries](docs/PRODUCT_DEPLOYMENT_BOUNDARIES.md), [ESXi deployment](docs/ESXI_DEPLOYMENT.md), [backup and restore](docs/OPERATIONS_BACKUP_RESTORE.md), [external acceptance and release runbook](docs/EXTERNAL_ACCEPTANCE_AND_RELEASE_RUNBOOK.md), and the Web repository's [platform architecture](https://github.com/cndrihX/ANERP-WEB/blob/main/docs/WEB_PLATFORM.md).
 
 ## 2. Subscription and licence lifecycle
 
@@ -79,7 +79,128 @@ The normal first-install sequence is:
 
 The platform signs entitlements with RS256. The OVA verifies signatures with the public key in `deploy/license-public-key.pem`. Entitlement claims bind company, plan, operating locations, installation ID, VM fingerprint and expiry. The platform private signing key must remain in the Web platform's server-side secret store and must never be copied into this repository. The documented signed offline validation window is limited to up to 72 hours; licence status and guard behavior must still be tested against the current implementation before each release.
 
-## 3. Local company roles and permission model
+## 3. ERP functional hierarchy and navigation tree
+
+The hierarchy below describes the **implemented on-premises ERP business functions**. It is distinct from the source-code directory tree later in this README. Names and grouping are aligned with the executable catalogue in `app/Support/CompanyModuleCatalog.php`; the catalogue and registered Laravel routes remain the source of truth for available pages and permissions.
+
+```text
+ANERP — Customer-owned OVA
+└── Company workspace
+    ├── Company Administration
+    │   ├── Users & memberships
+    │   ├── Roles & CRUD permissions
+    │   ├── System & appliance settings
+    │   └── Approval workflows
+    ├── Inventory & Warehousing
+    │   ├── Products & catalogue
+    │   ├── Warehouses
+    │   ├── Stock movements
+    │   ├── Stock counts & adjustments
+    │   ├── Replenishment
+    │   ├── Warehouse bins & quarantine
+    │   └── Transfer reconciliation
+    ├── Procurement & Suppliers
+    │   ├── Suppliers
+    │   ├── Purchase orders
+    │   ├── Supplier invoice matching
+    │   ├── Import assessments
+    │   └── Supplier stock returns
+    ├── Finance & Accounting
+    │   ├── Finance overview
+    │   ├── General ledger journals
+    │   ├── Supplier bills
+    │   ├── Customer invoices
+    │   ├── Supplier payments
+    │   ├── Customer receipts
+    │   ├── Customer statements & reminders
+    │   ├── Credit, debit notes & refunds
+    │   ├── Supplier credit notes
+    │   ├── Banking & reconciliation
+    │   ├── Foreign exchange rates
+    │   ├── GST summary and returns
+    │   ├── GST withholding certificates
+    │   └── Section 65A withholding
+    ├── Sales & Point of Sale
+    │   ├── Sales orders
+    │   ├── Customer price lists
+    │   ├── Point of Sale
+    │   ├── Customer sales returns
+    │   └── Delivery runs
+    ├── Human Resources
+    │   ├── Employee records
+    │   ├── Leave management
+    │   └── Attendance
+    ├── Payroll
+    │   ├── Payroll runs
+    │   └── Payslips
+    ├── Reporting & Analytics
+    │   └── Reports
+    ├── Audit & Investigations (read-only, scoped)
+    │   ├── Finance audit
+    │   ├── HR audit
+    │   ├── Payroll audit
+    │   ├── Sales & POS audit
+    │   ├── Inventory & warehouse audit
+    │   ├── Procurement audit
+    │   ├── Users & memberships audit
+    │   ├── System & security audit
+    │   └── Reporting & export audit
+    └── Integrations
+        └── EFTPOS provider connections
+```
+
+### How the business areas connect
+
+```mermaid
+flowchart LR
+    P[Procurement] --> R[Goods receipt]
+    R --> I[Inventory / warehouse]
+    I --> S[Sales / POS]
+    S --> D[Dispatch / delivery]
+    D --> AR[Customer receipts / AR]
+    P --> AP[Supplier bills / AP]
+    AP --> B[Banking / reconciliation]
+    AR --> B
+    AP --> GL[General ledger]
+    AR --> GL
+    I --> GL
+    HR[HR / attendance / leave] --> PR[Payroll]
+    PR --> GL
+    GL --> T[GST / statutory schedules]
+    GL --> RP[Reports]
+    T --> RP
+    P -.-> AU[Audit / approvals]
+    I -.-> AU
+    S -.-> AU
+    GL -.-> AU
+    PR -.-> AU
+```
+
+**Navigation and access rules**
+- The dashboard shows only submodules that the current company role can read. The help page uses the same permission catalogue to display the relevant module tree and guides.
+- Some Finance functions (journals, supplier bills and customer invoices) are panels inside the shared Finance workspace rather than independent dashboard shortcuts. This is intentional; it avoids duplicate links to the same Finance page.
+- Company membership, company role and optional branch assignment govern access. Department/job-title text in HR records does not grant access.
+- Audit is read-only and separately scoped by department. Integrations and EFTPOS setup do not imply that an external provider has completed live certification.
+- The Web repository's synthetic evaluation is a separate read-only preview. It is not the live OVA and does not contain customer transaction data.
+
+### In-product help and user documentation
+
+Authenticated users can open **Guides & Help** from the ERP dashboard or navigate to `/help`. The help centre is role-aware and includes the available module tree, task guides, purchase-to-pay, order-to-cash, inventory control, finance close, HR/payroll, permissions, approvals, audit and appliance operations.
+
+The maintained documentation set is:
+
+| Guide | Purpose |
+|---|---|
+| [ERP User Guide](docs/ERP_USER_GUIDE.md) | Navigation, module tree, user roles, end-to-end business workflows, common questions and product boundaries. |
+| [Company Admin and Approval Operations](docs/COMPANY_ADMIN_AND_APPROVALS.md) | Company memberships, roles, CRUD permissions, approval policies, audit and admin safeguards. |
+| [Operations Backup and Restore](docs/OPERATIONS_BACKUP_RESTORE.md) | Database and file protection, backup verification, isolated restore, scheduler and recovery evidence. |
+| [ESXi Deployment](docs/ESXI_DEPLOYMENT.md) | VM preparation, OVA deployment and appliance operations. |
+| [PNG Localisation](docs/PNG_LOCALISATION.md), [PNG Payroll Statutory Rules](docs/PNG_PAYROLL_STATUTORY_RULES.md), [Section 65A](docs/PNG_SECTION_65A.md) | PNG implementation notes and statutory review boundaries. |
+| [Release Acceptance Checklist](docs/RELEASE_ACCEPTANCE_CHECKLIST.md) | Exact-commit CI and required external release evidence. |
+
+The in-product help is a user-facing operating aid; the technical runbooks remain the operator/maintainer references. Statutory examples must be checked against current official requirements by a qualified PNG reviewer. A draft return, entered filing reference, local sandbox or mock hypervisor test is not proof of external acceptance.
+
+## 4. Local company roles and permission model
 
 The OVA's company roles are defined in `app/Support/CompanyPermissionMap.php`. Membership is attached to a company; the selected company is validated by `EnsureCompanyAccess`. A user's operating-location assignment further scopes records where a branch/location restriction applies. Company-wide administration is distinct from branch-scoped operating access.
 
@@ -161,7 +282,7 @@ The implementation source of truth is `CompanyModuleCatalog`, `CompanyRoleServic
 
 Detailed operator instructions, role examples, approval behavior, current safeguards and known reversal limits are in [Company Admin, Audit and Approval Operations](docs/COMPANY_ADMIN_AND_APPROVALS.md). Backup, restore and maintenance instructions are in [Operations Backup and Restore](docs/OPERATIONS_BACKUP_RESTORE.md).
 
-## 4. Browser route catalogue
+## 5. Browser route catalogue
 
 The production ERP uses Laravel session-based browser routes from `routes/web.php`. The complete operational route surface is listed below. Parameter names in braces correspond to Laravel route parameters. Unless stated otherwise, module routes are protected by the common ERP middleware stack described above.
 
@@ -408,7 +529,7 @@ The production ERP uses Laravel session-based browser routes from `routes/web.ph
 | GET | `/reports` | View management and operational reports. |
 | GET | `/reports/export` | Export report data subject to report-export permission. |
 
-## 5. Application components and technical responsibilities
+## 6. Application components and technical responsibilities
 
 | Component | Main source area | Responsibility |
 |---|---|---|
@@ -426,7 +547,7 @@ The production ERP uses Laravel session-based browser routes from `routes/web.ph
 | Automated tests | `tests/Feature/`, `tests/Unit/` | Company and branch isolation, role access, finance/inventory workflows, payroll, tax, POS, provider adapters and domain calculators. |
 | Historical web preview | `web-preview/` | Retained Next.js compatibility mirror for transitional workflows/tests; not the canonical Vercel project source. Maintain the canonical online platform in the separate Web repository. |
 
-## 6. Deployment and operations
+## 7. Deployment and operations
 
 ### Runtime baseline
 
@@ -466,7 +587,7 @@ Required secure environment values are `GOVC_URL`, `GOVC_USERNAME`, `GOVC_PASSWO
 
 Before calling an appliance release verified, import it into a non-production ESXi inventory and test hardware/firmware compatibility, network mapping, boot, service health, HTTP availability, database persistence, activation, backup/restore, resource utilisation and checksum integrity. Mock-`govc` CI tests verify packaging logic only; they are not a real ESXi export/import certification.
 
-## 7. Local development and verification
+## 8. Local development and verification
 
 The Laravel code, Composer configuration, Docker image definition and GitHub Actions workflows are at the repository root. Typical local checks include:
 
@@ -482,7 +603,7 @@ For an actual licensed appliance, use the controlled Docker bootstrap sequence r
 
 CI workflow files under `.github/workflows/` cover application tests, container builds, foundation/phase acceptance, security/dependency checks and web preview validation. Passing automated tests does not by itself certify tax/payroll interpretation, accounting acceptance, security penetration testing, real payment/EFTPOS provider certification, real ESXi import or production-scale performance. Refer to the phase acceptance documents and `docs/PHASE_COMPLETION_AUDIT.md` for remaining evidence gates.
 
-## 8. Configuration and security
+## 9. Configuration and security
 
 - `.env.example` lists variable names; create the real `.env` only on the appliance and protect it with owner-only permissions.
 - Keep PostgreSQL and Redis on the private Docker network. Do not publish their ports to untrusted networks.
@@ -494,7 +615,7 @@ CI workflow files under `.github/workflows/` cover application tests, container 
 - Approval, posting, security and company administration must remain role-bound. Ordinary user grants must not bypass protected role permissions.
 - Backups must be encrypted, independently stored off the ESXi host and restored in an isolated recovery target before they are treated as proven.
 
-## 9. Repository layout guide
+## 10. Repository layout guide
 
 The tree below is generated from the recursive Git tree for the inspected feature revision that adds company-defined roles and the module/submodule designer. It contains every tracked file and directory, including the complete Laravel application, migrations, deployment tooling, runbooks, tests and the full retained `web-preview/` mirror. Directory-level responsibilities are described above; individual filenames are preserved in the tree so that no tracked source path is omitted.
 
@@ -1204,7 +1325,7 @@ The tree below is generated from the recursive Git tree for the inspected featur
         └── next-auth.d.ts
 ~~~
 
-## 10. Release checklist and canonical ownership
+## 11. Release checklist and canonical ownership
 
 Before a production OVA release, verify the target ESXi export/import, boot/hardware/network compatibility, signed entitlement activation/refresh, local database persistence, company and branch isolation, MFA recovery, role/approval boundaries, accounting and inventory posting, PNG payroll/GST/statutory interpretation, EFTPOS provider certification, monitoring, encrypted off-host backup and a witnessed restore/rollback drill. Document RPO/RTO and business acceptance; do not claim them until measured.
 
@@ -1212,7 +1333,7 @@ The `web-preview/` directory is a retained compatibility mirror, not the product
 
 The first local Company Admin is created during the licensed bootstrap. There is no shared default local administrator credential. Store customer credentials and invitation material in an approved password manager; do not publish passwords, activation secrets or private keys in README files.
 
-## Staff accounts, HR employee records and route access
+## 12. Staff accounts, HR employee records and route access
 
 Staff identity and HR employment data are intentionally separate:
 

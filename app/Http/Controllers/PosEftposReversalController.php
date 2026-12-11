@@ -63,7 +63,7 @@ class PosEftposReversalController extends Controller
                 'The reversal amount exceeds the remaining settled transaction value.');
             abort_if($fee > $amount, 422, 'The provider fee cannot exceed the reversal amount.');
 
-            DB::table('pos_eftpos_reversal_cases')->insert([
+            $caseId = DB::table('pos_eftpos_reversal_cases')->insertGetId([
                 'company_id' => $companyId, 'branch_id' => $transaction->branch_id,
                 'pos_transaction_id' => $transaction->id, 'pos_eftpos_settlement_id' => $settlement->id,
                 'provider_event_id' => $event->id, 'provider_name' => $event->provider,
@@ -74,6 +74,26 @@ class PosEftposReversalController extends Controller
                 'provider_fee' => $fee, 'currency' => 'PGK', 'status' => 'draft',
                 'created_by' => $request->user()->id, 'created_at' => now(), 'updated_at' => now(),
             ]);
+            app(\App\Services\CompanyAuditRecorder::class)->record(
+                $request,
+                'pos_eftpos_reversal_cases',
+                'insert',
+                $companyId,
+                (int) $transaction->branch_id,
+                [$caseId],
+                null,
+                [
+                    'id' => $caseId,
+                    'pos_transaction_id' => (int) $transaction->id,
+                    'settlement_id' => (int) $settlement->id,
+                    'provider_name' => (string) $event->provider,
+                    'case_reference' => (string) $data['case_reference'],
+                    'amount' => $amount,
+                    'provider_fee' => $fee,
+                    'status' => 'draft',
+                ],
+                (string) $data['case_reference']
+            );
         }, 3);
 
         return back()->with('status', 'EFTPOS reversal case saved as a draft. A different finance user must approve and post it.');
@@ -154,6 +174,24 @@ class PosEftposReversalController extends Controller
                 'bank_transaction_id' => $bankTransaction->id, 'posted_by' => $request->user()->id,
                 'posted_at' => now(), 'updated_at' => now(),
             ]);
+            app(\App\Services\CompanyAuditRecorder::class)->record(
+                $request,
+                'pos_eftpos_reversal_cases',
+                'post',
+                $companyId,
+                (int) $document->branch_id,
+                [(int) $document->id],
+                ['status' => $document->status, 'journal_entry_id' => $document->journal_entry_id],
+                [
+                    'status' => 'posted',
+                    'journal_entry_id' => (int) $journal->id,
+                    'bank_transaction_id' => (int) $bankTransaction->id,
+                    'amount' => $amount,
+                    'provider_fee' => $fee,
+                    'bank_debit' => $bankOut,
+                ],
+                (string) $document->case_reference
+            );
         }, 3);
 
         return back()->with('status', 'EFTPOS reversal approved and posted. The original receipt and settlement remain unchanged; the bank debit is ready for reconciliation.');
@@ -173,6 +211,17 @@ class PosEftposReversalController extends Controller
                 'Only the creator can cancel their own draft reversal case.');
             DB::table('pos_eftpos_reversal_cases')->where('id', $document->id)
                 ->update(['status' => 'cancelled', 'updated_at' => now()]);
+            app(\App\Services\CompanyAuditRecorder::class)->record(
+                $request,
+                'pos_eftpos_reversal_cases',
+                'cancel',
+                $companyId,
+                (int) $document->branch_id,
+                [(int) $document->id],
+                ['status' => $document->status],
+                ['status' => 'cancelled'],
+                (string) $document->case_reference
+            );
         });
         return back()->with('status', 'EFTPOS reversal case cancelled.');
     }

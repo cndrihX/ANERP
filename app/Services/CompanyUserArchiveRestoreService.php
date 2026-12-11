@@ -147,7 +147,9 @@ final class CompanyUserArchiveRestoreService
             }
 
             $columns = Schema::getColumnListing($table);
-            $manifestUserColumns = $snapshot['relationship_coverage']['user_foreign_key_columns'][$table] ?? [];
+            $manifestUserColumns = $snapshot['relationship_coverage']['user_reference_columns'][$table]
+                ?? $snapshot['relationship_coverage']['user_foreign_key_columns'][$table]
+                ?? [];
             if (!is_array($manifestUserColumns)) $manifestUserColumns = [];
             $manifestUserColumns = array_values(array_filter(
                 $manifestUserColumns,

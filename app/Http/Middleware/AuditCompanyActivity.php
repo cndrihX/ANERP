@@ -57,12 +57,16 @@ final class AuditCompanyActivity
 
         [$recordIds, $boundModels] = $this->captureBoundModels($request);
         $request->attributes->set('anerp.audit.created_models', []);
+        $request->attributes->set('anerp.audit.database_write_attempts', []);
+        $request->attributes->set('anerp.audit.domain_write_snapshots', []);
         $request->attributes->set('anerp.audit.capture_created_models', true);
+        $request->attributes->set('anerp.audit.capture_database_writes', true);
 
         try {
             $response = $next($request);
         } catch (Throwable $exception) {
             $request->attributes->set('anerp.audit.capture_created_models', false);
+            $request->attributes->set('anerp.audit.capture_database_writes', false);
             $status = $exception instanceof HttpExceptionInterface
                 ? $exception->getStatusCode()
                 : 500;
@@ -72,6 +76,7 @@ final class AuditCompanyActivity
         }
 
         $request->attributes->set('anerp.audit.capture_created_models', false);
+        $request->attributes->set('anerp.audit.capture_database_writes', false);
         $status = $response->getStatusCode();
         $outcome = $status === 202
             ? 'pending_approval'
@@ -216,6 +221,7 @@ final class AuditCompanyActivity
         $before = [];
         $snapshotMetadata = [];
         $createdModels = $request->attributes->get('anerp.audit.created_models', []);
+        $databaseWrites = array_values($request->attributes->get('anerp.audit.database_write_attempts', []));
         $allSnapshotModels = $boundModels;
         foreach ($createdModels as $createdKey => $metadata) {
             $allSnapshotModels['created:' . $createdKey] = $metadata;
@@ -282,6 +288,11 @@ final class AuditCompanyActivity
                 'record_snapshots' => $afterSnapshots,
                 'created_record_snapshots' => $createdSnapshots,
                 'record_snapshot_metadata' => $snapshotMetadata,
+                'database_write_attempt_count' => array_sum(array_column($databaseWrites, 'query_count')),
+                'database_write_attempts' => $databaseWrites,
+                'database_write_coverage_note' => 'Query-builder and raw SQL mutation attempts are listed by table and operation using value-free fingerprints. A query may later be rolled back; this is not proof of a committed row change. Row-level before/after snapshots still require Eloquent binding or an explicit audited domain hook.',
+                'domain_write_snapshot_count' => count($request->attributes->get('anerp.audit.domain_write_snapshots', [])),
+                'domain_write_snapshots' => $this->redactPayload($request->attributes->get('anerp.audit.domain_write_snapshots', [])),
                 'actor_name' => $request->user()?->name,
                 'actor_email' => $request->user()?->email,
                 'exception' => $exceptionClass,

@@ -175,10 +175,11 @@ final class CompanyAdministrationTest extends TestCase
         ]);
     }
 
-    public function test_account_is_encrypted_and_archived_before_global_login_is_deleted(): void
+    public function test_account_is_encrypted_and_archived_before_login_identity_is_deactivated_when_history_requires_it(): void
     {
         [$owner, $company] = $this->workspace();
         $member = $this->member($company, 'hr_staff');
+        $originalPasswordHash = $member->password;
         DB::table('workspace_favorites')->insert([
             'company_id' => $company->id,
             'user_id' => $member->id,
@@ -201,7 +202,20 @@ final class CompanyAdministrationTest extends TestCase
             ->delete(route('company.users.destroy', $member->id))
             ->assertRedirect(route('company.users.index'));
 
-        $this->assertDatabaseMissing('users', ['id' => $member->id]);
+        // Immutable audit and other historical attribution rows may still reference this identity.
+        // In that case the login must be disabled and pseudonymised, not physically deleted.
+        $this->assertDatabaseHas('users', [
+            'id' => $member->id,
+            'name' => 'Former employee #' . $member->id,
+            'email' => 'former-user-' . $member->id . '@invalid.anerp',
+        ]);
+        // This schema has no users.is_active column. The retained tombstone is
+        // prevented from logging in by pseudonymising the email and rotating
+        // its password; authentication tokens and MFA credentials are cleared.
+        $formerIdentity = User::findOrFail($member->id);
+        self::assertNotSame($originalPasswordHash, $formerIdentity->password);
+        self::assertNull($formerIdentity->mfa_secret);
+        self::assertNull($formerIdentity->mfa_enabled_at);
         $this->assertDatabaseMissing('company_user', [
             'company_id' => $company->id,
             'user_id' => $member->id,
@@ -222,7 +236,7 @@ final class CompanyAdministrationTest extends TestCase
         $this->assertFileExists($archivePath . DIRECTORY_SEPARATOR . $archive->archive_filename);
         $this->assertDatabaseHas('audit_events', [
             'company_id' => $company->id,
-            'event' => 'USER ACCOUNT ARCHIVED AND DELETED',
+            'event' => 'USER ACCOUNT ARCHIVED AND LOGIN DEACTIVATED',
         ]);
 
         File::deleteDirectory($archivePath);

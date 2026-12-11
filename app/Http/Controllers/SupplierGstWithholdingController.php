@@ -95,6 +95,23 @@ class SupplierGstWithholdingController extends Controller
                     'supplier_tin_snapshot' => $supplier->tin,
                 ]);
             }
+
+            app(\App\Services\CompanyAuditRecorder::class)->record(
+                $request, 'supplier_gst_withholding_notices', 'insert', $companyId,
+                CompanyAuthorizer::activeBranchId($request), [(int) $notice->id], null,
+                [
+                    'id' => (int) $notice->id,
+                    'notice_number' => (string) $notice->notice_number,
+                    'status' => 'draft',
+                    'supplier_scope' => (string) $notice->supplier_scope,
+                    'supplier_count' => count($data['supplier_ids'] ?? []),
+                    'remittance_form_code' => (string) $notice->remittance_form_code,
+                    'effective_from' => (string) $notice->effective_from,
+                    'effective_to' => $notice->effective_to?->toDateString(),
+                    'written_notice_evidence_recorded' => true,
+                ],
+                (string) $notice->notice_number
+            );
         });
 
         return back()->with('status', 'Section 65A notice saved as a draft. Review the written notice and supplier scope before activating it.');
@@ -129,7 +146,23 @@ class SupplierGstWithholdingController extends Controller
                 }
             }
 
+            $before = [
+                'status' => (string) $document->status,
+                'supplier_scope' => (string) $document->supplier_scope,
+                'effective_from' => $document->effective_from?->toDateString(),
+                'effective_to' => $document->effective_to?->toDateString(),
+            ];
             $document->update(['status' => 'active', 'activated_by' => $request->user()->id, 'activated_at' => now()]);
+            app(\App\Services\CompanyAuditRecorder::class)->record(
+                $request, 'supplier_gst_withholding_notices', 'approve', $companyId,
+                CompanyAuthorizer::activeBranchId($request), [(int) $document->id], $before,
+                [
+                    'status' => 'active',
+                    'activated_by' => (int) $request->user()->id,
+                    'remittance_form_code' => (string) $document->remittance_form_code,
+                ],
+                (string) $document->notice_number
+            );
         });
         return back()->with('status', 'Section 65A notice activated for its recorded effective period and supplier scope.');
     }
@@ -152,12 +185,27 @@ class SupplierGstWithholdingController extends Controller
             abort_if($laterPaymentExists, 409, 'Withholdings exist after the proposed revocation date. Reconcile the notice effective period before revoking.');
 
             $documentPath = $request->file('revocation_document')?->store("section65a/revocations/{$companyId}", 'local');
+            $before = [
+                'status' => (string) $document->status,
+                'effective_to' => $document->effective_to?->toDateString(),
+            ];
             $document->update([
                 'status' => 'revoked', 'effective_to' => $data['effective_to'],
                 'revocation_reference' => $data['revocation_reference'],
                 'revocation_document_reference' => $documentPath,
                 'revoked_by' => $request->user()->id, 'revoked_at' => now(),
             ]);
+            app(\App\Services\CompanyAuditRecorder::class)->record(
+                $request, 'supplier_gst_withholding_notices', 'update', $companyId,
+                CompanyAuthorizer::activeBranchId($request), [(int) $document->id], $before,
+                [
+                    'status' => 'revoked',
+                    'effective_to' => (string) $document->effective_to,
+                    'revocation_reference_recorded' => true,
+                    'revocation_document_recorded' => $documentPath !== null,
+                ],
+                (string) $document->notice_number
+            );
         });
         return back()->with('status', 'Section 65A notice revoked from the recorded effective date. Earlier valid withholdings remain in the remittance register.');
     }
@@ -215,6 +263,24 @@ class SupplierGstWithholdingController extends Controller
                     'amount' => $withholding->gst_withheld, 'created_at' => now(), 'updated_at' => now(),
                 ]);
             }
+            app(\App\Services\CompanyAuditRecorder::class)->record(
+                $request, 'supplier_gst_remittances', 'insert', $companyId,
+                $branchId ?? ($bank->branch_id === null ? null : (int) $bank->branch_id),
+                [(int) $remittance->id], null,
+                [
+                    'id' => (int) $remittance->id,
+                    'notice_id' => (int) $notice->id,
+                    'remittance_number' => (string) $remittance->remittance_number,
+                    'form_code' => (string) $remittance->form_code,
+                    'period_start' => (string) $remittance->period_start,
+                    'period_end' => (string) $remittance->period_end,
+                    'amount' => (float) $amount,
+                    'currency' => 'PGK',
+                    'withholding_count' => $withholdings->count(),
+                    'status' => 'draft',
+                ],
+                (string) $remittance->remittance_number
+            );
         });
         return back()->with('status', 'Section 65A remittance draft created with the unremitted supplier listing for the selected notice and period.');
     }
@@ -280,10 +346,41 @@ class SupplierGstWithholdingController extends Controller
             SupplierGstWithholding::whereIn('id', $withholdingIds)->update([
                 'status' => 'remitted', 'remittance_id' => $document->id, 'remitted_at' => now(), 'updated_at' => now(),
             ]);
+            app(\App\Services\CompanyAuditRecorder::class)->record(
+                $request, 'supplier_gst_withholdings', 'update', $companyId,
+                $branchId ?? ($document->branch_id === null ? null : (int) $document->branch_id),
+                array_map(static fn ($id): int => (int) $id, $withholdingIds),
+                ['status' => 'unremitted', 'remittance_id' => null],
+                [
+                    'status' => 'remitted',
+                    'remittance_id' => (int) $document->id,
+                    'withholding_count' => $withholdings->count(),
+                    'total_amount' => (float) $amount,
+                ],
+                (string) $document->remittance_number
+            );
+            $beforeRemittance = [
+                'status' => (string) $document->status,
+                'amount' => (float) $document->amount,
+                'journal_entry_id' => $document->journal_entry_id === null ? null : (int) $document->journal_entry_id,
+            ];
             $document->update([
                 'status' => 'posted', 'journal_entry_id' => $journal->id, 'bank_transaction_id' => $bankTransaction->id,
                 'posted_by' => $request->user()->id, 'posted_at' => now(),
             ]);
+            app(\App\Services\CompanyAuditRecorder::class)->record(
+                $request, 'supplier_gst_remittances', 'post', $companyId,
+                $branchId ?? ($document->branch_id === null ? null : (int) $document->branch_id),
+                [(int) $document->id], $beforeRemittance,
+                [
+                    'status' => 'posted',
+                    'journal_entry_id' => (int) $journal->id,
+                    'bank_transaction_id' => (int) $bankTransaction->id,
+                    'amount' => (float) $amount,
+                    'withholding_count' => $withholdings->count(),
+                ],
+                (string) $document->remittance_number
+            );
         });
         return back()->with('status', 'Section 65A remittance posted to the bank ledger. Record supplier advice after notifying each supplier.');
     }
@@ -292,10 +389,18 @@ class SupplierGstWithholdingController extends Controller
     {
         CompanyAuthorizer::requirePermission($request, 'finance.create');
         $companyId = CompanyAuthorizer::activeCompanyId($request);
-        DB::transaction(function () use ($remittance, $companyId) {
+        DB::transaction(function () use ($remittance, $companyId, $request) {
             $document = SupplierGstRemittance::where('company_id', $companyId)->lockForUpdate()->findOrFail($remittance);
             abort_unless($document->status === 'draft', 409, 'Only draft remittances can be cancelled.');
+            $before = ['status' => (string) $document->status, 'amount' => (float) $document->amount];
             $document->update(['status' => 'cancelled']);
+            app(\App\Services\CompanyAuditRecorder::class)->record(
+                $request, 'supplier_gst_remittances', 'cancel', $companyId,
+                $document->branch_id === null ? null : (int) $document->branch_id,
+                [(int) $document->id], $before,
+                ['status' => 'cancelled'],
+                (string) $document->remittance_number
+            );
         });
         return back()->with('status', 'Section 65A remittance draft cancelled; its withholding records are available for a new batch.');
     }
@@ -305,13 +410,26 @@ class SupplierGstWithholdingController extends Controller
         CompanyAuthorizer::requirePermission($request, 'finance.create');
         $companyId = CompanyAuthorizer::activeCompanyId($request);
         $data = $request->validate(['supplier_advice_reference' => ['required', 'string', 'max:120']]);
-        DB::transaction(function () use ($remittance, $companyId, $data) {
+        DB::transaction(function () use ($remittance, $companyId, $data, $request) {
             $document = SupplierGstRemittance::where('company_id', $companyId)->lockForUpdate()->findOrFail($remittance);
             abort_unless($document->status === 'posted', 409, 'Supplier advice can only be recorded after the remittance is posted.');
             $ids = DB::table('supplier_gst_remittance_lines')->where('remittance_id', $document->id)->pluck('withholding_id');
             SupplierGstWithholding::whereIn('id', $ids)->update([
                 'supplier_advised_at' => now(), 'supplier_advice_reference' => $data['supplier_advice_reference'], 'updated_at' => now(),
             ]);
+            app(\App\Services\CompanyAuditRecorder::class)->record(
+                $request, 'supplier_gst_withholdings', 'update', $companyId,
+                $document->branch_id === null ? null : (int) $document->branch_id,
+                $ids->map(static fn ($id): int => (int) $id)->all(),
+                ['supplier_advice_reference_recorded' => false],
+                [
+                    'supplier_advice_reference_recorded' => true,
+                    'supplier_advice_reference' => (string) $data['supplier_advice_reference'],
+                    'withholding_count' => $ids->count(),
+                    'remittance_id' => (int) $document->id,
+                ],
+                (string) $document->remittance_number
+            );
         });
         return back()->with('status', 'Supplier withholding advice confirmation recorded. ANERP does not send the supplier notification automatically.');
     }
