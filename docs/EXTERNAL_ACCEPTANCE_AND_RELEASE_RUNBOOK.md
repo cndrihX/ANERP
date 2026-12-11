@@ -69,6 +69,14 @@ Primary reference material to check at review time:
 - Section 65A notice scope/effective dates/revocation, supplier registration and tax evidence, payment allocations, partial payments, withholding cap, supplier advice, G1 credit and the correct remittance form (G2/G4/G5/G6) for each actual notice.
 - GL balance and subledger reconciliation for all tax and withholding postings; reversal/correction cases and month-end cut-off.
 
+### Specific code assumptions to review
+
+The current `PngPayrollCalculator` uses the Act's fortnightly progressive bands, the 42% maximum rate where no employment declaration is recorded, and Schedule 6-style normalization for pay periods exceeding a fortnight. It accepts an annual dependant-tax-credit amount supplied by the calling workflow (bounded to K1,050); it does not determine dependant eligibility, number of dependants, the per-dependant caps or the employee's final Section 56 credit itself. The adviser must validate the upstream credit calculation and the payroll treatment of partial fortnights/weekly periods against Schedule 6 Clause 2 and Clause 5. The Act's formula refers to the annual credit divided by 26; confirm the implementation's pro-rating for part-fortnight periods.
+
+The current superannuation calculation assumes 6% employee and 8.4% employer contributions after applying the code's three-month service, employer-size/voluntary-participation and exemption flags. Confirm the legal eligibility and contribution base for each employment type with the adviser and relevant approved fund; the fund guidance linked above is supporting reference material, not a statutory opinion.
+
+The statutory review must also confirm special Schedule 1 withholding for redundancy and qualifying long-service-leave payments, non-cash employment benefits, leave fares, advance payments, multiple payments within one fortnight and any other special treatment. Do not infer that general salary/wages bands cover these cases.
+
 ### Acceptance criteria
 
 The adviser provides written approval or a defect list for every calculation family, with evidence examples and no unresolved material variance. Update the application fixtures from approved sample cases, then rerun the full suite. Do not label PNG statutory compliance “certified” without the signed independent review.
