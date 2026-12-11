@@ -94,9 +94,20 @@ The following changes are now merged after the hardening baseline described abov
 - Exact-head GitHub Actions for OVA merge `244ac213` report ANERP CI and security checks successful; the container build also completed successfully. The exact-head Web Platform workflow for Web merge `106ef199` completed successfully. Vercel Preview did not create a deployment for that head because the account hit its daily deployment rate limit; source CI success is not a hosted-preview acceptance.
 - The OVA sequential approval-stage migration `2026_12_11_000086_add_sequential_approval_stages.php`, policy/controller handling, and replay regression test are present in main. The regression test verifies ordered HR stages, denies out-of-order approval, and prevents execution before the final stage.
 
-## Additional product gap confirmed during catalogue inspection
+## Merchandising implementation (PR #9 — awaiting merge/acceptance)
 
-The current OVA executable `CompanyModuleCatalog` has no Merchandising module or submodule routes, controller, or workflow, even though the permission map contains merchandising permission codes and the Web role matrix names merchandising roles. Treat Merchandising as **not implemented end-to-end**; do not present those permission strings or role labels as a delivered module. A proper implementation still needs tenant-scoped merchandising entities, CRUD screens/routes, explicit permission and approval integration, audit coverage, demo parity/fixtures, and feature tests.
+The Merchandising gap has now been implemented in the OVA source branch:
+
+- Tenant- and branch-scoped campaign and assortment tables, with company-scoped product validation and SKU uniqueness.
+- Campaign draft create, edit, cancel and delete (delete is restricted to draft/cancelled records); assortment items carry product, display placement, target quantity and promotional price.
+- Native workflow transitions: draft → submitted → approved/rejected → active → completed. Submission uses the Merchandising approval policy and an independent approver; the submitter cannot approve their own campaign, including when the submitter is a HOD.
+- Fine-grained CRUD route registration, Merchandising permissions, merchandising_hod approval defaults, and a separate audit.view.merchandising scope.
+- Explicit before/after snapshots for campaign and assortment mutations, including deletion; audit records retain the prior state after a draft is deleted.
+- Feature tests cover staff/HOD separation, independent HOD approval, activation, draft edit/cancel/delete, product validation, tenant isolation, row-level audit snapshots and scoped audit access.
+
+The matching ANERP-WEB branch adds the synthetic Merchandising catalog, campaign register fixtures, role-based create/submit/approve/reject/activate actions, three Merchandising evaluation accounts, and a read-only evaluation administrator. Its PostgreSQL function checks the fixed demo tenant, active membership, role permissions, user overrides and separation of duties.
+
+Do not mark this feature merged or hosted-tested until PRs #9 and #12 are merged, exact-head CI passes, the demo migration/seed are verified on the target database, and a Vercel Preview reaches READY. The Web demo ledger remains synthetic and separate from the operational OVA.
 
 ## Current release gates (not completed by source merges)
 

@@ -14,6 +14,7 @@ final class CompanyApprovalPolicyService
         'sales' => ['sales_approver', 'sales_rsm'],
         'inventory' => ['warehouse_hod'],
         'procurement' => ['procurement_hod'],
+        'merchandising' => ['merchandising_hod'],
     ];
 
     public function ensureDefaults(int $companyId): void

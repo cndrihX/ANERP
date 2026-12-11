@@ -19,6 +19,7 @@ use App\Http\Controllers\FinanceController;
 use App\Http\Controllers\ForeignExchangeRateController;
 use App\Http\Controllers\SalesOrderController;
 use App\Http\Controllers\CustomerPriceListController;
+use App\Http\Controllers\MerchandisingCampaignController;
 use App\Http\Controllers\SalesDispatchController;
 use App\Http\Controllers\SalesDeliveryRunController;
 use App\Http\Controllers\CustomerSalesReturnController;
@@ -328,6 +329,18 @@ Route::middleware(['auth', EnsureCompanyAccess::class, EnsureMfaVerified::class,
     Route::post('/sales/delivery-runs/{run}/stops/{stop}/arrive', [SalesDeliveryRunController::class, 'arrive'])->name('sales.delivery-runs.stops.arrive');
     Route::post('/sales/delivery-runs/{run}/stops/{stop}/fail', [SalesDeliveryRunController::class, 'fail'])->name('sales.delivery-runs.stops.fail');
     Route::get('/sales/delivery-runs/{run}/sheet', [SalesDeliveryRunController::class, 'sheet'])->name('sales.delivery-runs.sheet');
+    Route::get('/merchandising/campaigns', [MerchandisingCampaignController::class, 'index'])->name('merchandising.campaigns.index');
+    Route::post('/merchandising/campaigns', [MerchandisingCampaignController::class, 'store'])->name('merchandising.campaigns.store');
+    Route::get('/merchandising/campaigns/{campaign}/edit', [MerchandisingCampaignController::class, 'edit'])->whereNumber('campaign')->name('merchandising.campaigns.edit');
+    Route::post('/merchandising/campaigns/{campaign}/cancel', [MerchandisingCampaignController::class, 'cancel'])->whereNumber('campaign')->name('merchandising.campaigns.cancel');
+    Route::delete('/merchandising/campaigns/{campaign}', [MerchandisingCampaignController::class, 'destroy'])->whereNumber('campaign')->name('merchandising.campaigns.destroy');
+    Route::put('/merchandising/campaigns/{campaign}', [MerchandisingCampaignController::class, 'update'])->whereNumber('campaign')->name('merchandising.campaigns.update');
+    Route::post('/merchandising/campaigns/{campaign}/submit', [MerchandisingCampaignController::class, 'submit'])->whereNumber('campaign')->name('merchandising.campaigns.submit');
+    Route::post('/merchandising/campaigns/{campaign}/approve', [MerchandisingCampaignController::class, 'approve'])->whereNumber('campaign')->name('merchandising.campaigns.approve');
+    Route::post('/merchandising/campaigns/{campaign}/reject', [MerchandisingCampaignController::class, 'reject'])->whereNumber('campaign')->name('merchandising.campaigns.reject');
+    Route::post('/merchandising/campaigns/{campaign}/activate', [MerchandisingCampaignController::class, 'activate'])->whereNumber('campaign')->name('merchandising.campaigns.activate');
+    Route::post('/merchandising/campaigns/{campaign}/complete', [MerchandisingCampaignController::class, 'complete'])->whereNumber('campaign')->name('merchandising.campaigns.complete');
+
     Route::get('/sales/orders', [SalesOrderController::class, 'index'])->name('sales.orders.index');
     Route::get('/sales/orders/backorders.csv', [SalesOrderController::class, 'exportBackorders'])->name('sales.orders.backorders.export');
     Route::get('/sales/price-lists', [CustomerPriceListController::class, 'index'])->name('sales.price-lists.index');

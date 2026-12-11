@@ -77,6 +77,14 @@ final class CompanyModuleCatalog
                 ],
             ],
             [
+                'key' => 'merchandising',
+                'name' => 'Merchandising',
+                'description' => 'Product assortment, promotional campaigns, display placement and approval control.',
+                'submodules' => [
+                    ['key' => 'campaigns', 'name' => 'Campaigns & assortment plans', 'route' => 'merchandising.campaigns.index', 'view' => ['crud.merchandising.campaigns.read'], 'legacyView' => ['merchandising.view'], 'permissions' => ['merchandising.view', 'merchandising.create', 'merchandising.manage', 'merchandising.approve', 'approval.manage.merchandising']],
+                ],
+            ],
+            [
                 'key' => 'sales',
                 'name' => 'Sales & Point of Sale',
                 'description' => 'Sales orders, customer pricing, POS, returns and delivery operations.',
@@ -129,6 +137,7 @@ final class CompanyModuleCatalog
                     ['key' => 'users', 'name' => 'User & membership audit', 'route' => 'audit.users', 'view' => ['audit.view.users'], 'permissions' => ['audit.view.users']],
                     ['key' => 'system', 'name' => 'System & security audit', 'route' => 'audit.system', 'view' => ['audit.view.system'], 'permissions' => ['audit.view.system']],
                     ['key' => 'reports', 'name' => 'Reporting & export audit', 'route' => 'audit.reports', 'view' => ['audit.view.reports'], 'permissions' => ['audit.view.reports']],
+                    ['key' => 'merchandising', 'name' => 'Merchandising audit', 'route' => 'audit.merchandising', 'view' => ['audit.view.merchandising'], 'permissions' => ['audit.view.merchandising']],
                 ],
             ],
             [
@@ -180,7 +189,7 @@ final class CompanyModuleCatalog
     /** Audit departments that can be independently delegated to auditor roles. */
     public static function auditScopes(): array
     {
-        return ['finance', 'hr', 'payroll', 'sales', 'inventory', 'procurement', 'users', 'system', 'reports'];
+        return ['finance', 'hr', 'payroll', 'sales', 'inventory', 'procurement', 'users', 'system', 'reports', 'merchandising'];
     }
 
     /** @return list<string> */
@@ -242,7 +251,7 @@ final class CompanyModuleCatalog
     public static function moduleScopeForPath(string $path): ?array
     {
         $map = [
-            '/audit/finance' => ['audit','finance'], '/audit/hr' => ['audit','hr'],
+            '/audit/merchandising' => ['audit','merchandising'], '/audit/finance' => ['audit','finance'], '/audit/hr' => ['audit','hr'],
             '/audit/payroll' => ['audit','payroll'], '/audit/sales' => ['audit','sales'],
             '/audit/inventory' => ['audit','inventory'], '/audit/procurement' => ['audit','procurement'],
             '/audit/users' => ['audit','users'], '/audit/system' => ['audit','system'],
@@ -273,6 +282,7 @@ final class CompanyModuleCatalog
             '/finance/receipts' => ['finance','receipts'], '/finance/credit-notes' => ['finance','credit-notes'],
             '/finance/debit-notes' => ['finance','credit-notes'], '/finance/refunds' => ['finance','credit-notes'],
             '/finance' => ['finance','overview'],
+            '/merchandising/campaigns' => ['merchandising','campaigns'],
             '/sales/orders' => ['sales','orders'], '/sales/price-lists' => ['sales','pricing'],
             '/sales/pos' => ['sales','pos'], '/sales/returns' => ['sales','returns'],
             '/sales/delivery-runs' => ['sales','delivery'], '/sales/dispatches' => ['sales','delivery'],
@@ -341,6 +351,7 @@ final class CompanyModuleCatalog
         if ($method === 'DELETE') return 'delete';
         if (in_array($method, ['PUT', 'PATCH'], true)) return 'update';
         if ($method === 'POST') {
+            if (preg_match('~^/merchandising/campaigns/[0-9]+/submit$~', $path)) return 'create';
             // This company-wide policy endpoint is a POST but changes an existing valuation setting.
             if ($path === '/inventory/costing') return 'update';
             if (str_starts_with($path, '/company/system-settings')) return 'update';

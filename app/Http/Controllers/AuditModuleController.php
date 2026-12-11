@@ -8,7 +8,7 @@ final class AuditModuleController extends Controller
 {
  private const LABELS=[
   'finance'=>'Finance & Accounting','hr'=>'Human Resources','payroll'=>'Payroll','sales'=>'Sales & POS',
-  'inventory'=>'Inventory & Warehousing','procurement'=>'Procurement & Suppliers','users'=>'Users & Memberships',
+  'inventory'=>'Inventory & Warehousing','procurement'=>'Procurement & Suppliers','merchandising'=>'Merchandising','users'=>'Users & Memberships',
   'system'=>'System & Security','reports'=>'Reporting & Exports',
  ];
  private function allowedScopes(Request $r): array {
