@@ -32,7 +32,7 @@ final class CompanyApprovalPolicyService
                     // approval). Do not wrap the draft/request creation in a
                     // second generic CRUD approval queue.
                     $nativeWorkflowCreates = [
-                        'finance.overview',
+                        'finance.overview', 'finance.journals',
                         'hr.leave',
                         'payroll.runs',
                         'sales.orders',
