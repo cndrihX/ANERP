@@ -90,6 +90,30 @@ final class MerchandisingCampaignWorkflowTest extends TestCase
             ->post(route('merchandising.campaigns.approve', $campaignId))->assertNotFound();
     }
 
+    public function test_authorised_manager_can_edit_and_cancel_only_a_draft_campaign(): void
+    {
+        [$company, , $product, $staff, $hod] = $this->fixture();
+        $this->actingAs($staff)->withSession($this->session($company, $staff))
+            ->post(route('merchandising.campaigns.store'), $this->payload($product))->assertRedirect();
+        $campaignId = (int) DB::table('merchandising_campaigns')->value('id');
+
+        $updated = $this->payload($product);
+        $updated['name'] = 'Updated December campaign';
+        $updated['campaign_code'] = 'MCH-TEST-002';
+        $this->actingAs($hod)->withSession($this->session($company, $hod))
+            ->put(route('merchandising.campaigns.update', $campaignId), $updated)
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('merchandising_campaigns', [
+            'id' => $campaignId, 'campaign_code' => 'MCH-TEST-002',
+            'name' => 'Updated December campaign', 'status' => 'draft',
+        ]);
+
+        $this->actingAs($hod)->withSession($this->session($company, $hod))
+            ->post(route('merchandising.campaigns.cancel', $campaignId))
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('merchandising_campaigns', ['id' => $campaignId, 'status' => 'cancelled']);
+    }
+
     private function fixture(): array
     {
         $company = Company::create(['name' => 'Merchandising Test Co', 'is_active' => true]);
