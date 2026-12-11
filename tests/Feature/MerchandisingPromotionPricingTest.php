@@ -23,8 +23,9 @@ final class MerchandisingPromotionPricingTest extends TestCase
         [$company, $branch, $warehouse, $customer, $product, $creator, $approver, $fulfiller] = $this->fixture();
         InventoryLedger::record($company->id, $warehouse->id, $product->id, 'opening', 10, 20, $creator->id, 'merch_promo_opening');
         $campaignId = $this->campaign($company, $branch, $product, $creator, $approver, 0, 80);
+        $salesStaff = $this->member($company, 'sales_staff', 'promo-sales-staff');
 
-        $this->actingAs($creator)->withSession($this->sessionData($company, $creator))
+        $this->actingAs($salesStaff)->withSession($this->sessionData($company, $salesStaff))
             ->post(route('sales.orders.store'), [
                 'warehouse_id' => $warehouse->id,
                 'customer_id' => $customer->id,
@@ -34,7 +35,7 @@ final class MerchandisingPromotionPricingTest extends TestCase
                 'lines' => [[
                     'product_id' => $product->id,
                     'quantity' => 2,
-                    'unit_price' => 100,
+                    'unit_price' => 80,
                     'discount_percent' => 10,
                 ]],
             ])->assertRedirect()->assertSessionHasNoErrors();
@@ -183,6 +184,14 @@ final class MerchandisingPromotionPricingTest extends TestCase
             'updated_at' => now(),
         ]);
         return $campaignId;
+    }
+
+    private function member(Company $company, string $role, string $label): User
+    {
+        $user = User::create(['name' => $label, 'email' => $label.'-'.uniqid().'@example.test', 'password' => 'password']);
+        $user->forceFill(['mfa_enabled_at' => now(), 'mfa_secret' => 'encrypted-test-secret'])->save();
+        $user->companies()->attach($company->id, ['role_code' => $role, 'is_active' => true]);
+        return $user;
     }
 
     private function owner(Company $company, string $label): User
