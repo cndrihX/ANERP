@@ -1292,13 +1292,17 @@ html[data-theme="light"] .marketing-root .traffic-period-control{
 }
 
 
-/* Navigation and identity controls sit directly on their surrounding shell.
-   They should not inherit the 1dp lift intended for same-surface action buttons. */
-.dashboard-root header button[aria-label="Open navigation"], .dashboard-root header button[aria-label="Open account menu"], .dashboard-root header .dashboard-avatar{
+/* Dashboard toolbar buttons must stay flat. This selector intentionally
+   outranks the generic rounded-button lift and the light-theme white-control rule. */
+:root .dashboard-root header button[data-toolbar-control][aria-label],
+:root .dashboard-root header button[aria-label="Open navigation"],
+:root .dashboard-root header button[aria-label="Open account menu"] {
   box-shadow: none !important;
+  filter: none !important;
 }
-
-/* The public client-portal entry is a quiet navigation link, not an elevated CTA. */
+.dashboard-root header .dashboard-avatar {
+  box-shadow: none !important;
+}/* The public client-portal entry is a quiet navigation link, not an elevated CTA. */
 .marketing-root a[data-anerp-event="login_open"]{
   box-shadow: none !important;
 }
