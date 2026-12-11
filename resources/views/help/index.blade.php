@@ -194,6 +194,9 @@
         let matches = 0;
 
         cards.forEach((card) => {
+            // The module-tree card is filtered by its actual leaf names below,
+            // not by its generic section description.
+            if (card.id === 'module-tree') return;
             const text = card.dataset.search || '';
             const visible = query === '' || text.includes(query);
             card.hidden = !visible;
@@ -204,7 +207,6 @@
             const text = leaf.dataset.search || '';
             const visible = query === '' || text.includes(query);
             leaf.hidden = !visible;
-            if (visible && query !== '') matches++;
         });
 
         document.querySelectorAll('[data-help-module]').forEach((module) => {
@@ -213,6 +215,13 @@
             module.hidden = !isModuleVisible;
             if (query !== '' && isModuleVisible) module.open = true;
         });
+
+        const moduleTree = document.getElementById('module-tree');
+        const matchingLeaves = leaves.filter((leaf) => !leaf.hidden).length;
+        if (moduleTree) {
+            moduleTree.hidden = query !== '' && matchingLeaves === 0;
+            if (!moduleTree.hidden) matches++;
+        }
 
         if (noResults) noResults.hidden = query === '' || matches > 0;
     });
