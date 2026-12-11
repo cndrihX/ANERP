@@ -45,9 +45,10 @@ final class AuditCreatedRecordCaptureTest extends TestCase
         app()->instance('request', $request);
 
         $created = null;
+        $queryBuilderBranchId = null;
         $response = app(AuditCompanyActivity::class)->handle(
             $request,
-            static function () use ($company, $request, &$created): Response {
+            static function () use ($company, $request, &$created, &$queryBuilderBranchId): Response {
                 // The real HTTP kernel binds the active request in the
                 // container. Rebind it explicitly for this direct middleware
                 // test so the global Eloquent created listener sees the same
