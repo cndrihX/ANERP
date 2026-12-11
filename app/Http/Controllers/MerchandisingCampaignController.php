@@ -42,6 +42,34 @@ final class MerchandisingCampaignController extends Controller
         ]);
     }
 
+    public function edit(Request $request, int $campaign)
+    {
+        CompanyAuthorizer::requirePermission($request, 'merchandising.manage');
+        $companyId = CompanyAuthorizer::activeCompanyId($request);
+        $row = $this->campaign($companyId, $campaign);
+        $this->assertBranchScope($request, $row);
+        abort_unless($row->status === 'draft', 409, 'Only draft campaigns can be edited.');
+        return view('merchandising.campaigns.edit', [
+            'campaign' => $row,
+            'items' => DB::table('merchandising_campaign_items')->where('company_id', $companyId)->where('campaign_id', $campaign)->orderBy('display_order')->get(),
+            'products' => DB::table('products')->where('company_id', $companyId)->where('is_active', true)->orderBy('sku')->get(),
+        ]);
+    }
+
+    public function cancel(Request $request, int $campaign)
+    {
+        CompanyAuthorizer::requirePermission($request, 'merchandising.manage');
+        $companyId = CompanyAuthorizer::activeCompanyId($request);
+        DB::transaction(function () use ($request, $companyId, $campaign) {
+            $row = $this->campaign($companyId, $campaign, true);
+            $this->assertBranchScope($request, $row);
+            abort_unless(in_array($row->status, ['draft', 'rejected'], true), 409, 'Only draft or rejected campaigns can be cancelled.');
+            DB::table('merchandising_campaigns')->where('company_id', $companyId)->where('id', $campaign)
+                ->update(['status' => 'cancelled', 'updated_at' => now()]);
+        });
+        return back()->with('status', 'Campaign cancelled and retained in the audit history.');
+    }
+
     public function store(Request $request)
     {
         CompanyAuthorizer::requirePermission($request, 'merchandising.create');
