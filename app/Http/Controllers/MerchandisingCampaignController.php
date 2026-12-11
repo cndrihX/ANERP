@@ -38,6 +38,7 @@ final class MerchandisingCampaignController extends Controller
             'currentUserId' => (int) $request->user()->id,
             'canCreate' => CompanyAuthorizer::hasPermission($request, 'merchandising.create'),
             'canManage' => CompanyAuthorizer::hasPermission($request, 'merchandising.manage'),
+            'canDelete' => CompanyAuthorizer::hasPermission($request, 'crud.merchandising.campaigns.delete'),
             'canApprove' => CompanyAuthorizer::hasPermission($request, 'merchandising.approve')
                 && CompanyAuthorizer::hasPermission($request, 'approval.manage.merchandising'),
         ]);
