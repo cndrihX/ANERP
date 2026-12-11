@@ -349,7 +349,7 @@ class SupplierGstWithholdingController extends Controller
             app(\App\Services\CompanyAuditRecorder::class)->record(
                 $request, 'supplier_gst_withholdings', 'update', $companyId,
                 $branchId ?? ($document->branch_id === null ? null : (int) $document->branch_id),
-                $withholdingIds->map(static fn ($id): int => (int) $id)->all(),
+                array_map(static fn ($id): int => (int) $id, $withholdingIds),
                 ['status' => 'unremitted', 'remittance_id' => null],
                 [
                     'status' => 'remitted',
