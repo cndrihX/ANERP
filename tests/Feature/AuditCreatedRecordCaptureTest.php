@@ -163,8 +163,10 @@ final class AuditCreatedRecordCaptureTest extends TestCase
 
         $request = Request::create('/finance/audit-write-probe', 'POST');
         $request->attributes->set('activeCompany', $company);
+        $this->actingAs($user);
         $request->setUserResolver(static fn () => $user);
         $request->setRouteResolver(static fn () => null);
+        self::assertSame($user->id, $request->user()?->id);
         app()->instance('request', $request);
 
         $rollbackRowPersisted = true;
@@ -218,11 +220,19 @@ final class AuditCreatedRecordCaptureTest extends TestCase
 
         $event = DB::table('audit_events')
             ->where('company_id', $company->id)
-            ->where('user_id', $user->id)
             ->where('route_name', 'finance/audit-write-probe')
             ->latest('id')
             ->first();
-        self::assertNotNull($event);
+        self::assertNotNull(
+            $event,
+            json_encode(DB::table('audit_events')
+                ->where('company_id', $company->id)
+                ->latest('id')
+                ->limit(5)
+                ->get(['id', 'user_id', 'route_name', 'http_method', 'event'])
+                ->all())
+        );
+        self::assertSame((int) $user->id, (int) $event->user_id);
 
         $after = json_decode((string) $event->after_data, true);
         $writes = $after['database_write_attempts'] ?? [];
