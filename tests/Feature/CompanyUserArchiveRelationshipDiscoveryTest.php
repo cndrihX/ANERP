@@ -41,6 +41,21 @@ final class CompanyUserArchiveRelationshipDiscoveryTest extends TestCase
             'updated_at' => now(),
         ]);
 
+        Schema::create('archive_unscoped_identity_fixture', function (Blueprint $table): void {
+            $table->id();
+            // No company_id and no foreign key: a login-only reference cannot
+            // prove that this global row belongs to the current company.
+            $table->unsignedBigInteger('operator_id')->nullable();
+            $table->string('setting_value')->nullable();
+            $table->timestamps();
+        });
+        DB::table('archive_unscoped_identity_fixture')->insert([
+            'operator_id' => $user->id,
+            'setting_value' => 'global setting',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
         $service = app(CompanyUserArchiveService::class);
         $method = new \ReflectionMethod($service, 'collectCompanyRecords');
         $method->setAccessible(true);
@@ -56,6 +71,8 @@ final class CompanyUserArchiveRelationshipDiscoveryTest extends TestCase
         self::assertSame($user->id, (int) ($records['archive_identity_link_fixture'][0]['operator_id'] ?? 0));
         self::assertContains('approved_by_user_id', $coverage['user_heuristic_columns']['archive_identity_link_fixture'] ?? []);
         self::assertContains('operator_id', $coverage['user_heuristic_columns']['archive_identity_link_fixture'] ?? []);
+        self::assertContains('archive_unscoped_identity_fixture', $coverage['unscoped_user_reference_tables'] ?? []);
+        self::assertArrayNotHasKey('archive_unscoped_identity_fixture', $records);
 
         $restoredUser = User::create([
             'name' => 'Restored Archive Target',
