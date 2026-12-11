@@ -165,8 +165,8 @@ final class CompanyUserArchiveService
             $isKnownUserColumn = in_array($columnName, self::USER_REFERENCE_COLUMNS, true);
             $isInteger = in_array((string) $column->data_type, $integerTypes, true);
 
-            if ($isKnownUserColumn || ($isInteger && preg_match(
-                '/(?:^|_)(?:user|staff|actor|creator|approver|reviewer|poster|processor|operator|cashier|issuer|receiver|dispatcher|reconciler|submitter|verifier|confirmer|author|inviter|owner)(?:_user)?_id$/i',
+            if ($isInteger && ($isKnownUserColumn || preg_match(
+                '/(?:^|_)(?:user|actor|creator|approver|reviewer|poster|processor|operator|cashier|issuer|receiver|dispatcher|reconciler|submitter|verifier|confirmer|author|inviter|owner)(?:_user)?_id$/i',
                 $columnName
             ) === 1)) {
                 $userReferenceColumnsByTable[$tableName][] = $columnName;
