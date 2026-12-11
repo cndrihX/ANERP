@@ -63,6 +63,23 @@ final class CompanyApprovalPolicyDefaultsTest extends TestCase
         ]);
     }
 
+    public function test_merchandising_campaign_creation_uses_its_department_approval_policy(): void
+    {
+        $company = Company::create(['name' => 'Merchandising Approval Policy Co', 'is_active' => true]);
+        app(CompanyApprovalPolicyService::class)->ensureDefaults((int) $company->id);
+
+        $row = DB::table('company_approval_policies')
+            ->where('company_id', $company->id)
+            ->where('module_key', 'merchandising')
+            ->where('submodule_key', 'campaigns')
+            ->where('action_key', 'create')
+            ->first();
+
+        self::assertNotNull($row);
+        self::assertTrue((bool) $row->approval_required);
+        self::assertContains('merchandising_hod', json_decode((string) $row->approver_role_codes, true) ?: []);
+    }
+
     public function test_hr_employee_updates_remain_approval_gated_by_default(): void
     {
         $company = Company::create(['name' => 'Approval Update Co', 'is_active' => true]);
