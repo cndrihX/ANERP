@@ -18,7 +18,7 @@ final class MerchandisingCampaignWorkflowTest extends TestCase
     {
         [$company, $branch, $product, $staff, $hod] = $this->fixture();
 
-        $this->actingAs($staff)->withSession($this->session($company, $staff))
+        $this->actingAs($staff)->withSession($this->companySession($company, $staff))
             ->post(route('merchandising.campaigns.store'), $this->payload($product))
             ->assertRedirect()->assertSessionHasNoErrors();
 
@@ -39,22 +39,22 @@ final class MerchandisingCampaignWorkflowTest extends TestCase
         $this->assertStringContainsString('domain_write_snapshots', (string) $audit->after_data);
         $this->assertStringContainsString('"after"', (string) $audit->after_data);
 
-        $this->actingAs($staff)->withSession($this->session($company, $staff))
+        $this->actingAs($staff)->withSession($this->companySession($company, $staff))
             ->post(route('merchandising.campaigns.submit', $campaignId))
             ->assertRedirect()->assertSessionHasNoErrors();
         $this->assertDatabaseHas('merchandising_campaigns', ['id' => $campaignId, 'status' => 'submitted']);
 
-        $this->actingAs($staff)->withSession($this->session($company, $staff))
+        $this->actingAs($staff)->withSession($this->companySession($company, $staff))
             ->post(route('merchandising.campaigns.approve', $campaignId))->assertForbidden();
 
-        $this->actingAs($hod)->withSession($this->session($company, $hod))
+        $this->actingAs($hod)->withSession($this->companySession($company, $hod))
             ->post(route('merchandising.campaigns.approve', $campaignId), ['approval_note' => 'Approved for seasonal promotion'])
             ->assertRedirect()->assertSessionHasNoErrors();
         $this->assertDatabaseHas('merchandising_campaigns', [
             'id' => $campaignId, 'status' => 'approved', 'approved_by' => $hod->id,
         ]);
 
-        $this->actingAs($hod)->withSession($this->session($company, $hod))
+        $this->actingAs($hod)->withSession($this->companySession($company, $hod))
             ->post(route('merchandising.campaigns.activate', $campaignId))
             ->assertRedirect()->assertSessionHasNoErrors();
         $this->assertDatabaseHas('merchandising_campaigns', ['id' => $campaignId, 'status' => 'active']);
@@ -72,12 +72,12 @@ final class MerchandisingCampaignWorkflowTest extends TestCase
 
         $payload = $this->payload($product);
         $payload['items'][] = $payload['items'][0];
-        $this->actingAs($staff)->withSession($this->session($company, $staff))
+        $this->actingAs($staff)->withSession($this->companySession($company, $staff))
             ->post(route('merchandising.campaigns.store'), $payload)
             ->assertSessionHasErrors('items.1.product_id');
 
         $payload = $this->payload($otherProduct);
-        $this->actingAs($staff)->withSession($this->session($company, $staff))
+        $this->actingAs($staff)->withSession($this->companySession($company, $staff))
             ->post(route('merchandising.campaigns.store'), $payload)
             ->assertSessionHasErrors('items.0.product_id');
     }
@@ -85,30 +85,30 @@ final class MerchandisingCampaignWorkflowTest extends TestCase
     public function test_campaign_record_is_tenant_scoped_and_draft_cannot_be_activated(): void
     {
         [$company, , $product, $staff, $hod] = $this->fixture();
-        $this->actingAs($staff)->withSession($this->session($company, $staff))
+        $this->actingAs($staff)->withSession($this->companySession($company, $staff))
             ->post(route('merchandising.campaigns.store'), $this->payload($product))->assertRedirect();
         $campaignId = (int) DB::table('merchandising_campaigns')->value('id');
 
-        $this->actingAs($hod)->withSession($this->session($company, $hod))
+        $this->actingAs($hod)->withSession($this->companySession($company, $hod))
             ->post(route('merchandising.campaigns.activate', $campaignId))->assertStatus(409);
 
         $otherCompany = Company::create(['name' => 'Separate Tenant', 'is_active' => true]);
         $otherUser = $this->user($otherCompany, 'owner', 'tenant');
-        $this->actingAs($otherUser)->withSession($this->session($otherCompany, $otherUser))
+        $this->actingAs($otherUser)->withSession($this->companySession($otherCompany, $otherUser))
             ->post(route('merchandising.campaigns.approve', $campaignId))->assertNotFound();
     }
 
     public function test_authorised_manager_can_edit_and_cancel_only_a_draft_campaign(): void
     {
         [$company, , $product, $staff, $hod] = $this->fixture();
-        $this->actingAs($staff)->withSession($this->session($company, $staff))
+        $this->actingAs($staff)->withSession($this->companySession($company, $staff))
             ->post(route('merchandising.campaigns.store'), $this->payload($product))->assertRedirect();
         $campaignId = (int) DB::table('merchandising_campaigns')->value('id');
 
         $updated = $this->payload($product);
         $updated['name'] = 'Updated December campaign';
         $updated['campaign_code'] = 'MCH-TEST-002';
-        $this->actingAs($hod)->withSession($this->session($company, $hod))
+        $this->actingAs($hod)->withSession($this->companySession($company, $hod))
             ->put(route('merchandising.campaigns.update', $campaignId), $updated)
             ->assertRedirect()->assertSessionHasNoErrors();
         $this->assertDatabaseHas('merchandising_campaigns', [
@@ -116,7 +116,7 @@ final class MerchandisingCampaignWorkflowTest extends TestCase
             'name' => 'Updated December campaign', 'status' => 'draft',
         ]);
 
-        $this->actingAs($hod)->withSession($this->session($company, $hod))
+        $this->actingAs($hod)->withSession($this->companySession($company, $hod))
             ->post(route('merchandising.campaigns.cancel', $campaignId))
             ->assertRedirect()->assertSessionHasNoErrors();
         $this->assertDatabaseHas('merchandising_campaigns', ['id' => $campaignId, 'status' => 'cancelled']);
@@ -126,11 +126,11 @@ final class MerchandisingCampaignWorkflowTest extends TestCase
     {
         [$company, , $product, $staff] = $this->fixture();
         $owner = $this->user($company, 'owner', 'owner');
-        $this->actingAs($staff)->withSession($this->session($company, $staff))
+        $this->actingAs($staff)->withSession($this->companySession($company, $staff))
             ->post(route('merchandising.campaigns.store'), $this->payload($product))->assertRedirect();
         $campaignId = (int) DB::table('merchandising_campaigns')->value('id');
 
-        $this->actingAs($owner)->withSession($this->session($company, $owner))
+        $this->actingAs($owner)->withSession($this->companySession($company, $owner))
             ->delete(route('merchandising.campaigns.destroy', $campaignId))->assertRedirect();
         $this->assertDatabaseMissing('merchandising_campaigns', ['id' => $campaignId]);
         $audit = DB::table('audit_events')->where('company_id', $company->id)
@@ -166,7 +166,7 @@ final class MerchandisingCampaignWorkflowTest extends TestCase
         return $user;
     }
 
-    private function session(Company $company, User $user): array
+    private function companySession(Company $company, User $user): array
     {
         return ['active_company_id' => $company->id, 'mfa_verified_user_id' => $user->id];
     }
