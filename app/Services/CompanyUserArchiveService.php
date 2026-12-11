@@ -143,6 +143,55 @@ final class CompanyUserArchiveService
             }
         }
 
+        // Discover likely user/employee references that have no SQL foreign key.
+        // This covers common naming conventions such as approved_by_user_id,
+        // actor_id and assigned_staff_id. These heuristic matches are recorded
+        // in the archive manifest so restore can relink them explicitly.
+        $columnRows = DB::table('information_schema.columns')
+            ->where('table_schema', 'public')
+            ->whereIn('table_name', $tables)
+            ->get(['table_name', 'column_name', 'data_type', 'is_nullable']);
+        $userReferenceColumnsByTable = $userForeignColumnsByTable;
+        $userReferenceNullableColumnsByTable = $userForeignColumnNullableByTable;
+        $employeeReferenceColumnsByTable = $employeeForeignColumnsByTable;
+        $userHeuristicColumnsByTable = [];
+        $employeeHeuristicColumnsByTable = [];
+        $integerTypes = ['smallint', 'integer', 'bigint'];
+
+        foreach ($columnRows as $column) {
+            $tableName = (string) $column->table_name;
+            $columnName = (string) $column->column_name;
+            $isNullable = (string) $column->is_nullable === 'YES';
+            $isKnownUserColumn = in_array($columnName, self::USER_REFERENCE_COLUMNS, true);
+            $isInteger = in_array((string) $column->data_type, $integerTypes, true);
+
+            if ($isKnownUserColumn || ($isInteger && preg_match(
+                '/(?:^|_)(?:user|staff|actor|creator|approver|reviewer|poster|processor|operator|cashier|issuer|receiver|dispatcher|reconciler|submitter|verifier|confirmer|author|inviter|owner)(?:_user)?_id$/i',
+                $columnName
+            ) === 1)) {
+                $userReferenceColumnsByTable[$tableName][] = $columnName;
+                $userReferenceNullableColumnsByTable[$tableName][$columnName] = $isNullable;
+                if (!$isKnownUserColumn && !in_array($columnName, $userForeignColumnsByTable[$tableName] ?? [], true)) {
+                    $userHeuristicColumnsByTable[$tableName][] = $columnName;
+                }
+            }
+
+            if ($isInteger && preg_match('/(?:^|_)(?:employee|staff)_id$/i', $columnName) === 1) {
+                $employeeReferenceColumnsByTable[$tableName][] = $columnName;
+                if (!in_array($columnName, $employeeForeignColumnsByTable[$tableName] ?? [], true)) {
+                    $employeeHeuristicColumnsByTable[$tableName][] = $columnName;
+                }
+            }
+        }
+
+        foreach ([$userReferenceColumnsByTable, $employeeReferenceColumnsByTable] as &$columnMap) {
+            foreach ($columnMap as &$columns) {
+                $columns = array_values(array_unique($columns));
+            }
+            unset($columns);
+        }
+        unset($columnMap);
+
         $records = [];
         $counts = [];
         $totalRows = 0;
@@ -151,14 +200,14 @@ final class CompanyUserArchiveService
             if (in_array($table, self::EXCLUDED_TABLES, true)) continue;
 
             $columns = Schema::getColumnListing($table);
-            $references = array_values(array_unique(array_merge(
-                array_intersect($columns, self::USER_REFERENCE_COLUMNS),
-                $userForeignColumnsByTable[$table] ?? [],
-            )));
-            $employeeReferences = array_values(array_unique(array_filter(array_merge(
-                in_array('employee_id', $columns, true) ? ['employee_id'] : [],
-                $employeeForeignColumnsByTable[$table] ?? [],
-            ), static fn (string $column): bool => in_array($column, $columns, true))));
+            $references = array_values(array_intersect(
+                $userReferenceColumnsByTable[$table] ?? [],
+                $columns
+            ));
+            $employeeReferences = array_values(array_intersect(
+                array_merge(['employee_id'], $employeeReferenceColumnsByTable[$table] ?? []),
+                $columns
+            ));
             $hasEmployeeReference = $employeeIds !== [] && $employeeReferences !== [];
             if ($references === [] && !$hasEmployeeReference) continue;
 
@@ -211,7 +260,16 @@ final class CompanyUserArchiveService
             'user_foreign_key_tables' => array_values(array_unique(array_keys($userForeignColumnsByTable))),
             'user_foreign_key_columns' => $userForeignColumnsByTable,
             'user_foreign_key_nullable_columns' => $userForeignColumnNullableByTable,
+            'user_reference_columns' => $userReferenceColumnsByTable,
+            'user_reference_nullable_columns' => $userReferenceNullableColumnsByTable,
+            'user_heuristic_columns' => $userHeuristicColumnsByTable,
             'employee_foreign_key_tables' => array_values(array_unique(array_keys($employeeForeignColumnsByTable))),
+            'employee_reference_columns' => $employeeReferenceColumnsByTable,
+            'employee_heuristic_columns' => $employeeHeuristicColumnsByTable,
+            'unscoped_user_reference_tables' => array_values(array_filter(
+                array_keys($userReferenceColumnsByTable),
+                static fn (string $tableName): bool => !Schema::hasColumn($tableName, 'company_id')
+            )),
         ];
 
         return [$records, $counts, $totalRows, $employeeIds, $relationshipCoverage];
@@ -421,14 +479,16 @@ final class CompanyUserArchiveService
                 // attribution rows. Retain an anonymised identity tombstone only when a
                 // required business-history FK still needs it.
                 $identityTombstoneRequired = false;
-                foreach (($relationshipCoverage['user_foreign_key_columns'] ?? []) as $tableName => $columns) {
+                foreach (($relationshipCoverage['user_reference_columns'] ?? $relationshipCoverage['user_foreign_key_columns'] ?? []) as $tableName => $columns) {
                     if (!Schema::hasTable((string) $tableName) || $tableName === 'users') continue;
                     foreach ($columns as $columnName) {
                         if (!Schema::hasColumn((string) $tableName, (string) $columnName)) continue;
                         $references = DB::table((string) $tableName)->where((string) $columnName, $userId);
                         $hasCompanyScope = Schema::hasColumn((string) $tableName, 'company_id');
                         if ($hasCompanyScope) $references->where('company_id', $companyId);
-                        $nullable = (bool) ($relationshipCoverage['user_foreign_key_nullable_columns'][$tableName][$columnName] ?? false);
+                        $nullable = (bool) ($relationshipCoverage['user_reference_nullable_columns'][$tableName][$columnName]
+                            ?? $relationshipCoverage['user_foreign_key_nullable_columns'][$tableName][$columnName]
+                            ?? false);
                         $isHistoricalAttribution = preg_match(
                             '/(^|_)(created_by|updated_by|approved_by|posted_by|received_by|dispatched_by|reconciled_by|reviewed_by|processed_by|performed_by|submitted_by|verified_by|confirmed_by|completed_by|cancelled_by|reversed_by|prepared_by|checked_by|counted_by|actor_id)$/i',
                             (string) $columnName
