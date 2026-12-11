@@ -34,6 +34,6 @@ export function DemoAccessRequestForm(){
   </div>
   {error&&<p role="alert" className="rounded-xl bg-rose-50 p-3 text-xs text-rose-700">{error}</p>}
   {success&&<p role="status" className="rounded-xl bg-blue-50 p-3 text-xs text-blue-700">{success}</p>}
-  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><p className="text-[10px] leading-5 text-slate-500">Evaluation access is reviewed by ANERP and is normally time-limited. The workspace uses synthetic data only.</p><button disabled={busy||Boolean(success)||(turnstileEnabled&&!captchaToken)} className="min-h-11 rounded-full bg-blue-600 px-6 text-xs font-semibold text-white disabled:opacity-50">{busy?"Submitting…":"Request evaluation access"}</button></div>
+  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><p className="text-[10px] leading-5 text-slate-500">Evaluation access is reviewed by ANERP and is normally time-limited. The workspace uses synthetic data only.</p><button disabled={busy||Boolean(success)||(captchaRequired&&!captchaToken)} className="min-h-11 rounded-full bg-blue-600 px-6 text-xs font-semibold text-white disabled:opacity-50">{busy?"Submitting…":"Request evaluation access"}</button></div>
  </form>;
 }
