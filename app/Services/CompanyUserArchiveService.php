@@ -184,13 +184,14 @@ final class CompanyUserArchiveService
             }
         }
 
-        foreach ([$userReferenceColumnsByTable, $employeeReferenceColumnsByTable] as &$columnMap) {
-            foreach ($columnMap as &$columns) {
-                $columns = array_values(array_unique($columns));
-            }
-            unset($columns);
-        }
-        unset($columnMap);
+        $userReferenceColumnsByTable = array_map(
+            static fn (array $columns): array => array_values(array_unique($columns)),
+            $userReferenceColumnsByTable
+        );
+        $employeeReferenceColumnsByTable = array_map(
+            static fn (array $columns): array => array_values(array_unique($columns)),
+            $employeeReferenceColumnsByTable
+        );
 
         $records = [];
         $counts = [];
