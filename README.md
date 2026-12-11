@@ -2,8 +2,8 @@
 
 ANERP is a multi-company enterprise resource planning system designed for Papua New Guinea businesses. This repository contains the **production Laravel ERP application, local database schema, company and branch access controls, licensing client, container runtime, installer, upgrade/backup tooling and VMware ESXi OVA export workflow**.
 
-- **Repository:** [cndrihN/ANERP](https://github.com/cndrihN/ANERP), branch `main`
-- **Online account/licensing platform:** [cndrihN/ANERP-Web](https://github.com/cndrihN/ANERP-Web)
+- **Repository:** [cndrihX/ANERP](https://github.com/cndrihX/ANERP), branch `main`
+- **Online account/licensing platform:** [cndrihX/ANERP-WEB](https://github.com/cndrihX/ANERP-WEB)
 - **Public website and client portal:** https://anerp-preview.vercel.app
 - **Deployment model:** one customer-owned, on-premises VMware ESXi appliance per licensed installation.
 - **PNG defaults:** PGK, Papua New Guinea (`PG`), `Pacific/Port_Moresby`.
@@ -55,7 +55,7 @@ The Web repository owns the public website, platform staff identities, company/b
 
 The Web database does **not** store the customer's production general ledger, stock ledger, purchase orders, sales/POS, employees or payroll. Those records remain in this OVA's local database. The demo dashboard is a read-only product preview, not a hosted trial ERP.
 
-References: [Product and deployment boundaries](docs/PRODUCT_DEPLOYMENT_BOUNDARIES.md), [ESXi deployment](docs/ESXI_DEPLOYMENT.md), [backup and restore](docs/OPERATIONS_BACKUP_RESTORE.md), and the Web repository's [platform architecture](https://github.com/cndrihN/ANERP-Web/blob/main/docs/WEB_PLATFORM.md).
+References: [Product and deployment boundaries](docs/PRODUCT_DEPLOYMENT_BOUNDARIES.md), [ESXi deployment](docs/ESXI_DEPLOYMENT.md), [backup and restore](docs/OPERATIONS_BACKUP_RESTORE.md), and the Web repository's [platform architecture](https://github.com/cndrihX/ANERP-WEB/blob/main/docs/WEB_PLATFORM.md).
 
 ## 2. Subscription and licence lifecycle
 
@@ -437,7 +437,7 @@ The documented guest baseline is Ubuntu Server 24.04 LTS, Docker Engine with Com
 From an authorised VM with Docker, Compose, OpenSSL and Python 3 installed:
 
 ~~~bash
-git clone https://github.com/cndrihN/ANERP.git
+git clone https://github.com/cndrihX/ANERP.git
 cd ANERP
 chmod +x deploy/bootstrap.sh
 ./deploy/bootstrap.sh
@@ -523,7 +523,7 @@ The tree below is generated from the recursive Git tree for the inspected featur
 
 ### Complete tracked file and directory tree
 
-- Repository: `cndrihN/ANERP`
+- Repository: `cndrihX/ANERP`
 - Branch: `main`
 - Commit inspected: `08595ad2a3815155db59986ba034e02b4aed6e1f`
 - Inventory: 500 tracked files; 173 directory entries.
@@ -1208,7 +1208,7 @@ The tree below is generated from the recursive Git tree for the inspected featur
 
 Before a production OVA release, verify the target ESXi export/import, boot/hardware/network compatibility, signed entitlement activation/refresh, local database persistence, company and branch isolation, MFA recovery, role/approval boundaries, accounting and inventory posting, PNG payroll/GST/statutory interpretation, EFTPOS provider certification, monitoring, encrypted off-host backup and a witnessed restore/rollback drill. Document RPO/RTO and business acceptance; do not claim them until measured.
 
-The `web-preview/` directory is a retained compatibility mirror, not the production Web Platform deployment root. Changes to online onboarding, licensing, payments, support and portal features belong first in [cndrihN/ANERP-Web](https://github.com/cndrihN/ANERP-Web). The canonical production ERP, local data schema and OVA packaging process belong here in [cndrihN/ANERP](https://github.com/cndrihN/ANERP).
+The `web-preview/` directory is a retained compatibility mirror, not the production Web Platform deployment root. Changes to online onboarding, licensing, payments, support and portal features belong first in [cndrihX/ANERP-WEB](https://github.com/cndrihX/ANERP-WEB). The canonical production ERP, local data schema and OVA packaging process belong here in [cndrihX/ANERP](https://github.com/cndrihX/ANERP).
 
 The first local Company Admin is created during the licensed bootstrap. There is no shared default local administrator credential. Store customer credentials and invitation material in an approved password manager; do not publish passwords, activation secrets or private keys in README files.
 
