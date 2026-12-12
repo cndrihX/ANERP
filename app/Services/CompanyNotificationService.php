@@ -199,7 +199,7 @@ final class CompanyNotificationService
         if (!$row) return;
 
         $employeeEmail = DB::table('employees')->where('company_id', $row->company_id)
-            ->where('user_id', $row->user_id)->whereNotNull('email')->where('email', '!=')->value('email');
+            ->where('user_id', $row->user_id)->whereNotNull('email')->where('email', '!=', '')->value('email');
         $userEmail = DB::table('users')->where('id', $row->user_id)->value('email');
         $email = strtolower(trim((string) ($employeeEmail ?: $userEmail ?: '')));
         if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
