@@ -1359,4 +1359,39 @@ The OVA exposes a device-oriented scanner API for the future Android stocktake a
 
 Scan events are retained with device, user, product, count, barcode, quantity and timestamp references. The scan updates the draft stock-count line only; it does not post inventory adjustments. Existing stock-count submission and independent approval/posting remain mandatory. A device cannot scan into another company or warehouse. Apply migration `2026_12_12_000092_create_scanner_device_tokens_and_scan_events.php` before issuing device tokens.
 
-The Android client is not yet implemented. Before field rollout, add device enrolment UX, secure token storage/rotation, offline queue encryption and retry, explicit stocktake start/close workflows, device loss handling, integration tests on the OVA database, and a real-device barcode scanning/recovery acceptance test. The ANERP-WEB scanner endpoint is a separate synthetic test sandbox and never calls this OVA API.
+The Android client foundation is now under active development in cndrihX/ANERP-Android. The current Android evaluation profile targets a separate WEB mobile bearer API; it does not yet enrol into or authenticate against this OVA API. Before purchased-company rollout, implement the OVA login/session-to-device-enrolment handshake, warehouse selection, encrypted token storage/rotation, offline queue encryption and retry, explicit stocktake start/close workflows, device loss handling, OVA database integration tests and real-device barcode scanning/recovery acceptance. The ANERP-WEB scanner endpoint is a separate synthetic test sandbox and never calls this OVA API.
+
+## Current delivery ledger (checked 12 December 2026)
+
+Read this README before starting any OVA work. Update this ledger in the same commit as each implementation or verification change. A source change does not mean a migration has been applied or a release gate has passed.
+
+### Completed in source
+- [x] OVA scanner device-token and scan-event schema migration 2026_12_12_000092.
+- [x] Company-scoped device listing, issue and revoke routes.
+- [x] Hashed one-time device credentials with expiry and revocation.
+- [x] Bearer-token barcode lookup and draft stock-count scan endpoint.
+- [x] Per-request company membership, current permission, expiry, branch and warehouse checks.
+- [x] Scanner API documentation and Android integration boundary documented above.
+
+### Outstanding — OVA scanner integration
+- [ ] Add a safe mobile authentication/enrolment handshake for purchased-company Android clients; current device issuance is session-authenticated and requires inventory.barcode.manage.
+- [ ] Add Company Administration device management UX, warehouse assignment review and revocation controls if not already exposed by the current UI.
+- [ ] Apply migration 2026_12_12_000092 to a test OVA database and verify device issue, lookup, scan, duplicate idempotency, revoke and expiry behavior.
+- [ ] Add feature tests for cross-company, cross-branch, wrong-warehouse, inactive membership, permission removal, revoked/expired token and duplicate event handling.
+- [ ] Verify draft stock-count scan effects and prove that no inventory ledger posts until the existing independent approval/posting workflow.
+- [ ] Complete OVA-to-Android acceptance with a built app and test appliance.
+
+### Outstanding — ERP release and external acceptance
+- [ ] Run complete automated Laravel unit/feature suite and resolve source/test failures.
+- [ ] Complete audit coverage for raw SQL/query-builder writes and relationships without database foreign keys; prove actor/role/action traceability across all relevant modules.
+- [ ] Perform real ESXi OVA export/import/boot and witnessed backup/restore/recovery drill; prior mocked ESXi checks do not satisfy this gate.
+- [ ] Obtain independent Papua New Guinea statutory review for payroll, GST, withholding and IRC/ITAS filing readiness.
+- [ ] Complete live EFTPOS acquirer certification and live SMTP/SMS delivery acceptance.
+- [ ] Complete independent penetration testing, vulnerability remediation and formal customer UAT.
+- [ ] Verify production backup, monitoring, RPO/RTO, upgrade and rollback procedures on the target appliance.
+
+### Verification record
+- Latest OVA CI/security workflow attempts observed for commit 8941688 failed before any job step ran (steps: [], runner ID 0); no successful run is claimed.
+- Scanner migration is committed in source but no live OVA database migration or appliance acceptance is claimed.
+- The Android repository's evaluation integration does not currently connect to this OVA's purchased-client device-token API.
+
