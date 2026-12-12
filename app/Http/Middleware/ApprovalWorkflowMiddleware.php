@@ -169,10 +169,16 @@ final class ApprovalWorkflowMiddleware
 
         $approverRoles = $this->policies->approverRoles($companyId, $scope['module'], $scope['submodule'], $action);
         $stageRoles = $this->policies->approvalStageRoles($companyId, $scope['module'], $scope['submodule'], $action);
-        if ($approverRoles === [] && $stageRoles === []) {
-            abort(409, 'This operation requires approval, but no approver role is configured. Ask a Company Owner or Administrator to repair the approval policy.');
+        $approverUserIds = $this->policies->approverUserIds($companyId, $scope['module'], $scope['submodule'], $action);
+        $stageUserIds = $this->policies->approvalStageUserIds($companyId, $scope['module'], $scope['submodule'], $action);
+        $firstStageUsers = $stageUserIds[0] ?? [];
+        if ($approverRoles === [] && $stageRoles === [] && $approverUserIds === [] && $stageUserIds === []) {
+            abort(409, 'This operation requires approval, but no eligible department role or named approver is configured. Ask a Company Owner or Administrator to repair the approval policy.');
         }
-        $notificationRoles = $stageRoles !== [] ? [$stageRoles[0]] : $approverRoles;
+        $notificationRoles = $stageRoles !== [] ? array_values(array_filter([(string) ($stageRoles[0] ?? '')])) : $approverRoles;
+        $notificationUserIds = $stageRoles !== [] || $stageUserIds !== []
+            ? (is_array($firstStageUsers) ? $firstStageUsers : [])
+            : $approverUserIds;
 
         [$attachments, $stagedPaths] = $this->stageUploadedFiles($request->allFiles());
 
@@ -194,7 +200,7 @@ final class ApprovalWorkflowMiddleware
         }
 
         try {
-            $requestId = DB::transaction(function () use ($companyId, $request, $membership, $actorRole, $scope, $action, $approverRoles, $stageRoles, $attachments, $targetId, $payload): int {
+            $requestId = DB::transaction(function () use ($companyId, $request, $membership, $actorRole, $scope, $action, $approverRoles, $stageRoles, $approverUserIds, $stageUserIds, $attachments, $targetId, $payload): int {
                 $requestId = DB::table('approval_requests')->insertGetId([
                 'company_id' => $companyId,
                 'initiator_user_id' => $request->user()->id,
@@ -211,6 +217,8 @@ final class ApprovalWorkflowMiddleware
                 'payload_encrypted' => Crypt::encryptString(json_encode($payload, JSON_THROW_ON_ERROR)),
                 'approver_role_codes' => json_encode($approverRoles, JSON_THROW_ON_ERROR),
                 'approval_stage_role_codes' => $stageRoles === [] ? null : json_encode($stageRoles, JSON_THROW_ON_ERROR),
+                'approver_user_ids' => $approverUserIds === [] ? null : json_encode($approverUserIds, JSON_THROW_ON_ERROR),
+                'approval_stage_user_ids' => $stageUserIds === [] ? null : json_encode($stageUserIds, JSON_THROW_ON_ERROR),
                 'approval_stage_index' => 0,
                 'approval_history' => null,
                 'attachments' => $attachments === [] ? null : json_encode($attachments, JSON_THROW_ON_ERROR),
@@ -249,19 +257,25 @@ final class ApprovalWorkflowMiddleware
         }
 
         $companyName = (string) ($request->attributes->get('activeCompany')?->name ?? 'ANERP company');
-        $title = ($stageRoles !== [] ? 'Approval stage 1 required: ' : 'Approval required: ')
+        $hasStages = $stageRoles !== [] || $stageUserIds !== [];
+        $title = ($hasStages ? 'Approval stage 1 required: ' : 'Approval required: ')
             . ucfirst($scope['module']) . ' ' . ucfirst($action);
         $message = $companyName . ': ' . ($request->user()->name ?? 'A staff member')
             . ' submitted a ' . $action . ' request for ' . $scope['module'] . ' / ' . $scope['submodule']
-            . '. It will not be saved until an authorised HOD/approver approves it.';
-        $this->notifications->notifyRole(
-            $companyId,
-            $notificationRoles,
-            'approval_required',
-            $title,
-            $message,
-            ['approval_request_id' => $requestId, 'url' => route('approvals.show', $requestId)]
-        );
+            . '. It will not be saved until an assigned department approver approves it.';
+        $notificationData = ['approval_request_id' => $requestId, 'url' => route('approvals.show', $requestId)];
+        if ($notificationUserIds !== []) {
+            $recipients = DB::table('company_user')->join('users', 'users.id', '=', 'company_user.user_id')
+                ->where('company_user.company_id', $companyId)->where('company_user.is_active', true)
+                ->where('users.is_active', true)->whereIn('company_user.user_id', $notificationUserIds)
+                ->get(['users.id', 'users.email']);
+            foreach ($recipients as $recipient) {
+                $this->notifications->notifyUser($companyId, (int) $recipient->id, (string) $recipient->email,
+                    'approval_required', $title, $message, $notificationData);
+            }
+        } elseif ($notificationRoles !== []) {
+            $this->notifications->notifyRole($companyId, $notificationRoles, 'approval_required', $title, $message, $notificationData);
+        }
 
         if ($request->expectsJson()) {
             return response()->json([
