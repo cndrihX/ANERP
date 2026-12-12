@@ -349,7 +349,7 @@ final class CompanyGovernanceController extends Controller
         $company = $this->company($request);
         $companyId = (int) $company->id;
         $role = $this->role($request, $companyId);
-        abort_unless(in_array($role, ['owner', 'admin', 'company_admin', 'sales_rsm', 'merchandising_hod'], true), 403);
+        abort_unless(in_array($role, ['sales_rsm', 'merchandising_hod'], true), 403, 'Only the relevant Sales or Merchandising HOD can approve product price, fee or SKU changes.');
         $data = $request->validate(['decision' => ['required', Rule::in(['approve', 'reject'])], 'decision_note' => ['nullable', 'string', 'max:1000']]);
         DB::transaction(function () use ($companyId, $change, $request, $data): void {
             $row = DB::table('company_product_change_requests')->where('company_id', $companyId)->where('id', $change)->lockForUpdate()->first();
