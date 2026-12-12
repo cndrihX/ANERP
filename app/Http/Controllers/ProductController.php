@@ -27,7 +27,8 @@ class ProductController extends Controller {
       && !CompanyAuthorizer::hasPermission($request,'inventory.barcode.manage')) {
    abort(403,'Your role does not grant barcode creation or management.');
   }
-  $aliases=preg_split('/[\r\n,;]+/',(string)($data['barcode_aliases']??''),-1,PREG_SPLIT_NO_EMPTY);
+  $aliases=preg_split('/[\r
+,;]+/',(string)($data['barcode_aliases']??''),-1,PREG_SPLIT_NO_EMPTY);
   $codes=array_values(array_filter(array_map('trim',array_merge($primary!==''?[$primary]:[],$aliases))));
   if(count($codes)>21) throw ValidationException::withMessages(['barcode_aliases'=>'A product can have one primary barcode and up to 20 additional aliases.']);
   if(count($codes)!==count(array_unique($codes))) throw ValidationException::withMessages(['barcode_aliases'=>'The same barcode was entered more than once for this product.']);
@@ -57,7 +58,8 @@ class ProductController extends Controller {
    'name'=>['required','string','max:255'],
    'unit'=>['required','string','max:30'],
    'standard_cost'=>['required','numeric','min:0'],
-   'selling_price'=>['required','numeric','min:0'],\n   'fee'=>['nullable','numeric','min:0'],
+   'selling_price'=>['required','numeric','min:0'],
+   'fee'=>['nullable','numeric','min:0'],
    'weight_kg'=>['nullable','numeric','gt:0'],
    'volume_m3'=>['nullable','numeric','gt:0'],
    'track_stock'=>['sometimes','boolean'],
