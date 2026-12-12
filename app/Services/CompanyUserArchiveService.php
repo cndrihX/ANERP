@@ -166,7 +166,7 @@ final class CompanyUserArchiveService
             $isInteger = in_array((string) $column->data_type, $integerTypes, true);
 
             if ($isInteger && ($isKnownUserColumn || preg_match(
-                '/(?:^|_)(?:user|actor|creator|approver|approved_by|created_by|updated_by|reviewer|reviewed_by|poster|posted_by|processor|processed_by|operator|cashier|issuer|issued_by|receiver|received_by|dispatcher|dispatched_by|reconciler|reconciled_by|submitter|submitted_by|verifier|verified_by|confirmer|confirmed_by|author|inviter|invited_by|owner|requested_by|assigned_to)(?:_user)?_id$/i',
+                '/(?:^|_)(?:user|actor|creator|approver|approved_by|created_by|updated_by|modified_by|reviewer|reviewed_by|poster|posted_by|processor|processed_by|operator|cashier|issuer|issued_by|receiver|received_by|dispatcher|dispatched_by|reconciler|reconciled_by|submitter|submitted_by|verifier|verified_by|confirmer|confirmed_by|author|inviter|invited_by|owner|requested_by|assigned_to|performer|performed_by|completer|completed_by|canceller|cancelled_by|reverser|reversed_by|signer|signed_by|checker|checked_by|counter|counted_by|executor|executed_by)(?:_user)?_id$/i',
                 $columnName
             ) === 1)) {
                 $userReferenceColumnsByTable[$tableName][] = $columnName;
@@ -176,7 +176,7 @@ final class CompanyUserArchiveService
                 }
             }
 
-            if ($isInteger && preg_match('/(?:^|_)(?:employee|staff)_id$/i', $columnName) === 1) {
+            if ($isInteger && preg_match('/(?:^|_)(?:employee|staff|worker|personnel|team_member)_id$/i', $columnName) === 1) {
                 $employeeReferenceColumnsByTable[$tableName][] = $columnName;
                 if (!in_array($columnName, $employeeForeignColumnsByTable[$tableName] ?? [], true)) {
                     $employeeHeuristicColumnsByTable[$tableName][] = $columnName;
