@@ -48,6 +48,7 @@ final class CompanyRoleController extends Controller
         return view('companies.roles', [
             'company' => $company,
             'roles' => CompanyRoleService::definitions((int) $company->id),
+            'departments' => CompanyDepartmentCatalog::all(),
             'modules' => $modules,
             'allPermissions' => CompanyPermissionMap::permissionCodes(),
             'additionalPermissions' => array_values(array_filter(array_diff(
