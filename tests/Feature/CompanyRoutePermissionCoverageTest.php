@@ -30,6 +30,7 @@ final class CompanyRoutePermissionCoverageTest extends TestCase
             $scope = CompanyModuleCatalog::moduleScopeForPath($path);
             $methods = array_values(array_diff($route->methods(), ['HEAD', 'OPTIONS']));
             $isSpecialRead = in_array($path, $specialReadPrefixes, true);
+            $isDedicatedGuard = CompanyModuleCatalog::usesDedicatedControllerGuard((string) $route->getName());
             $isSpecialWrite = false;
 
             foreach ($specialMutatingPrefixes as $prefix) {
@@ -39,7 +40,7 @@ final class CompanyRoutePermissionCoverageTest extends TestCase
                 }
             }
 
-            if ($scope === null && !$isSpecialRead && !$isSpecialWrite && $path !== '/') {
+            if ($scope === null && !$isSpecialRead && !$isSpecialWrite && !$isDedicatedGuard && $path !== '/') {
                 $unmapped[] = $path;
                 continue;
             }
@@ -51,8 +52,8 @@ final class CompanyRoutePermissionCoverageTest extends TestCase
 
                 if ($scope === null) {
                     self::assertTrue(
-                        $isSpecialWrite,
-                        $method . ' ' . $path . ' has no CRUD permission scope or dedicated approval/notification guard.'
+                        $isSpecialWrite || $isDedicatedGuard,
+                        $method . ' ' . $path . ' has no CRUD permission scope or registered controller-level guard.'
                     );
                     continue;
                 }

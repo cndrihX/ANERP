@@ -85,7 +85,16 @@ final class CompanyApprovalPolicyService
     {
         if (!in_array($action, ['create', 'update', 'delete'], true)) return false;
         $policy = $this->policyFor($companyId, $module, $submodule, $action);
-        if (!$policy || !$policy['approval_required']) return false;
+        if (!$policy) return false;
+
+        // An explicitly configured ordered workflow always runs to completion.
+        // A role that is normally allowed to act directly (including an HOD or
+        // company owner) cannot skip the other configured stages by submitting
+        // the change themselves. Stage configuration takes precedence over a
+        // stale/disabled legacy approval_required flag.
+        if ($policy['approval_stage_role_codes'] !== []) return true;
+        if (!$policy['approval_required']) return false;
+
         if (in_array($actorRole, $policy['direct_role_codes'], true)) return false;
         return true;
     }

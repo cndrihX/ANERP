@@ -362,7 +362,10 @@ final class SalesOrderWorkflowTest extends TestCase
         $this->actingAs($fulfiller)->withSession($this->sessionData($company,$fulfiller))->post(route('sales.dispatches.dispatch',$dispatch->id))->assertRedirect()->assertSessionHasNoErrors();
         $this->actingAs($fulfiller)->withSession($this->sessionData($company,$fulfiller))->post(route('sales.dispatches.pod',$dispatch->id),[
             'received_by'=>'Signed Receiver','pod_reference'=>'POD-IMAGE-001',
-            'signature_image'=>\Illuminate\Http\UploadedFile::fake()->image('receiver-signature.png'),
+            'signature_image'=>\Illuminate\Http\UploadedFile::fake()->createWithContent(
+                'receiver-signature.png',
+                base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADUlEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC', true) ?: ''
+            ),
             'pod_files'=>[\Illuminate\Http\UploadedFile::fake()->create('signed-docket.pdf',100,'application/pdf')],
         ])->assertRedirect()->assertSessionHasNoErrors();
         $evidence = DB::table('sales_dispatch_pod_attachments')->where('sales_dispatch_id',$dispatch->id)->orderBy('id')->get();

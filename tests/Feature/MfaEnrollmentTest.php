@@ -37,7 +37,9 @@ final class MfaEnrollmentTest extends TestCase
         $code = $totp->codeAt($secret, now()->timestamp);
 
         $this->post(route('mfa.confirm'), ['code' => $code])
-            ->assertRedirect(route('mfa.settings'));
+            ->assertRedirect(route('mfa.settings'))
+            ->assertSessionHas('mfa_verified_user_id', $user->id)
+            ->assertSessionHas('active_company_id', $company->id);
 
         $user->refresh();
         self::assertNotNull($user->mfa_enabled_at);
@@ -51,7 +53,9 @@ final class MfaEnrollmentTest extends TestCase
 
         $this->app['session.store']->forget('mfa_verified_user_id');
         $this->post(route('mfa.challenge.verify'), ['recovery_code' => $recoveryCodes[0]])
-            ->assertRedirect();
+            ->assertRedirect()
+            ->assertSessionHas('mfa_verified_user_id', $user->id)
+            ->assertSessionHas('active_company_id', $company->id);
 
         $user->refresh();
         self::assertCount(9, $user->mfa_recovery_codes);

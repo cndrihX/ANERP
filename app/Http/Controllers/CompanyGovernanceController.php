@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Services\CompanyNotificationService;
 use App\Services\DatabaseBackupService;
 use App\Support\CompanyAuthorizer;
+use App\Support\CompanyPermissionMap;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -438,22 +439,75 @@ final class CompanyGovernanceController extends Controller
         return back()->with('status', 'Product change decision recorded.');
     }
 
+    private function decodeApprovalArray(mixed $value): array
+    {
+        if (is_array($value)) return $value;
+        $decoded = json_decode((string) $value, true);
+        return is_array($decoded) ? $decoded : [];
+    }
+
+    /** Remove encrypted staging files belonging to requests cancelled on offboarding. */
+    private function deleteCancelledApprovalAttachments(array $payloads): void
+    {
+        $root = storage_path('app/private/approval-staging');
+        if (is_link($root) || !is_dir($root)) return;
+
+        $walk = function (mixed $value) use (&$walk, $root): void {
+            if (!is_array($value)) return;
+            if (isset($value['__anerp_staged_file'])) {
+                $filename = (string) $value['__anerp_staged_file'];
+                if (preg_match('/^[a-f0-9-]{36}\.enc$/', $filename) !== 1) return;
+                $path = $root . DIRECTORY_SEPARATOR . $filename;
+                if (is_file($path) && !is_link($path)) @unlink($path);
+                return;
+            }
+            foreach ($value as $child) $walk($child);
+        };
+
+        foreach ($payloads as $payload) {
+            $decoded = is_array($payload) ? $payload : (json_decode((string) $payload, true) ?: []);
+            $walk($decoded);
+        }
+    }
+
     public function requestEmployeeDeletion(Request $request, int $employee, CompanyNotificationService $notifications)
     {
-        $company = $this->company($request);
-        $companyId = (int) $company->id;
-        abort_unless($this->role($request, $companyId) === 'hr_hod', 403, 'Only the HR HOD can request employee deletion.');
-        $record = DB::table('employees')->where('company_id', $companyId)->where('id', $employee)->first();
-        abort_unless($record && $record->status === 'active', 404);
-        $id = DB::table('company_employee_deletion_requests')->insertGetId([
-            'company_id' => $companyId, 'employee_id' => $employee, 'target_user_id' => $record->user_id,
-            'requested_by' => $request->user()->id, 'status' => 'pending_admin',
-            'created_at' => now(), 'updated_at' => now(),
-        ]);
+        $companyId = CompanyAuthorizer::activeCompanyId($request);
+        $branchId = CompanyAuthorizer::activeBranchId($request);
+        abort_unless($this->role($request, $companyId) === 'hr_hod', 403,
+            'Only the HR HOD can request employee deletion.');
+        CompanyAuthorizer::requirePermission($request, 'crud.hr.people.delete');
+
+        $id = DB::transaction(function () use ($companyId, $branchId, $employee, $request): int {
+            $record = DB::table('employees')->where('company_id', $companyId)
+                ->when($branchId !== null, fn ($query) => $query->where('branch_id', $branchId))
+                ->lockForUpdate()->where('id', $employee)->first();
+            abort_unless($record && $record->status === 'active', 404);
+
+            $alreadyPending = DB::table('company_employee_deletion_requests')
+                ->where('company_id', $companyId)
+                ->where('employee_id', $employee)
+                ->where('status', 'pending_admin')
+                ->lockForUpdate()
+                ->exists();
+            abort_if($alreadyPending, 409, 'A deletion request is already awaiting Company Admin review.');
+
+            return (int) DB::table('company_employee_deletion_requests')->insertGetId([
+                'company_id' => $companyId,
+                'employee_id' => $employee,
+                'target_user_id' => $record->user_id,
+                'requested_by' => $request->user()->id,
+                'status' => 'pending_admin',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }, 3);
+
         $notifications->notifyRole($companyId, ['owner', 'admin', 'company_admin'], 'employee_deletion_approval',
             'Employee deletion requires Company Admin approval',
             'HR HOD submitted an employee deletion request. No records have been deleted.',
             ['request_id' => $id, 'employee_id' => $employee]);
+
         return back()->with('status', 'Deletion request sent to the Company System Administrator. No employee data has been deleted.');
     }
 
@@ -469,83 +523,280 @@ final class CompanyGovernanceController extends Controller
         ]);
         $row = DB::table('company_employee_deletion_requests')->where('company_id', $companyId)->where('id', $deletion)->first();
         abort_unless($row && $row->status === 'pending_admin', 404);
+
         if ($data['decision'] === 'reject') {
-            DB::table('company_employee_deletion_requests')->where('id', $deletion)->update([
-                'status' => 'rejected', 'approved_by' => $request->user()->id,
-                'decision_note' => $data['decision_note'] ?? null, 'approved_at' => now(), 'updated_at' => now(),
-            ]);
+            DB::transaction(function () use ($companyId, $deletion, $request, $data): void {
+                $locked = DB::table('company_employee_deletion_requests')->where('company_id', $companyId)
+                    ->where('id', $deletion)->lockForUpdate()->first();
+                abort_unless($locked && $locked->status === 'pending_admin', 409,
+                    'This employee deletion request has already been decided.');
+                DB::table('company_employee_deletion_requests')->where('id', $deletion)->update([
+                    'status' => 'rejected',
+                    'approved_by' => $request->user()->id,
+                    'decision_note' => $data['decision_note'] ?? null,
+                    'approved_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            }, 3);
+
             return back()->with('status', 'Employee deletion request rejected.');
         }
 
         $employee = DB::table('employees')->where('company_id', $companyId)->where('id', $row->employee_id)->first();
-        abort_unless($employee, 404);
-        $responsibilityRole = $row->target_user_id
-            ? DB::table('company_user')->where('company_id', $companyId)->where('user_id', $row->target_user_id)
-                ->where('is_active', true)->value('role_code')
+        abort_unless($employee && $employee->status === 'active', 409,
+            'The employee record is no longer active. Refresh the request before proceeding.');
+        abort_unless((int) ($employee->user_id ?? 0) === (int) ($row->target_user_id ?? 0), 409,
+            'The employee login link changed after this request was submitted. Submit a new offboarding request.');
+
+        $targetMembership = $row->target_user_id
+            ? DB::table('company_user')->where('company_id', $companyId)->where('user_id', $row->target_user_id)->first()
+            : null;
+        $responsibilityRole = $targetMembership && $targetMembership->is_active
+            ? (string) $targetMembership->role_code
             : null;
         abort_if(in_array($responsibilityRole, ['owner', 'admin', 'company_admin'], true), 409,
             'A Company System Administrator account cannot be removed through the employee offboarding workflow.');
-        abort_if((int) ($data['reassigned_to'] ?? 0) === (int) ($row->target_user_id ?? -1), 422,
-            'The replacement approver must be a different employee.');
-        $pendingApprovals = $row->target_user_id && DB::table('approval_requests')->where('company_id', $companyId)
-            ->where('initiator_user_id', $row->target_user_id)->where('status', 'pending')->exists();
-        $pendingRoleApprovals = $responsibilityRole && DB::table('approval_requests')->where('company_id', $companyId)
-            ->where('status', 'pending')
-            ->whereRaw('approver_role_codes @> ?::jsonb', [json_encode([$responsibilityRole])])->exists();
-        $customRolePermissions = $responsibilityRole
-            ? DB::table('company_roles')->where('company_id', $companyId)->where('role_code', $responsibilityRole)->value('permissions')
-            : null;
-        $rolePermissions = $customRolePermissions
-            ? (json_decode((string) $customRolePermissions, true) ?: [])
-            : (CompanyPermissionMap::matrix()[$responsibilityRole] ?? []);
+
+        $targetInitiatedRequests = $row->target_user_id
+            ? DB::table('approval_requests')->where('company_id', $companyId)
+                ->where('initiator_user_id', $row->target_user_id)
+                ->whereIn('status', ['pending', 'execution_failed'])
+                ->get(['id', 'attachments'])
+            : collect();
+
+        $rolePermissions = [];
+        if ($responsibilityRole !== null) {
+            $customRolePermissions = DB::table('company_roles')->where('company_id', $companyId)
+                ->where('role_code', $responsibilityRole)->value('permissions');
+            $rolePermissions = is_array($customRolePermissions)
+                ? $customRolePermissions
+                : (json_decode((string) $customRolePermissions, true) ?: (CompanyPermissionMap::matrix()[$responsibilityRole] ?? []));
+        }
         $hasApprovalAuthority = in_array('approval.inbox', $rolePermissions, true)
-            || collect($rolePermissions)->contains(fn ($permission) => is_string($permission) && str_starts_with($permission, 'approval.manage.'));
-        $needsReassignment = (bool) ($pendingApprovals || $pendingRoleApprovals || $hasApprovalAuthority);
-        abort_if($needsReassignment && empty($data['reassigned_to']), 409,
-            'This employee has pending approval responsibilities. Assign another active employee before proceeding.');
-        if ($needsReassignment) {
-            $replacementRole = DB::table('company_user')->where('company_id', $companyId)
-                ->where('user_id', $data['reassigned_to'])->where('is_active', true)->value('role_code');
-            abort_unless($replacementRole === $responsibilityRole, 422,
-                'The replacement employee must hold the same approval role so pending approvals remain actionable.');
+            || collect($rolePermissions)->contains(fn ($permission) => is_string($permission)
+                && str_starts_with($permission, 'approval.manage.'));
+
+        $roleApprovalRequests = collect();
+        if ($responsibilityRole !== null) {
+            $roleApprovalRequests = DB::table('approval_requests')
+                ->where('company_id', $companyId)
+                ->whereIn('status', ['pending', 'execution_failed'])
+                ->get(['id', 'approver_role_codes', 'approval_stage_role_codes', 'approval_stage_index']);
+            $roleApprovalRequests = $roleApprovalRequests->filter(function ($approval) use ($responsibilityRole): bool {
+                $stages = $this->decodeApprovalArray($approval->approval_stage_role_codes ?? null);
+                if ($stages !== []) {
+                    $index = max(0, (int) ($approval->approval_stage_index ?? 0));
+                    // Only current or future stages are still active duties;
+                    // do not demand a successor for a role whose stages have
+                    // already been completed.
+                    return in_array($responsibilityRole, array_slice($stages, $index), true);
+                }
+                return in_array($responsibilityRole, $this->decodeApprovalArray($approval->approver_role_codes ?? null), true);
+            });
         }
 
-        // The verified full-database snapshot protects payroll, audit, ledger,
-        // inventory and all employee-linked records before any account action.
-        $backup = $backups->backup('pre-employee-deletion request #' . $deletion);
-        DB::transaction(function () use ($companyId, $deletion, $row, $employee, $request, $data, $backup, $responsibilityRole): void {
-            $locked = DB::table('company_employee_deletion_requests')->where('id', $deletion)->lockForUpdate()->first();
-            abort_unless($locked && $locked->status === 'pending_admin', 409);
-            // Keep the employee row and all historical payroll/audit references.
-            // Deactivation is the only safe default until retention/legal policy
-            // explicitly authorises physical erasure.
-            DB::table('employees')->where('id', $employee->id)->where('company_id', $companyId)->update([
-                'status' => 'inactive', 'termination_date' => now()->toDateString(), 'updated_at' => now(),
-            ]);
-            if ($row->target_user_id) {
-                DB::table('company_user')->where('company_id', $companyId)->where('user_id', $row->target_user_id)
-                    ->update(['is_active' => false, 'updated_at' => now()]);
+        $needsReassignment = $hasApprovalAuthority || $roleApprovalRequests->isNotEmpty();
+        $replacementId = isset($data['reassigned_to']) ? (int) $data['reassigned_to'] : null;
+        abort_if($needsReassignment && !$replacementId, 409,
+            'This employee has approval responsibilities. Assign another active employee with the same role and branch before proceeding.');
+        $replacementMembership = null;
+        $replacementUser = null;
+        if ($replacementId !== null) {
+            abort_unless($responsibilityRole !== null, 422,
+                'A replacement can only be assigned when the departing employee has an active company role.');
+            $replacementMembership = DB::table('company_user')->where('company_id', $companyId)
+                ->where('user_id', $replacementId)->where('is_active', true)->first();
+            abort_unless($replacementMembership && $replacementMembership->role_code === $responsibilityRole, 422,
+                'The replacement must hold the same active approval role.');
+            abort_if((int) $replacementId === (int) $row->target_user_id, 422,
+                'The replacement approver must be a different employee.');
+            $targetBranch = $targetMembership && $targetMembership->branch_id !== null
+                ? (int) $targetMembership->branch_id : null;
+            $replacementBranch = $replacementMembership->branch_id !== null
+                ? (int) $replacementMembership->branch_id : null;
+            if ($targetMembership && $targetBranch !== $replacementBranch) {
+                abort(422, 'The replacement approver must have the same branch assignment to preserve approval scope.');
             }
+            $replacementUser = DB::table('users')->where('id', $replacementId)->first();
+            abort_unless($replacementUser, 422, 'The replacement user account is unavailable.');
+        }
+
+        // A full verified backup is completed before any access or employee
+        // reference is changed. Pending requests authored by the departing user
+        // are cancelled because replay requires an active company membership;
+        // pending HOD tasks are explicitly assigned to the replacement below.
+        $backup = $backups->backup('pre-employee-deletion request #' . $deletion);
+        $cancelledAttachmentPayloads = [];
+        $assignedApprovalCount = 0;
+        $cancelledInitiatedCount = 0;
+        $departingUserId = (int) ($row->target_user_id ?? 0);
+
+        DB::transaction(function () use (
+            $companyId, $deletion, $row, $request, $data, $backup, $responsibilityRole,
+            $replacementId, $departingUserId, &$cancelledAttachmentPayloads, &$assignedApprovalCount, &$cancelledInitiatedCount
+        ): void {
+            $lockedDeletion = DB::table('company_employee_deletion_requests')
+                ->where('company_id', $companyId)->where('id', $deletion)->lockForUpdate()->first();
+            abort_unless($lockedDeletion && $lockedDeletion->status === 'pending_admin', 409,
+                'This employee deletion request has already been decided.');
+
+            $lockedEmployee = DB::table('employees')->where('company_id', $companyId)
+                ->where('id', $row->employee_id)->lockForUpdate()->first();
+            abort_unless($lockedEmployee && $lockedEmployee->status === 'active', 409,
+                'The employee record is no longer active.');
+            abort_unless((int) ($lockedEmployee->user_id ?? 0) === (int) ($lockedDeletion->target_user_id ?? 0), 409,
+                'The employee login link changed after this request was submitted.');
+
+            if ($lockedDeletion->target_user_id) {
+                $initiated = DB::table('approval_requests')->where('company_id', $companyId)
+                    ->where('initiator_user_id', $lockedDeletion->target_user_id)
+                    ->whereIn('status', ['pending', 'execution_failed'])
+                    ->lockForUpdate()->get(['id', 'attachments']);
+                foreach ($initiated as $pending) {
+                    if ($pending->attachments !== null) $cancelledAttachmentPayloads[] = $pending->attachments;
+                }
+                $cancelledInitiatedCount = $initiated->count();
+                if ($cancelledInitiatedCount > 0) {
+                    DB::table('approval_requests')->whereIn('id', $initiated->pluck('id'))->update([
+                        'status' => 'cancelled',
+                        'decision_note' => 'Automatically cancelled because the initiating employee was offboarded; the original request identity was retained for audit.',
+                        'updated_at' => now(),
+                    ]);
+                }
+            }
+
+            if ($responsibilityRole !== null && $replacementId) {
+                $pendingRoleRequests = DB::table('approval_requests')->where('company_id', $companyId)
+                    ->whereIn('status', ['pending', 'execution_failed'])->lockForUpdate()
+                    ->get(['id', 'initiator_user_id', 'approver_role_codes', 'approval_stage_role_codes', 'approval_stage_index', 'approval_stage_assignee_user_ids', 'assigned_reviewer_user_id']);
+
+                foreach ($pendingRoleRequests as $approval) {
+                    $stages = $this->decodeApprovalArray($approval->approval_stage_role_codes ?? null);
+                    if ($stages !== []) {
+                        $assignees = $this->decodeApprovalArray($approval->approval_stage_assignee_user_ids ?? null);
+                        $currentIndex = max(0, (int) ($approval->approval_stage_index ?? 0));
+                        $nextAssignableIndex = null;
+                        $changed = false;
+                        foreach ($stages as $index => $stageRole) {
+                            if ($index < $currentIndex || $stageRole !== $responsibilityRole) continue;
+                            $nextAssignableIndex ??= $index;
+                            $stageAssignee = (int) ($assignees[(string) $index] ?? $assignees[$index] ?? 0);
+                            // Remove every future stage pin to the departing
+                            // user, including repeated-role stages. Otherwise
+                            // the later stage could become permanently stuck.
+                            if ($stageAssignee === $departingUserId) {
+                                unset($assignees[(string) $index], $assignees[$index]);
+                                $changed = true;
+                            }
+                        }
+
+                        if ($nextAssignableIndex === null) continue;
+                        $replacementIsInitiator = (int) ($approval->initiator_user_id ?? 0) === $replacementId;
+                        $currentAssignee = (int) ($assignees[(string) $nextAssignableIndex] ?? $assignees[$nextAssignableIndex] ?? 0);
+                        if (!$replacementIsInitiator && $currentAssignee === 0) {
+                            $assignees[(string) $nextAssignableIndex] = $replacementId;
+                            $assignedApprovalCount++;
+                            $changed = true;
+                        }
+                        if ($changed) {
+                            DB::table('approval_requests')->where('id', $approval->id)->update([
+                                'approval_stage_assignee_user_ids' => json_encode($assignees, JSON_THROW_ON_ERROR),
+                                'updated_at' => now(),
+                            ]);
+                        }
+                    } elseif (in_array($responsibilityRole, $this->decodeApprovalArray($approval->approver_role_codes ?? null), true)) {
+                        $currentAssignee = (int) ($approval->assigned_reviewer_user_id ?? 0);
+                        if ((int) ($approval->initiator_user_id ?? 0) === $replacementId) {
+                            if ($currentAssignee === $departingUserId) {
+                                DB::table('approval_requests')->where('id', $approval->id)->update([
+                                    'assigned_reviewer_user_id' => null,
+                                    'updated_at' => now(),
+                                ]);
+                            }
+                            continue;
+                        }
+                        if ($currentAssignee === 0 || $currentAssignee === $departingUserId) {
+                            DB::table('approval_requests')->where('id', $approval->id)->update([
+                                'assigned_reviewer_user_id' => $replacementId,
+                                'updated_at' => now(),
+                            ]);
+                            $assignedApprovalCount++;
+                        }
+                    }
+                }
+            }
+
+            // Preserve payroll and audit rows, but remove the now-inactive login
+            // from the employee master record so the profile no longer appears
+            // linked to an accessible company account.
+            DB::table('employees')->where('id', $lockedEmployee->id)->where('company_id', $companyId)->update([
+                'user_id' => null,
+                'status' => 'inactive',
+                'termination_date' => now()->toDateString(),
+                'updated_at' => now(),
+            ]);
+            if ($lockedDeletion->target_user_id) {
+                DB::table('company_user')->where('company_id', $companyId)->where('user_id', $lockedDeletion->target_user_id)
+                    ->update(['is_active' => false, 'updated_at' => now()]);
+                DB::table('company_user_permissions')->where('company_id', $companyId)
+                    ->where('user_id', $lockedDeletion->target_user_id)->delete();
+            }
+
             DB::table('company_employee_deletion_requests')->where('id', $deletion)->update([
-                'status' => 'executed', 'approved_by' => $request->user()->id,
-                'reassigned_to' => $data['reassigned_to'] ?? null,
-                'backup_filename' => $backup['filename'], 'backup_sha256' => hash_file('sha256', $backup['path']),
-                'backup_record_counts' => json_encode(['full_database_backup' => true, 'approval_responsibility_role' => $responsibilityRole]),
-                'decision_note' => $data['decision_note'] ?? 'Approved; employee deactivated and historical records retained.',
-                'approved_at' => now(), 'executed_at' => now(), 'updated_at' => now(),
+                'status' => 'executed',
+                'approved_by' => $request->user()->id,
+                'reassigned_to' => $replacementId,
+                'backup_filename' => $backup['filename'],
+                'backup_sha256' => hash_file('sha256', $backup['path']),
+                'backup_record_counts' => json_encode([
+                    'full_database_backup' => true,
+                    'approval_responsibility_role' => $responsibilityRole,
+                    'approval_requests_reassigned' => $assignedApprovalCount,
+                    'initiated_requests_cancelled' => $cancelledInitiatedCount,
+                ], JSON_THROW_ON_ERROR),
+                'decision_note' => $data['decision_note'] ?? 'Approved; employee deactivated, login unlinked, and approval responsibilities reassigned where required.',
+                'approved_at' => now(),
+                'executed_at' => now(),
+                'updated_at' => now(),
             ]);
             DB::table('audit_events')->insert([
-                'company_id' => $companyId, 'user_id' => $request->user()->id,
+                'company_id' => $companyId,
+                'user_id' => $request->user()->id,
                 'event' => 'EMPLOYEE DELETION APPROVED AND DEACTIVATED',
-                'auditable_type' => 'employees', 'auditable_id' => $employee->id,
-                'before_data' => json_encode(['status' => $employee->status]),
-                'after_data' => json_encode(['status' => 'inactive', 'backup_filename' => $backup['filename']]),
-                'ip_address' => $request->ip(), 'created_at' => now(),
+                'auditable_type' => 'employees',
+                'auditable_id' => $lockedEmployee->id,
+                'before_data' => json_encode([
+                    'status' => $lockedEmployee->status,
+                    'user_id' => $lockedEmployee->user_id,
+                ], JSON_THROW_ON_ERROR),
+                'after_data' => json_encode([
+                    'status' => 'inactive',
+                    'user_id' => null,
+                    'reassigned_to' => $replacementId,
+                    'approval_requests_reassigned' => $assignedApprovalCount,
+                    'initiated_requests_cancelled' => $cancelledInitiatedCount,
+                    'backup_filename' => $backup['filename'],
+                ], JSON_THROW_ON_ERROR),
+                'ip_address' => $request->ip(),
+                'created_at' => now(),
             ]);
         }, 3);
+
+        $this->deleteCancelledApprovalAttachments($cancelledAttachmentPayloads);
+
+        if ($needsReassignment && $replacementUser && $assignedApprovalCount > 0) {
+            $notifications->notifyUser($companyId, $replacementId, (string) $replacementUser->email,
+                'approval_responsibility_reassigned', 'Approval responsibilities reassigned',
+                'You are the replacement approver for ' . ucwords(str_replace('_', ' ', (string) $responsibilityRole))
+                    . '. ' . $assignedApprovalCount . ' pending approval request(s) were assigned to your account.',
+                ['deletion_request_id' => $deletion, 'assigned_approval_requests' => $assignedApprovalCount]);
+        }
         $notifications->notifyRole($companyId, ['hr_hod'], 'employee_deletion_completed',
-            'Employee deletion request completed', 'The employee record was deactivated after a verified database backup. Historical records were retained.',
+            'Employee deletion request completed',
+            'The employee record was deactivated after a verified database backup. Its login link was removed and historical records were retained.',
             ['request_id' => $deletion, 'employee_id' => $employee->id, 'backup' => $backup['filename']]);
-        return back()->with('status', 'Verified database backup created. Employee access record was safely deactivated; historical records were retained.');
+
+        return back()->with('status', 'Verified database backup created. Employee access was deactivated, the login link was removed, and approval responsibilities were reassigned where required; historical records were retained.');
     }
+
 }

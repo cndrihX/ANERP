@@ -24,8 +24,8 @@ final class BranchAccessIsolationTest extends TestCase
 
     public function test_hr_workspace_and_employee_creation_are_limited_to_assigned_branch(): void
     {
-        [$user, $company, $branchA, $branchB] = $this->branchUser('hr_manager');
-        $this->allowDirectActionForTest($company->id, 'hr_manager', 'hr', 'people', 'create');
+        [$user, $company, $branchA, $branchB] = $this->branchUser('hr_hod');
+        $this->allowDirectActionForTest($company->id, 'hr_hod', 'hr', 'people', 'create');
         $employeeA = $this->employee($company, $branchA, 'EMP-A');
         $this->employee($company, $branchB, 'EMP-B');
 
@@ -44,6 +44,7 @@ final class BranchAccessIsolationTest extends TestCase
                 'employee_number' => 'EMP-FORCED-A',
                 'first_name' => 'Branch',
                 'last_name' => 'NewHire',
+                'department' => 'Human Resources',
                 'branch_id' => $branchB->id,
                 'base_salary' => 1200,
                 'pay_frequency' => 'monthly',

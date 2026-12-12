@@ -151,6 +151,7 @@ final class PayrollAccessAndPeriodTest extends TestCase
 
         $base=[
             'employee_number'=>'EMP-LINK-CREATE','first_name'=>'Linked','last_name'=>'Person',
+            'department'=>'Human Resources',
             'base_salary'=>2500,'pay_frequency'=>'monthly','tax_residency'=>'resident',
             'user_id'=>$foreignUser->id,
         ];

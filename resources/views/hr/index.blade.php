@@ -95,6 +95,12 @@
      @if($canUpdateEmployee)
      <details><summary class="cursor-pointer text-xs font-semibold text-blue-700">Edit employee</summary>
       <form method="POST" action="{{ route('hr.employees.update',$e->id) }}" class="mt-3 grid gap-2">@csrf @method('PATCH')
+       @php($currentLoginSelectable = !$e->user_id || $companyUsers->pluck('id')->contains($e->user_id))
+       @if($currentLoginSelectable)
+        <select name="user_id" class="rounded-lg bg-slate-100 p-2 text-xs"><option value="" @selected(!$e->user_id)>No login account</option>@foreach($companyUsers as $companyUser)<option value="{{ $companyUser->id }}" @selected((int) $e->user_id === (int) $companyUser->id)>{{ $companyUser->name }} — {{ $companyUser->email }}</option>@endforeach</select>
+       @else
+        <p class="rounded-lg bg-slate-50 p-2 text-xs text-slate-500">Existing linked login is outside your current assignable account scope; this update will leave the link unchanged.</p>
+       @endif
        <input name="first_name" value="{{ $e->first_name }}" required placeholder="First name" class="rounded-lg bg-slate-100 p-2 text-xs">
        <input name="last_name" value="{{ $e->last_name }}" required placeholder="Last name" class="rounded-lg bg-slate-100 p-2 text-xs">
        <input name="department" value="{{ $e->department }}" placeholder="Department" class="rounded-lg bg-slate-100 p-2 text-xs">

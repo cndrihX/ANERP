@@ -7,6 +7,9 @@ use App\Models\User;
 use App\Services\CompanyNotificationService;
 use App\Support\CompanyAuthorizer;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
+use Illuminate\Session\ArraySessionHandler;
+use Illuminate\Support\Str;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
@@ -35,12 +38,30 @@ final class ApprovalController extends Controller
         $role = (string) ($membership?->pivot?->role_code ?? '');
         if ($role === '' || (int) $row->initiator_user_id === (int) $request->user()->id) return false;
 
+        // Reassigned approvals are visible to the role but actionable only
+        // by the named replacement. Staged workflows can carry a separate
+        // assignee for each stage; this check also applies to Owner/Admin.
+        $stageRoles = $this->jsonArray($row->approval_stage_role_codes ?? null);
+        $stageIndex = max(0, (int) ($row->approval_stage_index ?? 0));
+        if ($stageRoles !== []) {
+            $stageAssignees = $this->jsonArray($row->approval_stage_assignee_user_ids ?? null);
+            $assignedReviewerId = (int) ($stageAssignees[(string) $stageIndex] ?? $stageAssignees[$stageIndex] ?? 0);
+        } else {
+            $assignedReviewerId = (int) ($row->assigned_reviewer_user_id ?? 0);
+        }
+        if ($assignedReviewerId > 0 && $assignedReviewerId !== (int) $request->user()->id) return false;
+
+        // Every configured stage requires a different person, even when the
+        // same role is deliberately repeated in the stage list.
+        $approvalHistory = $this->jsonArray($row->approval_history ?? null);
+        foreach ($approvalHistory as $entry) {
+            if ((int) ($entry['reviewer_user_id'] ?? 0) === (int) $request->user()->id) return false;
+        }
+
         // Ordered-stage policies are strict: even Owner/Admin cannot bypass a
         // configured approver in the queue. Add an administrator as a stage
         // explicitly when that is the intended control design.
-        $stageRoles = $this->jsonArray($row->approval_stage_role_codes ?? null);
         if ($stageRoles !== []) {
-            $stageIndex = max(0, (int) ($row->approval_stage_index ?? 0));
             $requiredRole = $stageRoles[$stageIndex] ?? null;
             return is_string($requiredRole)
                 && $role === $requiredRole
@@ -514,6 +535,8 @@ final class ApprovalController extends Controller
                     DB::table('approval_requests')->where('id', $row->id)->update([
                         'approval_history' => json_encode($history, JSON_THROW_ON_ERROR),
                         'approval_stage_index' => $nextIndex,
+                        // Assignment applies only to the stage being handed off.
+                        'assigned_reviewer_user_id' => null,
                         'reviewed_by' => $reviewer->id,
                         'decision_note' => $note['decision_note'] ?? null,
                         'updated_at' => now(),
@@ -569,36 +592,57 @@ final class ApprovalController extends Controller
 
                 try {
                     $files = $this->restoreStagedFiles($this->jsonArray($row->attachments ?? null), $temporaryPaths);
-                    $replay = Request::create($uri, $method, $fields, $request->cookies->all(), $files, $request->server->all());
-                    // Do not mutate the HOD's live session. Replay with an
-                    // isolated session snapshot proving the initiator had
-                    // completed MFA when the approval request was submitted.
-                    $replaySession = clone $request->session();
-                    if (!empty($row->initiator_mfa_verified_at)) {
-                        $replaySession->put('mfa_verified_user_id', (int) $actor->id);
-                    } else {
-                        $replaySession->forget('mfa_verified_user_id');
-                    }
-                    $replay->setLaravelSession($replaySession);
-                    $replay->attributes->set('approval_replay', true);
-                    if (!empty($row->initiator_mfa_verified_at)) {
-                        // Server-only attribute; never accepted from form/query input.
-                        $replay->attributes->set('approval_replay_mfa_verified_user_id', (int) $actor->id);
-                    }
-                    $replay->setUserResolver(static fn () => $actor);
-                    $replay->headers->set('Accept', 'application/json');
-                    $replay->headers->set('X-Requested-With', 'XMLHttpRequest');
+                    // Replay in a separate in-memory session. Cloning Laravel's
+                    // live session store still shares its backing session ID and
+                    // can overwrite the reviewing HOD's MFA/company state when
+                    // the nested kernel saves the session.
+                    $sessionManager = app('session');
+                    $originalSessionDriver = $sessionManager->getDefaultDriver();
+                    $replaySessionDriver = 'anerp_replay_' . Str::random(12);
 
+                    // SessionManager::extend() expects a SessionHandlerInterface.
+                    // It wraps that handler in its own Store; returning a Store
+                    // here causes Store(Store) and a TypeError in Laravel 13.
+                    // Keep driver selection, guard impersonation and nested
+                    // dispatch inside one finally block so even setup failures
+                    // cannot leak the replay driver or impersonated user.
                     $guard = Auth::guard();
                     $originalUser = $guard->user();
                     $originalRequest = $request;
-                    $guard->setUser($actor);
-                    if (method_exists($guard, 'setRequest')) $guard->setRequest($replay);
-
                     try {
+                        $sessionManager->extend(
+                            $replaySessionDriver,
+                            static fn () => new ArraySessionHandler((int) config('session.lifetime', 120))
+                        );
+                        $sessionManager->setDefaultDriver($replaySessionDriver);
+                        $replaySession = $sessionManager->driver($replaySessionDriver);
+                        $replaySession->setId(Str::random(40));
+                        $replaySession->start();
+                        $replaySession->put($request->session()->all());
+
+                        $replayCookies = $request->cookies->all();
+                        $replayCookies[$replaySession->getName()] = $replaySession->getId();
+                        $replay = Request::create($uri, $method, $fields, $replayCookies, $files, $request->server->all());
+                        $replay->setLaravelSession($replaySession);
+                        $replay->attributes->set('approval_replay', true);
+                        if (!empty($row->initiator_mfa_verified_at)) {
+                            // Server-only attribute; never accepted from form/query input.
+                            $replay->attributes->set('approval_replay_mfa_verified_user_id', (int) $actor->id);
+                        }
+                        $replay->setUserResolver(static fn () => $actor);
+                        $replay->headers->set('Accept', 'application/json');
+                        $replay->headers->set('X-Requested-With', 'XMLHttpRequest');
+
+                        $guard->setUser($actor);
+                        if (method_exists($guard, 'setRequest')) $guard->setRequest($replay);
+
+                        // StartSession resolves its store from the session manager,
+                        // so attaching a session to the Request alone is not enough.
+                        // The reviewer session remains untouched in the outer request.
                         $kernel = app(HttpKernel::class);
                         $response = $kernel->handle($replay);
                     } finally {
+                        $sessionManager->setDefaultDriver($originalSessionDriver);
                         $guard->setUser($originalUser);
                         if (method_exists($guard, 'setRequest')) $guard->setRequest($originalRequest);
                         app()->instance('request', $originalRequest);
@@ -692,13 +736,25 @@ final class ApprovalController extends Controller
                 $approvalResult = ['id' => (int) $row->id, 'target_id' => $targetId];
             }, 1);
         } catch (Throwable $exception) {
+            // Authorization and stale-state HTTP failures must not turn a
+            // perfectly good pending/approved request into execution_failed.
+            // In particular, a concurrent replay may have committed approval
+            // while this request was waiting for the row lock.
+            if ($exception instanceof HttpExceptionInterface) {
+                throw $exception;
+            }
+
             report($exception);
-            DB::table('approval_requests')->where('company_id', $this->companyId($request))->where('id', $approval)->update([
-                'status' => 'execution_failed',
-                'reviewed_by' => null,
-                'execution_error' => mb_substr($exception->getMessage(), 0, 4000),
-                'updated_at' => now(),
-            ]);
+            DB::table('approval_requests')
+                ->where('company_id', $this->companyId($request))
+                ->where('id', $approval)
+                ->whereIn('status', ['pending', 'execution_failed'])
+                ->update([
+                    'status' => 'execution_failed',
+                    'reviewed_by' => null,
+                    'execution_error' => mb_substr($exception->getMessage(), 0, 4000),
+                    'updated_at' => now(),
+                ]);
             DB::table('audit_events')->insert([
                 'company_id' => $this->companyId($request),
                 'user_id' => $reviewer->id,

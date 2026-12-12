@@ -6,6 +6,7 @@ use App\Models\Branch;
 use App\Models\Company;
 use App\Models\User;
 use App\Support\CompanyPermissionMap;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
@@ -117,6 +118,17 @@ final class CompanyRoleManagementTest extends TestCase
             'branch_id' => $branch->id,
             'is_active' => true,
         ]);
+        $hrHod = User::create([
+            'name' => 'HR HOD',
+            'email' => 'hr-hod-' . uniqid() . '@example.test',
+            'password' => 'test-password',
+        ]);
+        $hrHod->forceFill(['mfa_enabled_at' => now(), 'mfa_secret' => 'test-encrypted-secret'])->save();
+        $hrHod->companies()->attach($company->id, [
+            'role_code' => 'hr_hod',
+            'branch_id' => $branch->id,
+            'is_active' => true,
+        ]);
 
         $this->actingAs($hrManager)
             ->withSession($this->companySession($hrManager, $company))
@@ -132,7 +144,22 @@ final class CompanyRoleManagementTest extends TestCase
                 'pay_frequency' => 'monthly',
                 'tax_residency' => 'resident',
             ])
-            ->assertRedirect();
+            ->assertRedirect(route('approvals.index'))
+            ->assertSessionHasNoErrors();
+
+        $approval = DB::table('approval_requests')
+            ->where('company_id', $company->id)
+            ->where('initiator_user_id', $hrManager->id)
+            ->where('module_key', 'hr')
+            ->where('submodule_key', 'people')
+            ->where('action_key', 'create')
+            ->firstOrFail();
+
+        $this->actingAs($hrHod)
+            ->withSession($this->companySession($hrHod, $company))
+            ->post(route('approvals.approve', $approval->id))
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
 
         $this->assertDatabaseHas('employees', [
             'company_id' => $company->id,
@@ -213,6 +240,355 @@ final class CompanyRoleManagementTest extends TestCase
         self::assertFalse(CompanyPermissionMap::allows($roleCode, 'crud.hr.leave.read', (int) $company->id));
     }
 
+    public function test_custom_employee_creator_can_create_without_hr_manage_or_a_fixed_hr_role(): void
+    {
+        [$owner, $company, $branch] = $this->workspace();
+        DB::table('company_roles')->insert([
+            'company_id' => $company->id,
+            'role_code' => 'custom_hr_creator',
+            'name' => 'HR Employee Creator',
+            'description' => 'Independent employee create permission.',
+            'permissions' => json_encode(['crud.hr.people.read', 'crud.hr.people.create'], JSON_THROW_ON_ERROR),
+            'is_system' => false,
+            'is_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $creator = User::create([
+            'name' => 'HR Data Creator',
+            'email' => 'hr-data-creator-' . uniqid() . '@example.test',
+            'password' => 'test-password',
+        ]);
+        $creator->companies()->attach($company->id, [
+            'role_code' => 'custom_hr_creator',
+            'branch_id' => $branch->id,
+            'is_active' => true,
+        ]);
+        $hod = User::create([
+            'name' => 'HR Approver',
+            'email' => 'hr-approver-' . uniqid() . '@example.test',
+            'password' => 'test-password',
+        ]);
+        $hod->forceFill(['mfa_enabled_at' => now(), 'mfa_secret' => 'test-encrypted-secret'])->save();
+        $hod->companies()->attach($company->id, [
+            'role_code' => 'hr_hod',
+            'branch_id' => $branch->id,
+            'is_active' => true,
+        ]);
+
+        $employeeNumber = 'CUSTOM-HR-' . uniqid();
+        $this->actingAs($creator)
+            ->withSession($this->companySession($creator, $company))
+            ->get(route('hr.index'))
+            ->assertOk()
+            ->assertSee('Submit employee creation');
+
+        $this->post(route('hr.employees.store'), [
+            'employee_number' => $employeeNumber,
+            'first_name' => 'Granular',
+            'last_name' => 'Creator',
+            'department' => 'Human Resources',
+            'base_salary' => 900,
+            'pay_frequency' => 'monthly',
+            'tax_residency' => 'resident',
+        ])->assertRedirect(route('approvals.index'));
+
+        $approval = DB::table('approval_requests')->where('company_id', $company->id)
+            ->where('initiator_user_id', $creator->id)->where('module_key', 'hr')
+            ->where('submodule_key', 'people')->where('action_key', 'create')->firstOrFail();
+        self::assertSame('pending', $approval->status);
+
+        $this->actingAs($hod)
+            ->withSession($this->companySession($hod, $company))
+            ->post(route('approvals.approve', $approval->id))
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('employees', [
+            'company_id' => $company->id,
+            'employee_number' => $employeeNumber,
+            'first_name' => 'Granular',
+            'last_name' => 'Creator',
+            'user_id' => null,
+        ]);
+    }
+
+    public function test_employee_update_can_link_an_optional_company_login_account(): void
+    {
+        [$owner, $company, $branch] = $this->workspace();
+        $employeeNumber = 'HR-LINK-' . uniqid();
+
+        $this->actingAs($owner)
+            ->withSession($this->companySession($owner, $company))
+            ->post(route('hr.employees.store'), [
+                'employee_number' => $employeeNumber,
+                'first_name' => 'Unlinked',
+                'last_name' => 'Employee',
+                'department' => 'Operations',
+                'branch_id' => $branch->id,
+                'base_salary' => 800,
+                'pay_frequency' => 'monthly',
+                'tax_residency' => 'resident',
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $employeeId = (int) DB::table('employees')->where('company_id', $company->id)
+            ->where('employee_number', $employeeNumber)->value('id');
+        self::assertGreaterThan(0, $employeeId);
+
+        DB::table('company_roles')->insert([
+            'company_id' => $company->id,
+            'role_code' => 'custom_hr_editor',
+            'name' => 'HR Employee Editor',
+            'description' => 'Independent employee update permission.',
+            'permissions' => json_encode(['crud.hr.people.read', 'crud.hr.people.update'], JSON_THROW_ON_ERROR),
+            'is_system' => false,
+            'is_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $editor = User::create([
+            'name' => 'HR Editor',
+            'email' => 'hr-editor-' . uniqid() . '@example.test',
+            'password' => 'test-password',
+        ]);
+        $editor->companies()->attach($company->id, [
+            'role_code' => 'custom_hr_editor',
+            'branch_id' => $branch->id,
+            'is_active' => true,
+        ]);
+        $account = User::create([
+            'name' => 'Linked Staff Login',
+            'email' => 'linked-staff-' . uniqid() . '@example.test',
+            'password' => 'test-password',
+        ]);
+        $account->companies()->attach($company->id, [
+            'role_code' => 'hr_staff',
+            'branch_id' => $branch->id,
+            'is_active' => true,
+        ]);
+        $hod = User::create([
+            'name' => 'HR HOD Link Approver',
+            'email' => 'hr-hod-link-' . uniqid() . '@example.test',
+            'password' => 'test-password',
+        ]);
+        $hod->forceFill(['mfa_enabled_at' => now(), 'mfa_secret' => 'test-encrypted-secret'])->save();
+        $hod->companies()->attach($company->id, [
+            'role_code' => 'hr_hod',
+            'branch_id' => $branch->id,
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($editor)
+            ->withSession($this->companySession($editor, $company))
+            ->patch(route('hr.employees.update', $employeeId), [
+                'first_name' => 'Linked',
+                'user_id' => $account->id,
+            ])
+            ->assertRedirect(route('approvals.index'));
+
+        $approval = DB::table('approval_requests')->where('company_id', $company->id)
+            ->where('initiator_user_id', $editor->id)->where('module_key', 'hr')
+            ->where('submodule_key', 'people')->where('action_key', 'update')->firstOrFail();
+        $this->actingAs($hod)
+            ->withSession($this->companySession($hod, $company))
+            ->post(route('approvals.approve', $approval->id))
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('employees', [
+            'id' => $employeeId,
+            'user_id' => $account->id,
+            'first_name' => 'Linked',
+        ]);
+        $this->assertDatabaseHas('company_user', [
+            'company_id' => $company->id,
+            'user_id' => $account->id,
+            'role_code' => 'hr_staff',
+            'is_active' => true,
+        ]);
+    }
+
+    public function test_hr_hod_deletion_request_requires_explicit_delete_permission_and_respects_branch(): void
+    {
+        [$owner, $company, $branch] = $this->workspace();
+        $hod = User::create([
+            'name' => 'HR HOD Offboarding',
+            'email' => 'hr-hod-offboard-' . uniqid() . '@example.test',
+            'password' => 'test-password',
+        ]);
+        $hod->companies()->attach($company->id, [
+            'role_code' => 'hr_hod',
+            'branch_id' => $branch->id,
+            'is_active' => true,
+        ]);
+        DB::table('company_user_permissions')->insert([
+            'company_id' => $company->id,
+            'user_id' => $hod->id,
+            'permission_code' => 'crud.hr.people.delete',
+            'effect' => 'allow',
+            'granted_by' => $owner->id,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $employeeId = DB::table('employees')->insertGetId([
+            'company_id' => $company->id,
+            'employee_number' => 'OFFBOARD-' . uniqid(),
+            'first_name' => 'Branch',
+            'last_name' => 'Employee',
+            'department' => 'Operations',
+            'branch_id' => $branch->id,
+            'base_salary' => 700,
+            'pay_frequency' => 'monthly',
+            'tax_residency' => 'resident',
+            'status' => 'active',
+            'currency' => 'PGK',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $this->actingAs($hod)
+            ->withSession($this->companySession($hod, $company))
+            ->post(route('company.governance.employees.deletion.request', $employeeId))
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('company_employee_deletion_requests', [
+            'company_id' => $company->id,
+            'employee_id' => $employeeId,
+            'requested_by' => $hod->id,
+            'status' => 'pending_admin',
+        ]);
+        $this->assertDatabaseHas('employees', [
+            'id' => $employeeId,
+            'status' => 'active',
+        ]);
+    }
+
+
+    public function test_company_admin_offboarding_reassigns_pending_approval_and_unlinks_employee_login(): void
+    {
+        [$owner, $company, $branch] = $this->workspace();
+        $target = User::create([
+            'name' => 'Departing HR HOD',
+            'email' => 'departing-hod-' . uniqid() . '@example.test',
+            'password' => 'test-password',
+        ]);
+        $target->companies()->attach($company->id, [
+            'role_code' => 'hr_hod', 'branch_id' => $branch->id, 'is_active' => true,
+        ]);
+        $replacement = User::create([
+            'name' => 'Replacement HR HOD',
+            'email' => 'replacement-hod-' . uniqid() . '@example.test',
+            'password' => 'test-password',
+        ]);
+        $replacement->companies()->attach($company->id, [
+            'role_code' => 'hr_hod', 'branch_id' => $branch->id, 'is_active' => true,
+        ]);
+        $initiator = User::create([
+            'name' => 'HR Manager Requester',
+            'email' => 'hr-manager-requester-' . uniqid() . '@example.test',
+            'password' => 'test-password',
+        ]);
+        $initiator->companies()->attach($company->id, [
+            'role_code' => 'hr_manager', 'branch_id' => $branch->id, 'is_active' => true,
+        ]);
+
+        $employeeId = DB::table('employees')->insertGetId([
+            'company_id' => $company->id,
+            'user_id' => $target->id,
+            'employee_number' => 'OFFBOARD-LINK-' . uniqid(),
+            'first_name' => 'Departing',
+            'last_name' => 'HOD',
+            'department' => 'Human Resources',
+            'branch_id' => $branch->id,
+            'base_salary' => 1200,
+            'pay_frequency' => 'monthly',
+            'tax_residency' => 'resident',
+            'status' => 'active',
+            'currency' => 'PGK',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $deletionId = DB::table('company_employee_deletion_requests')->insertGetId([
+            'company_id' => $company->id,
+            'employee_id' => $employeeId,
+            'target_user_id' => $target->id,
+            'requested_by' => $initiator->id,
+            'status' => 'pending_admin',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $approvalId = DB::table('approval_requests')->insertGetId([
+            'company_id' => $company->id,
+            'initiator_user_id' => $initiator->id,
+            'initiator_name' => $initiator->name,
+            'initiator_email' => $initiator->email,
+            'initiator_role_code' => 'hr_manager',
+            'module_key' => 'hr',
+            'submodule_key' => 'people',
+            'action_key' => 'create',
+            'route_name' => 'hr.employees.store',
+            'request_method' => 'POST',
+            'request_uri' => '/hr/employees',
+            'payload_encrypted' => Crypt::encryptString('{}'),
+            'approver_role_codes' => json_encode(['hr_hod'], JSON_THROW_ON_ERROR),
+            'status' => 'pending',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $backupPath = tempnam(sys_get_temp_dir(), 'anerp-test-backup-');
+        file_put_contents($backupPath, 'verified database backup test fixture');
+        $backupService = \Mockery::mock(\App\Services\DatabaseBackupService::class);
+        $backupService->shouldReceive('backup')->once()->andReturn([
+            'filename' => 'anerp-test-backup.dump',
+            'path' => $backupPath,
+        ]);
+        $this->instance(\App\Services\DatabaseBackupService::class, $backupService);
+
+        $notifications = \Mockery::mock(\App\Services\CompanyNotificationService::class);
+        $notifications->shouldReceive('notifyUser')->once();
+        $notifications->shouldReceive('notifyRole')->once();
+        $this->instance(\App\Services\CompanyNotificationService::class, $notifications);
+
+        try {
+            $this->actingAs($owner)
+                ->withSession($this->companySession($owner, $company))
+                ->post(route('company.governance.employees.deletion.decide', $deletionId), [
+                    'decision' => 'approve',
+                    'reassigned_to' => $replacement->id,
+                ])
+                ->assertRedirect()
+                ->assertSessionHasNoErrors();
+        } finally {
+            @unlink($backupPath);
+        }
+
+        $this->assertDatabaseHas('employees', [
+            'id' => $employeeId,
+            'user_id' => null,
+            'status' => 'inactive',
+        ]);
+        $this->assertDatabaseHas('company_user', [
+            'company_id' => $company->id,
+            'user_id' => $target->id,
+            'is_active' => false,
+        ]);
+        $this->assertDatabaseHas('approval_requests', [
+            'id' => $approvalId,
+            'status' => 'pending',
+            'assigned_reviewer_user_id' => $replacement->id,
+        ]);
+        $this->assertDatabaseHas('company_employee_deletion_requests', [
+            'id' => $deletionId,
+            'status' => 'executed',
+            'reassigned_to' => $replacement->id,
+        ]);
+    }
+
     public function test_hr_staff_with_only_employee_read_cannot_open_leave_or_attendance(): void
     {
         [$owner, $company, $branch] = $this->workspace();
@@ -248,6 +624,21 @@ final class CompanyRoleManagementTest extends TestCase
         self::assertTrue($policies->shouldQueue((int) $company->id, 'hr_manager', 'hr', 'people', 'update'));
         self::assertFalse($policies->shouldQueue((int) $company->id, 'hr_hod', 'hr', 'people', 'update'));
         self::assertSame(['hr_hod'], $policies->approverRoles((int) $company->id, 'hr', 'people', 'update'));
+    }
+
+    public function test_explicit_multi_stage_policy_cannot_be_bypassed_by_a_direct_hr_hod_role(): void
+    {
+        [$owner, $company] = $this->workspace();
+        $policies = app(\App\Services\CompanyApprovalPolicyService::class);
+        $policies->policyFor((int) $company->id, 'hr', 'people', 'create');
+        DB::table('company_approval_policies')->where('company_id', $company->id)
+            ->where('module_key', 'hr')->where('submodule_key', 'people')->where('action_key', 'create')
+            ->update([
+                'approval_required' => false,
+                'approval_stage_role_codes' => json_encode(['hr_hod', 'hr_payroll_hod'], JSON_THROW_ON_ERROR),
+            ]);
+
+        self::assertTrue($policies->shouldQueue((int) $company->id, 'hr_hod', 'hr', 'people', 'create'));
     }
 
     public function test_builtin_owner_and_admin_security_profiles_cannot_be_edited(): void

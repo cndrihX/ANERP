@@ -68,7 +68,7 @@ final class CompanyPermissionMapTest extends TestCase
         self::assertTrue(CompanyPermissionMap::allows('payroll_manager', 'payroll.create'));
         self::assertFalse(CompanyPermissionMap::allows('payroll_manager', 'payroll.approve'));
 
-        self::assertTrue(CompanyPermissionMap::allows('it_manager', 'roles.manage'));
+        self::assertFalse(CompanyPermissionMap::allows('it_manager', 'roles.manage'));
         self::assertTrue(CompanyPermissionMap::allows('it_manager', 'company.settings.manage'));
         self::assertFalse(CompanyPermissionMap::allows('it_manager', 'finance.post'));
         self::assertFalse(CompanyPermissionMap::allows('it_manager', 'payroll.approve'));

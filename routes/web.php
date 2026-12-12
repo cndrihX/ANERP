@@ -72,12 +72,16 @@ use App\Http\Controllers\CompanyHelpController;
 use Illuminate\Support\Facades\Route;
 
 // Mobile barcode scanner API. Device requests use short-lived, revocable bearer credentials.
+$scannerManagementMiddleware = [
+    'auth', EnsureCompanyAccess::class, EnforceCompanySessionLimit::class,
+    EnsureMfaVerified::class, EnsureLicenseActive::class,
+];
 Route::get('/api/v1/scanner/devices', [BarcodeScannerApiController::class, 'devices'])
-    ->middleware(['auth', 'throttle:30,1'])->name('api.scanner.devices.index');
+    ->middleware([...$scannerManagementMiddleware, 'throttle:30,1'])->name('api.scanner.devices.index');
 Route::post('/api/v1/scanner/devices', [BarcodeScannerApiController::class, 'issue'])
-    ->middleware(['auth', 'throttle:10,1'])->name('api.scanner.devices.issue');
+    ->middleware([...$scannerManagementMiddleware, 'throttle:10,1'])->name('api.scanner.devices.issue');
 Route::delete('/api/v1/scanner/devices/{device}', [BarcodeScannerApiController::class, 'revoke'])
-    ->middleware(['auth', 'throttle:10,1'])->whereNumber('device')->name('api.scanner.devices.revoke');
+    ->middleware([...$scannerManagementMiddleware, 'throttle:10,1'])->whereNumber('device')->name('api.scanner.devices.revoke');
 Route::get('/api/v1/scanner/barcodes/{barcode}', [BarcodeScannerApiController::class, 'lookup'])
     ->middleware('throttle:120,1')->where('barcode', '[A-Za-z0-9_-]+')->name('api.scanner.barcodes.lookup');
 Route::post('/api/v1/scanner/stock-counts/{stockCount}/scans', [BarcodeScannerApiController::class, 'scan'])
