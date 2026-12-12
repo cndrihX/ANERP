@@ -11,14 +11,35 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
-use Symfony\Component\HttpKernel\Exception\HttpException;
 
 final class BarcodeScannerApiController extends Controller
 {
+    private function assertScannerEnabled(int $companyId): void
+    {
+        $raw = DB::table('company_system_settings')->where('company_id', $companyId)->value('settings');
+        $settings = is_array($raw) ? $raw : (json_decode((string) $raw, true) ?: []);
+        $business = $settings['business'] ?? [];
+        abort_unless(!empty($business['barcode_enabled']) && !empty($business['mobile_stocktake_enabled']),
+            409, 'Enable barcode scanning and mobile stocktake in Company System Settings before using scanner devices.');
+    }
+
+    public function devices(Request $request): JsonResponse
+    {
+        CompanyAuthorizer::requirePermission($request, 'inventory.barcode.manage');
+        $companyId = CompanyAuthorizer::activeCompanyId($request);
+        $devices = DB::table('scanner_device_tokens as t')
+            ->join('warehouses as w', 'w.id', '=', 't.warehouse_id')
+            ->where('t.company_id', $companyId)
+            ->select('t.id', 't.name', 't.branch_id', 't.warehouse_id', 'w.name as warehouse_name',
+                't.last_used_at', 't.expires_at', 't.revoked_at', 't.created_at')
+            ->orderByDesc('t.created_at')->limit(100)->get();
+        return response()->json(['devices' => $devices]);
+    }
     public function issue(Request $request): JsonResponse
     {
         CompanyAuthorizer::requirePermission($request, 'inventory.barcode.manage');
         $companyId = CompanyAuthorizer::activeCompanyId($request);
+        $this->assertScannerEnabled($companyId);
         $branchId = CompanyAuthorizer::activeBranchId($request);
         $data = $request->validate([
             'name' => ['required', 'string', 'min:3', 'max:120'],
@@ -72,6 +93,7 @@ final class BarcodeScannerApiController extends Controller
             ->first();
 
         abort_unless($device, 401, 'Scanner device token is invalid, expired or revoked.');
+        $this->assertScannerEnabled((int) $device->company_id);
         abort_unless(CompanyPermissionMap::allows((string) $device->role_code, 'inventory.barcode.manage', (int) $device->company_id),
             403, 'The linked user no longer has barcode-scanning permission.');
 
