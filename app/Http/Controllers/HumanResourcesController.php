@@ -25,6 +25,8 @@ class HumanResourcesController extends Controller
         $showAttendance = $section === 'attendance';
         $companyId = CompanyAuthorizer::activeCompanyId($request);
         $branchId = CompanyAuthorizer::activeBranchId($request);
+        $departments = CompanyDepartmentCatalog::all();
+        $roles = CompanyRoleService::definitions((int) $companyId);
 
         // Employee records and login memberships are separate. Resolve the
         // current company role for every selectable login so HR can link an
@@ -80,6 +82,8 @@ class HumanResourcesController extends Controller
                 ->whereDate('work_date', today())->latest()->get() : collect(),
             'company' => Company::findOrFail($companyId),
             'companyUsers' => $companyUsers,
+            'departments' => $departments,
+            'departmentRoles' => $roles,
             'section' => $section,
             'showPeople' => $showPeople,
             'showLeave' => $showLeave,
@@ -119,7 +123,8 @@ class HumanResourcesController extends Controller
             'branch_id' => $branchId !== null
                 ? ['nullable']
                 : ['nullable', 'integer', Rule::exists('branches', 'id')->where(fn ($q) => $q->where('company_id', $companyId)->where('is_active', true))],
-            'department' => 'nullable|string|max:120',
+            'department_code' => ['required', 'string', Rule::in(array_keys(CompanyDepartmentCatalog::all()))],
+            'company_role_code' => ['required', 'string', Rule::in(CompanyRoleService::roleCodes((int) $companyId))],
             'job_title' => 'nullable|string|max:120',
             'employment_type' => 'nullable|string|max:40',
             'hire_date' => 'nullable|date',
@@ -135,10 +140,25 @@ class HumanResourcesController extends Controller
             'superannuation_member_number' => 'nullable|string|max:100',
         ]);
 
+        $departmentCode = (string) $data['department_code'];
+        $roleCode = (string) $data['company_role_code'];
+        if (!CompanyDepartmentCatalog::roleBelongsToDepartment((int) $companyId, $roleCode, $departmentCode)) {
+            throw ValidationException::withMessages(['company_role_code' => 'Choose a role that belongs to the selected department.']);
+        }
+
+        $actorMembership = $request->user()->companies()->where('companies.id', $companyId)->wherePivot('is_active', true)->first();
+        $actorRoleCode = (string) ($actorMembership?->pivot?->role_code ?? '');
+        if ($actorRoleCode === '' || !CompanyRoleService::canDelegateRole((int) $companyId, $actorRoleCode, $roleCode)) {
+            abort(403, 'Your company role cannot assign the selected employee role. Ask a Company Owner or Administrator to delegate it.');
+        }
+
         if ($branchId !== null) {
             $data['branch_id'] = $branchId;
         }
         $data['company_id'] = $companyId;
+        $data['department'] = CompanyDepartmentCatalog::label($departmentCode);
+        $data['department_code'] = $departmentCode;
+        $data['company_role_code'] = $roleCode;
         $data['currency'] = 'PGK';
         $data['status'] = 'active';
         $data['user_id'] = $data['user_id'] ?? null;
@@ -147,7 +167,18 @@ class HumanResourcesController extends Controller
         $data['superannuation_opt_in'] = $request->boolean('superannuation_opt_in');
         $data['superannuation_exempt'] = $request->boolean('superannuation_exempt');
 
-        DB::transaction(function () use ($data): void {
+        DB::transaction(function () use ($data, $companyId, $roleCode): void {
+            if (!empty($data['user_id'])) {
+                $membership = DB::table('company_user')
+                    ->where('company_id', $companyId)
+                    ->where('user_id', $data['user_id'])
+                    ->where('is_active', true)
+                    ->lockForUpdate()
+                    ->first();
+                abort_unless($membership, 422, 'The selected login is no longer an active member of this company.');
+                DB::table('company_user')->where('company_id', $companyId)->where('user_id', $data['user_id'])
+                    ->update(['role_code' => $roleCode, 'updated_at' => now()]);
+            }
             Employee::create($data);
         }, 3);
 
@@ -170,7 +201,8 @@ class HumanResourcesController extends Controller
             'last_name' => 'sometimes|required|string|max:100',
             'email' => 'sometimes|nullable|email|max:255',
             'phone' => 'sometimes|nullable|string|max:50',
-            'department' => 'sometimes|nullable|string|max:120',
+            'department_code' => ['sometimes', 'required', 'string', Rule::in(array_keys(CompanyDepartmentCatalog::all()))],
+            'company_role_code' => ['sometimes', 'required', 'string', Rule::in(CompanyRoleService::roleCodes((int) $companyId))],
             'job_title' => 'sometimes|nullable|string|max:120',
             'employment_type' => 'sometimes|nullable|string|max:40',
             'hire_date' => 'sometimes|nullable|date',
@@ -190,11 +222,32 @@ class HumanResourcesController extends Controller
             if ($request->has($booleanField)) $data[$booleanField] = $request->boolean($booleanField);
         }
 
-        DB::transaction(function () use ($companyId, $branchId, $employee, $data): void {
+        $departmentCode = (string) ($data['department_code'] ?? $record->department_code ?? CompanyDepartmentCatalog::normaliseLegacy($record->department));
+        $roleCode = (string) ($data['company_role_code'] ?? $record->company_role_code ?? '');
+        if ($departmentCode === '' || $roleCode === '' || !CompanyDepartmentCatalog::roleBelongsToDepartment((int) $companyId, $roleCode, $departmentCode)) {
+            throw ValidationException::withMessages(['company_role_code' => 'Choose an employee role that belongs to the selected department.']);
+        }
+        $actorMembership = $request->user()->companies()->where('companies.id', $companyId)->wherePivot('is_active', true)->first();
+        $actorRoleCode = (string) ($actorMembership?->pivot?->role_code ?? '');
+        if ($actorRoleCode === '' || !CompanyRoleService::canDelegateRole((int) $companyId, $actorRoleCode, $roleCode)) {
+            abort(403, 'Your company role cannot assign the selected employee role.');
+        }
+        $data['department_code'] = $departmentCode;
+        $data['company_role_code'] = $roleCode;
+        $data['department'] = CompanyDepartmentCatalog::label($departmentCode);
+
+        DB::transaction(function () use ($companyId, $branchId, $employee, $data, $record, $roleCode): void {
             $locked = Employee::where('company_id', $companyId)
                 ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
                 ->lockForUpdate()
                 ->findOrFail($employee);
+            if ($locked->user_id) {
+                $membership = DB::table('company_user')->where('company_id', $companyId)
+                    ->where('user_id', $locked->user_id)->where('is_active', true)->lockForUpdate()->first();
+                abort_unless($membership, 409, 'The linked company login is no longer active.');
+                DB::table('company_user')->where('company_id', $companyId)->where('user_id', $locked->user_id)
+                    ->update(['role_code' => $roleCode, 'updated_at' => now()]);
+            }
             $locked->fill($data);
             $locked->save();
         }, 3);
