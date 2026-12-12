@@ -432,7 +432,7 @@ final class CompanyGovernanceController extends Controller
         // The verified full-database snapshot protects payroll, audit, ledger,
         // inventory and all employee-linked records before any account action.
         $backup = $backups->backup('pre-employee-deletion request #' . $deletion);
-        DB::transaction(function () use ($companyId, $deletion, $row, $employee, $request, $data, $backup): void {
+        DB::transaction(function () use ($companyId, $deletion, $row, $employee, $request, $data, $backup, $responsibilityRole): void {
             $locked = DB::table('company_employee_deletion_requests')->where('id', $deletion)->lockForUpdate()->first();
             abort_unless($locked && $locked->status === 'pending_admin', 409);
             // Keep the employee row and all historical payroll/audit references.
