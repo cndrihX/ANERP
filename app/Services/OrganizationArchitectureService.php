@@ -186,8 +186,8 @@ final class OrganizationArchitectureService
                     $id=DB::table('company_cost_centers')->insertGetId($values+['company_id'=>$companyId,'created_by'=>$userId,'created_at'=>now()]);
                     $manifest['created'][]=['type'=>$type,'code'=>$code,'id'=>$id];
                 }
-            } else {
-                $manifest['deferred'][]=['type'=>$type,'node'=>$node['id'],'reason'=>'Existing operational entities and protected user/role assignments are linked in a later compiler stage; no existing records were changed.'];
+            } elseif (!in_array($type, ['role','employee','user'], true)) {
+                $manifest['deferred'][]=['type'=>$type,'node'=>$node['id'],'reason'=>'This node type is preserved in the version snapshot but has no compiler mapping yet.'];
             }
         }
         $this->compileAssignments($companyId, $userId, $graph, $nodeIds, $manifest);
@@ -278,15 +278,15 @@ final class OrganizationArchitectureService
                 if (!\\App\\Support\\CompanyRoleService::canDelegateRole($companyId,$actorRole,$roleCode)) {
                     throw ValidationException::withMessages(['graph'=>"The publishing user cannot delegate role {$roleCode}."]);
                 }
-                $branchId = $edge['data']['branch_id'] ?? $employee->branch_id;
+                $existingMembership = DB::table('company_user')->where('company_id',$companyId)->where('user_id',$employee->user_id)->first();
+                $branchId = $edge['data']['branch_id'] ?? $employee->branch_id ?? $existingMembership?->branch_id;
                 if ($branchId !== null && !DB::table('branches')->where('company_id',$companyId)->where('id',$branchId)->exists()) {
                     throw ValidationException::withMessages(['graph'=>'Membership branch scope is outside the active company.']);
                 }
-                $existingMembership = DB::table('company_user')->where('company_id',$companyId)->where('user_id',$employee->user_id)->first();
-                if ($existingMembership && $existingMembership->branch_id !== null && $branchId !== null
-                    && (int)$existingMembership->branch_id !== (int)$branchId
-                    && !in_array($actorRole,['owner','admin'],true)) {
-                    throw ValidationException::withMessages(['graph'=>'Changing an existing membership branch requires owner or admin authority.']);
+                if ($existingMembership && !in_array($actorRole,['owner','admin'],true)
+                    && (($existingMembership->branch_id === null && $branchId !== null)
+                        || ($existingMembership->branch_id !== null && (int)$existingMembership->branch_id !== (int)$branchId))) {
+                    throw ValidationException::withMessages(['graph'=>'Changing or widening an existing membership branch scope requires owner or admin authority.']);
                 }
                 DB::table('company_user')->updateOrInsert(
                     ['company_id'=>$companyId,'user_id'=>$employee->user_id],
