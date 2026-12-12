@@ -28,3 +28,9 @@ This release introduces the first governed implementation layer for HR and compa
 ## Verification requirements
 
 The GitHub Actions workflows are the intended verification gate for PHP syntax, PostgreSQL migrations, tests, container build, dependency audit, secret scan and container scan. A run with no assigned runner and no executed steps is not a passing test. External printer, SMTP, ESXi and customer acceptance still require real environment tests.
+
+## Account archive relationship discovery
+
+The account archive now recognises additional integer user-attribution columns without SQL foreign keys (including performed/completed/cancelled/reversed/signed/checked/counted/executed-by naming patterns). Employee-owned child records can also be discovered through integer `worker_id`, `personnel_id` and `team_member_id` columns in addition to `employee_id` and `staff_id`.
+
+Rows in tables without a company key are still included only when their employee reference matches employee IDs belonging to the target company. The archive manifest records the detected relationship columns so restore can relink captured user-attribution fields to the newly recreated, restricted account. Heuristic naming is not a substitute for a schema-specific relationship inventory; non-standard references must be reviewed against the live application schema before customer offboarding.

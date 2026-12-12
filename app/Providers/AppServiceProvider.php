@@ -78,6 +78,9 @@ class AppServiceProvider extends ServiceProvider
                     'query_count' => 0,
                     'total_time_ms' => 0.0,
                     'fingerprints' => [],
+                    'binding_fingerprints' => [],
+                    'connection_names' => [],
+                    'transaction_levels' => [],
                 ];
             }
             $writes[$key]['query_count']++;
@@ -88,6 +91,24 @@ class AppServiceProvider extends ServiceProvider
             $fingerprint = hash('sha256', preg_replace('/\\s+/', ' ', trim($query->sql)) ?: $query->sql);
             if (count($writes[$key]['fingerprints']) < 5 && !in_array($fingerprint, $writes[$key]['fingerprints'], true)) {
                 $writes[$key]['fingerprints'][] = $fingerprint;
+            }
+
+            // Bind values can contain payroll, personal or authentication data.
+            // Store only a one-way fingerprint; never persist raw SQL bindings.
+            $bindingFingerprint = hash('sha256', serialize($query->bindings));
+            if (count($writes[$key]['binding_fingerprints']) < 5
+                && !in_array($bindingFingerprint, $writes[$key]['binding_fingerprints'], true)) {
+                $writes[$key]['binding_fingerprints'][] = $bindingFingerprint;
+            }
+            $connectionName = (string) ($query->connectionName ?? 'default');
+            if (count($writes[$key]['connection_names']) < 5
+                && !in_array($connectionName, $writes[$key]['connection_names'], true)) {
+                $writes[$key]['connection_names'][] = $connectionName;
+            }
+            $transactionLevel = (int) $query->connection->transactionLevel();
+            if (count($writes[$key]['transaction_levels']) < 5
+                && !in_array($transactionLevel, $writes[$key]['transaction_levels'], true)) {
+                $writes[$key]['transaction_levels'][] = $transactionLevel;
             }
             $request->attributes->set('anerp.audit.database_write_attempts', $writes);
         });
