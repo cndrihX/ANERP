@@ -5,9 +5,9 @@ namespace App\Support;
 /**
  * Company role matrix for the on-premises ANERP workspace.
  *
- * Approvals and postings deliberately remain role-based. Company administrators
- * can grant additional module access to a named user, but cannot grant the
- * protected approval permissions through a per-user override.
+ * Department role profiles carry scoped CRUD and approval permissions.
+ * Approval policies may name specific active employees, but the selected user
+ * must still hold the relevant module approval permission through their role.
  */
 final class CompanyPermissionMap
 {
