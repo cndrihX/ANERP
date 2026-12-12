@@ -96,6 +96,18 @@ return new class extends Migration {
             $table->index(['company_id', 'is_active'], 'company_printers_active_idx');
         });
 
+        Schema::create('company_user_sessions', function (Blueprint $table): void {
+            $table->id();
+            $table->foreignId('company_id')->constrained()->cascadeOnDelete();
+            $table->foreignId('user_id')->constrained('users')->cascadeOnDelete();
+            $table->string('session_id', 160);
+            $table->timestamp('last_activity')->useCurrent();
+            $table->timestamp('revoked_at')->nullable();
+            $table->timestamps();
+            $table->unique(['company_id', 'user_id', 'session_id'], 'company_user_sessions_unique');
+            $table->index(['company_id', 'user_id', 'revoked_at', 'last_activity'], 'company_user_sessions_active_idx');
+        });
+
         Schema::create('company_user_session_policies', function (Blueprint $table): void {
             $table->id();
             $table->foreignId('company_id')->constrained()->cascadeOnDelete();
@@ -151,6 +163,7 @@ return new class extends Migration {
         Schema::dropIfExists('company_employee_deletion_requests');
         Schema::dropIfExists('company_product_change_requests');
         Schema::dropIfExists('company_user_session_policies');
+        Schema::dropIfExists('company_user_sessions');
         Schema::dropIfExists('company_printers');
         Schema::dropIfExists('company_record_attachments');
         Schema::dropIfExists('company_customization_requests');
