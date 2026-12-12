@@ -7,7 +7,13 @@ use Illuminate\Support\Facades\Schema;
 return new class extends Migration {
     public function up(): void
     {
-        Schema::table('products', function (Blueprint $table): void {\n            if (!Schema::hasColumn('products', 'fee')) {\n                $table->decimal('fee', 18, 4)->default(0);\n            }\n        });\n\n        Schema::table('employees', function (Blueprint $table): void {
+        Schema::table('products', function (Blueprint $table): void {
+            if (!Schema::hasColumn('products', 'fee')) {
+                $table->decimal('fee', 18, 4)->default(0);
+            }
+        });
+
+        Schema::table('employees', function (Blueprint $table): void {
             if (!Schema::hasColumn('employees', 'custom_fields')) {
                 $table->jsonb('custom_fields')->nullable();
             }
