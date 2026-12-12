@@ -10,7 +10,7 @@ class ProductController extends Controller {
  public function index(Request $request) {
   CompanyAuthorizer::requirePermission($request,'inventory.view'); $companyId=CompanyAuthorizer::activeCompanyId($request);
   $products=Product::with('barcodeAliases')->where('company_id',$companyId)->orderBy('name')->paginate(25);
-  return view('inventory.products.index',['products'=>$products,'company'=>$request->attributes->get('activeCompany')]);
+  return view('inventory.products.index',['products'=>$products,'company'=>$request->attributes->get('activeCompany'),'canManageBarcodes'=>CompanyAuthorizer::hasPermission($request,'inventory.barcode.manage')]);
  }
  public function store(Request $request) {
   CompanyAuthorizer::requirePermission($request,'inventory.manage'); $companyId=CompanyAuthorizer::activeCompanyId($request);
@@ -22,6 +22,10 @@ class ProductController extends Controller {
    'weight_kg'=>['nullable','numeric','gt:0'],'volume_m3'=>['nullable','numeric','gt:0'],'track_stock'=>['sometimes','boolean'],
   ]);
   $primary=trim((string)($data['barcode']??''));
+  if (($primary !== '' || trim((string)($data['barcode_aliases']??'')) !== '')
+      && !CompanyAuthorizer::hasPermission($request,'inventory.barcode.manage')) {
+   abort(403,'Your role does not grant barcode creation or management.');
+  }
   $aliases=preg_split('/[\r\n,;]+/',(string)($data['barcode_aliases']??''),-1,PREG_SPLIT_NO_EMPTY);
   $codes=array_values(array_filter(array_map('trim',array_merge($primary!==''?[$primary]:[],$aliases))));
   if(count($codes)>21) throw ValidationException::withMessages(['barcode_aliases'=>'A product can have one primary barcode and up to 20 additional aliases.']);
@@ -42,7 +46,7 @@ class ProductController extends Controller {
   });
   return redirect()->route('inventory.products.index')->with('status','Product created with '.count($codes).' barcode identifier(s).');
  }
- public function update(Request $request, Product $product) {
+ public function update(Request $request, Product $product, CompanyNotificationService $notifications) {
   CompanyAuthorizer::requirePermission($request,'inventory.manage');
   $companyId=CompanyAuthorizer::activeCompanyId($request);
   abort_unless((int)$product->company_id===$companyId,404);
@@ -52,7 +56,7 @@ class ProductController extends Controller {
    'name'=>['required','string','max:255'],
    'unit'=>['required','string','max:30'],
    'standard_cost'=>['required','numeric','min:0'],
-   'selling_price'=>['required','numeric','min:0'],
+   'selling_price'=>['required','numeric','min:0'],\n   'fee'=>['nullable','numeric','min:0'],
    'weight_kg'=>['nullable','numeric','gt:0'],
    'volume_m3'=>['nullable','numeric','gt:0'],
    'track_stock'=>['sometimes','boolean'],
@@ -60,9 +64,22 @@ class ProductController extends Controller {
   ]);
   $data['track_stock']=$request->boolean('track_stock');
   $data['is_active']=$request->boolean('is_active');
+  $pricingChanged = (string) $data['sku'] !== (string) $product->sku
+      || (float) $data['selling_price'] !== (float) $product->selling_price
+      || (array_key_exists('fee', $data) && (float) $data['fee'] !== (float) ($product->fee ?? 0));
+  $request->merge([
+      'sku' => $data['sku'],
+      'selling_price' => $data['selling_price'],
+      'fee' => $data['fee'] ?? ($product->fee ?? 0),
+  ]);
+  unset($data['sku'], $data['selling_price'], $data['fee']);
   $product->fill($data)->save();
 
-  return redirect()->route('inventory.products.index')->with('status','Product catalogue details updated.');
+  if ($pricingChanged) {
+      return app(CompanyGovernanceController::class)->requestProductChange($request, (int) $product->id, $notifications);
+  }
+
+  return redirect()->route('inventory.products.index')->with('status','Product details updated. SKU, price and fee are changed only after HOD approval.');
  }
 
  private static function validGtin(string $value): bool {
