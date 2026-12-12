@@ -210,7 +210,7 @@ final class OrganizationArchitectureService
             $existing = DB::table('company_roles')->where('company_id',$companyId)->where('role_code',$code)->first();
             $permissions = array_values(array_unique(array_filter($data['permissions'] ?? [], 'is_string')));
             foreach ($permissions as $permission) {
-                if (!\\App\\Support\\CompanyPermissionMap::isKnownPermission($permission)) {
+                if (!\App\Support\CompanyPermissionMap::isKnownPermission($permission)) {
                     throw ValidationException::withMessages(['graph'=>"Role {$code} contains an unknown permission: {$permission}."]);
                 }
             }
@@ -235,7 +235,7 @@ final class OrganizationArchitectureService
                      'updated_at'=>now(),'created_at'=>$existing->created_at ?? now()]
                 );
             }
-            if (!\\App\\Support\\CompanyRoleService::canDelegateRole($companyId,$actorRole,$code)) {
+            if (!\App\Support\CompanyRoleService::canDelegateRole($companyId,$actorRole,$code)) {
                 throw ValidationException::withMessages(['graph'=>"Role {$code} exceeds the publishing user's delegation authority."]);
             }
             $manifest['updated'][]=['type'=>'role','role_code'=>$code];
@@ -275,7 +275,7 @@ final class OrganizationArchitectureService
             } elseif (($target['type'] ?? '') === 'role') {
                 $roleCode = strtolower((string)($target['data']['role_code'] ?? $target['data']['code'] ?? ''));
                 if (!$employee->user_id) throw ValidationException::withMessages(['graph'=>'Role assignment requires an employee linked to a user account.']);
-                if (!\\App\\Support\\CompanyRoleService::canDelegateRole($companyId,$actorRole,$roleCode)) {
+                if (!\App\Support\CompanyRoleService::canDelegateRole($companyId,$actorRole,$roleCode)) {
                     throw ValidationException::withMessages(['graph'=>"The publishing user cannot delegate role {$roleCode}."]);
                 }
                 $existingMembership = DB::table('company_user')->where('company_id',$companyId)->where('user_id',$employee->user_id)->first();
@@ -310,11 +310,11 @@ final class OrganizationArchitectureService
                 if (!empty($node['data']['permissions'])) throw ValidationException::withMessages(['graph'=>'User overrides require an active membership in the active company.']);
                 continue;
             }
-            if (!\\App\\Support\\CompanyRoleService::canDelegateRole($companyId,$actorRole,(string)$membership->role_code)) {
+            if (!\App\Support\CompanyRoleService::canDelegateRole($companyId,$actorRole,(string)$membership->role_code)) {
                 throw ValidationException::withMessages(['graph'=>'The publishing user cannot administer overrides for this membership role.']);
             }
             foreach (($node['data']['permissions'] ?? []) as $permission) {
-                if (!is_string($permission) || !\\App\\Support\\CompanyPermissionMap::isUserGrantable($permission)) {
+                if (!is_string($permission) || !\App\Support\CompanyPermissionMap::isUserGrantable($permission)) {
                     throw ValidationException::withMessages(['graph'=>'Per-user overrides may only grant known, non-protected permissions.']);
                 }
                 DB::table('company_user_permissions')->updateOrInsert(
