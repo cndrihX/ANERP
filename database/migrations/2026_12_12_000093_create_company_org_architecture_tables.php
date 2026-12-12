@@ -33,6 +33,10 @@ return new class extends Migration {
         });
 
 
+        Schema::table('branches', function (Blueprint $t): void {
+            $t->string('site_type', 24)->default('branch');
+        });
+
         Schema::table('company_departments', function (Blueprint $t): void {
             $t->foreignId('parent_id')->nullable()->constrained('company_departments')->nullOnDelete();
             $t->foreignId('branch_id')->nullable()->constrained('branches')->nullOnDelete();
@@ -125,6 +129,7 @@ return new class extends Migration {
             $t->dropConstrainedForeignId('branch_id');
             $t->dropColumn(['description', 'node_color']);
         });
+        Schema::table('branches', function (Blueprint $t): void { $t->dropColumn('site_type'); });
         Schema::dropIfExists('company_org_architecture_versions');
         Schema::dropIfExists('company_org_architectures');
     }
