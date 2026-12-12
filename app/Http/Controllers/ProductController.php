@@ -10,8 +10,8 @@ use Illuminate\Validation\ValidationException;
 class ProductController extends Controller {
  public function index(Request $request) {
   CompanyAuthorizer::requirePermission($request,'inventory.view'); $companyId=CompanyAuthorizer::activeCompanyId($request);
-  $products=Product::with('barcodeAliases')->where('company_id',$companyId)->orderBy('name')->paginate(25);
-  return view('inventory.products.index',['products'=>$products,'company'=>$request->attributes->get('activeCompany'),'canManageBarcodes'=>CompanyAuthorizer::hasPermission($request,'inventory.barcode.manage')]);
+  $products=Product::with('barcodeAliases')->where('company_id',$companyId)->orderBy('name')->paginate(25);\n  $productAttachments=DB::table('company_record_attachments')->where('company_id',$companyId)->where('entity_type','product')->orderByDesc('created_at')->get()->groupBy('entity_id');
+  return view('inventory.products.index',['products'=>$products,'company'=>$request->attributes->get('activeCompany'),'canManageBarcodes'=>CompanyAuthorizer::hasPermission($request,'inventory.barcode.manage'),'productAttachments'=>$productAttachments]);
  }
  public function store(Request $request) {
   CompanyAuthorizer::requirePermission($request,'inventory.manage'); $companyId=CompanyAuthorizer::activeCompanyId($request);
