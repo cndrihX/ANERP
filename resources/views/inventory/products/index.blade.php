@@ -17,5 +17,5 @@
 <button class="rounded-full bg-blue-600 px-3 py-2 text-xs font-semibold text-white">Save changes</button></form>
 <form method="POST" enctype="multipart/form-data" action="{{ route('records.attachments.store',['entityType'=>'product','entityId'=>$p->id]) }}" class="mt-3 min-w-[250px] space-y-2 rounded-xl bg-slate-50 p-3">@csrf
 <label class="block text-[10px] font-semibold text-slate-600">Product attachments</label><input type="file" name="attachment" required class="block w-full text-[10px]"><button class="rounded-full bg-white px-3 py-2 text-[10px] font-semibold text-blue-700">Upload attachment</button>
-@foreach($productAttachments->get($p->id, collect()) as $attachment)<a href="{{ route('hr.employees.attachments.download',$attachment->id) }}" class="block text-[10px] text-blue-700">{{ $attachment->original_name }}</a>@endforeach
+@foreach($productAttachments->get($p->id, collect()) as $attachment)<a href="{{ route('records.attachments.download',$attachment->id) }}" class="block text-[10px] text-blue-700">{{ $attachment->original_name }}</a>@endforeach
 </form></details></td></tr>@empty<tr><td colspan="9" class="p-8 text-center text-slate-500">No products recorded yet.</td></tr>@endforelse</tbody></table></div><div class="p-4">{{ $products->links() }}</div></section></main></body></html>
