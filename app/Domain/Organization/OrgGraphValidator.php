@@ -60,7 +60,7 @@ final class OrgGraphValidator
                 continue;
             }
             if ($edge['source'] === $edge['target']) $errors[] = ['code'=>'SELF_EDGE','path'=>"edges.$index",'message'=>'A node cannot connect to itself.'];
-            if ($edge['type'] === 'REPORTS_TO') $reports[$edge['source']][] = $edge['target'];
+            if (in_array($edge['type'], ['REPORTS_TO','ESCALATES_TO'], true)) $reports[$edge['source']][] = $edge['target'];
             if ($edge['type'] === 'CONTAINS') $contains[$edge['source']][] = $edge['target'];
         }
 
@@ -72,10 +72,10 @@ final class OrgGraphValidator
             if (($node['type'] ?? '') === 'employee' && empty($node['entity_id'])) {
                 $warnings[] = ['code'=>'UNLINKED_EMPLOYEE','node'=>$node['id'],'message'=>'Employee node must be linked to an existing HR employee before publishing.'];
             }
-            if (($node['type'] ?? '') === 'department' && empty($node['code'])) {
+            if (in_array(($node['type'] ?? ''), ['department','sub_department'], true) && empty($node['data']['code'] ?? $node['code'] ?? null)) {
                 $errors[] = ['code'=>'DEPARTMENT_CODE','node'=>$node['id'] ?? null,'message'=>'Department nodes require a stable code.'];
             }
-            if (($node['type'] ?? '') === 'cost_center' && empty($node['code'])) {
+            if (($node['type'] ?? '') === 'cost_center' && empty($node['data']['code'] ?? $node['code'] ?? null)) {
                 $errors[] = ['code'=>'COST_CENTER_CODE','node'=>$node['id'] ?? null,'message'=>'Cost centre nodes require a stable code.'];
             }
         }
