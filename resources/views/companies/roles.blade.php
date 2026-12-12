@@ -20,7 +20,8 @@
   <p class="mt-1 text-sm text-slate-500">Create a named company role and choose its initial module and submodule permissions.</p>
   <form method="POST" action="{{ route('company.roles.store') }}" class="mt-5 space-y-5">
     @csrf
-    <div class="grid gap-3 md:grid-cols-2">
+    <div class="grid gap-3 md:grid-cols-3">
+      <label class="text-xs font-semibold text-slate-600">Department<select name="department_code" required class="mt-2 w-full rounded-xl bg-slate-100 px-4 py-3 text-sm font-normal">@foreach($departments as $code => $department)<option value="{{ $code }}">{{ $department['label'] }}</option>@endforeach</select></label>
       <label class="text-xs font-semibold text-slate-600">Role name<input name="name" required maxlength="100" placeholder="e.g. Branch IT Manager" class="mt-2 w-full rounded-xl bg-slate-100 px-4 py-3 text-sm font-normal"></label>
       <label class="text-xs font-semibold text-slate-600">Description<input name="description" maxlength="255" placeholder="Describe the role's responsibilities" class="mt-2 w-full rounded-xl bg-slate-100 px-4 py-3 text-sm font-normal"></label>
     </div>
@@ -67,7 +68,7 @@
   @foreach($roles as $role)
   <section class="overflow-hidden rounded-3xl bg-white shadow-sm">
     <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-4">
-      <div><div class="font-semibold">{{ $role['name'] }}</div><div class="mt-1 text-[11px] text-slate-500">{{ $role['code'] }} · {{ $role['is_system'] ? 'Built-in profile' : 'Custom company role' }}</div></div>
+      <div><div class="font-semibold">{{ $role['name'] }}</div><div class="mt-1 text-[11px] text-slate-500">{{ $role['department_name'] ?: 'Company-wide' }} · {{ $role['code'] }} · {{ $role['is_system'] ? 'Built-in profile' : 'Custom company role' }}</div></div>
       @if(in_array($role['code'],['owner','admin'],true))<span class="rounded-full bg-slate-100 px-3 py-1.5 text-[10px] font-semibold text-slate-500">Protected security role</span>@elseif(!$role['is_system'])<span class="rounded-full bg-blue-50 px-3 py-1.5 text-[10px] font-semibold text-blue-700">Customisable</span>@endif
     </div>
     @if(in_array($role['code'],['owner','admin'],true))
@@ -75,7 +76,8 @@
     @else
     <form method="POST" action="{{ route('company.roles.update',$role['code']) }}" class="space-y-5 p-5">
       @csrf @method('PATCH')
-      <div class="grid gap-3 md:grid-cols-2">
+      <div class="grid gap-3 md:grid-cols-3">
+        <label class="text-xs font-semibold text-slate-600">Department<select name="department_code" required class="mt-2 w-full rounded-xl bg-slate-100 px-4 py-3 text-sm font-normal">@foreach($departments as $code => $department)<option value="{{ $code }}" @selected($role['department_code']===$code)>{{ $department['label'] }}</option>@endforeach</select></label>
         <label class="text-xs font-semibold text-slate-600">Display name<input name="name" value="{{ $role['name'] }}" required maxlength="100" class="mt-2 w-full rounded-xl bg-slate-100 px-4 py-3 text-sm font-normal"></label>
         <label class="text-xs font-semibold text-slate-600">Description<input name="description" value="{{ $role['description'] }}" maxlength="255" class="mt-2 w-full rounded-xl bg-slate-100 px-4 py-3 text-sm font-normal"></label>
       </div>
