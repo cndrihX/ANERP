@@ -59,11 +59,21 @@
 
  <section class="overflow-hidden rounded-2xl bg-white shadow-sm">
   <div class="p-5"><h2 class="font-semibold">Employee directory</h2><p class="mt-1 text-xs text-slate-500">Employee details for your assigned company and branch scope.</p></div>
+  @if($canExportRecords)
+  <form id="hrBulkExportForm" method="POST" action="{{ route('exports.bulk') }}" class="flex flex-wrap items-center gap-2 px-5 pb-3">@csrf
+   <input type="hidden" name="entity_type" value="employee"><input type="hidden" name="action" id="hrBulkAction" value="excel"><div id="hrBulkIds"></div>
+   <input type="email" name="recipient" placeholder="Recipient email (email action)" class="rounded-xl bg-slate-100 p-2 text-xs">
+   <button type="button" data-bulk-action="excel" class="rounded-full bg-blue-600 px-3 py-2 text-xs font-semibold text-white">Export Excel (CSV)</button>
+   <button type="button" data-bulk-action="pdf" class="rounded-full bg-slate-800 px-3 py-2 text-xs font-semibold text-white">PDF</button>
+   <button type="button" data-bulk-action="print" class="rounded-full bg-white px-3 py-2 text-xs font-semibold">Print</button>
+   <button type="button" data-bulk-action="email" class="rounded-full bg-white px-3 py-2 text-xs font-semibold">Email selected</button>
+  </form>
+  @endif
   <div class="overflow-x-auto"><table class="w-full text-left text-sm">
-   <thead class="bg-slate-50 text-slate-500"><tr><th class="p-3">Employee</th><th class="p-3">Department / job title</th><th class="p-3">Login</th><th class="p-3">Status</th>@foreach($customFieldDefinitions as $field)<th class="p-3">{{ $field->label }}</th>@endforeach<th class="p-3">Attachments</th>@if($canUpdateEmployee||$canRequestEmployeeDeletion)<th class="p-3">Actions</th>@endif</tr></thead>
+   <thead class="bg-slate-50 text-slate-500"><tr>@if($canExportRecords)<th class="p-3"><input type="checkbox" id="hrSelectAll" aria-label="Select all employees"></th>@endif<th class="p-3">Employee</th><th class="p-3">Department / job title</th><th class="p-3">Login</th><th class="p-3">Status</th>@foreach($customFieldDefinitions as $field)<th class="p-3">{{ $field->label }}</th>@endforeach<th class="p-3">Attachments</th>@if($canUpdateEmployee||$canRequestEmployeeDeletion)<th class="p-3">Actions</th>@endif</tr></thead>
    <tbody>
    @forelse($employees as $e)
-   <tr class="border-t align-top"><td class="p-3"><b>{{ $e->employee_number }}</b><div>{{ $e->first_name }} {{ $e->last_name }}</div></td>
+   <tr class="border-t align-top">@if($canExportRecords)<td class="p-3"><input type="checkbox" class="hr-bulk-record" value="{{ $e->id }}"></td>@endif<td class="p-3"><b>{{ $e->employee_number }}</b><div>{{ $e->first_name }} {{ $e->last_name }}</div></td>
     <td class="p-3">{{ $e->department }}<div class="text-xs text-slate-500">{{ $e->job_title }}</div></td>
     <td class="p-3 text-xs">@if($e->user_id)<span class="font-semibold text-blue-700">Login linked</span>@else<span class="text-slate-500">No login</span>@endif</td>
     <td class="p-3 capitalize">{{ $e->status }}</td>
@@ -164,4 +174,19 @@
  </tbody></table></div></section>
 </section>
 @endif
-</main></body></html>
+<script>
+(function(){
+ const selectAll=document.getElementById('hrSelectAll');
+ if(selectAll) selectAll.addEventListener('change',()=>document.querySelectorAll('.hr-bulk-record').forEach(x=>x.checked=selectAll.checked));
+ document.querySelectorAll('[data-bulk-action]').forEach(button=>button.addEventListener('click',()=>{
+  const selected=[...document.querySelectorAll('.hr-bulk-record:checked')].map(x=>x.value);
+  if(!selected.length){alert('Select at least one employee record.');return;}
+  const form=document.getElementById('hrBulkExportForm');
+  if(button.dataset.bulkAction==='email' && !form.querySelector('[name="recipient"]').value){alert('Enter a recipient email address.');return;}
+  document.getElementById('hrBulkAction').value=button.dataset.bulkAction;
+  const holder=document.getElementById('hrBulkIds');holder.innerHTML='';
+  selected.forEach(id=>{const input=document.createElement('input');input.type='hidden';input.name='ids[]';input.value=id;holder.appendChild(input);});
+  form.submit();
+ }));
+})();
+</script></main></body></html>
