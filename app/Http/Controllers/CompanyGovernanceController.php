@@ -492,7 +492,15 @@ final class CompanyGovernanceController extends Controller
         $pendingRoleApprovals = $responsibilityRole && DB::table('approval_requests')->where('company_id', $companyId)
             ->where('status', 'pending')
             ->whereRaw('approver_role_codes @> ?::jsonb', [json_encode([$responsibilityRole])])->exists();
-        $needsReassignment = (bool) ($pendingApprovals || $pendingRoleApprovals);
+        $customRolePermissions = $responsibilityRole
+            ? DB::table('company_roles')->where('company_id', $companyId)->where('role_code', $responsibilityRole)->value('permissions')
+            : null;
+        $rolePermissions = $customRolePermissions
+            ? (json_decode((string) $customRolePermissions, true) ?: [])
+            : (CompanyPermissionMap::matrix()[$responsibilityRole] ?? []);
+        $hasApprovalAuthority = in_array('approval.inbox', $rolePermissions, true)
+            || collect($rolePermissions)->contains(fn ($permission) => is_string($permission) && str_starts_with($permission, 'approval.manage.'));
+        $needsReassignment = (bool) ($pendingApprovals || $pendingRoleApprovals || $hasApprovalAuthority);
         abort_if($needsReassignment && empty($data['reassigned_to']), 409,
             'This employee has pending approval responsibilities. Assign another active employee before proceeding.');
         if ($needsReassignment) {
