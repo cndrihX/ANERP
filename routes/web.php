@@ -195,6 +195,8 @@ Route::middleware(['auth', EnsureCompanyAccess::class, EnforceCompanySessionLimi
     Route::get('/inventory/products', [ProductController::class, 'index'])->name('inventory.products.index');
     Route::post('/inventory/products', [ProductController::class, 'store'])->name('inventory.products.store');
     Route::patch('/inventory/products/{product}', [ProductController::class, 'update'])->whereNumber('product')->name('inventory.products.update');
+    Route::post('/inventory/products/{product}/barcodes/generate', [ProductController::class, 'generateBarcode'])->whereNumber('product')->name('inventory.products.barcodes.generate');
+    Route::delete('/inventory/product-barcodes/{barcode}', [ProductController::class, 'deleteBarcode'])->whereNumber('barcode')->name('inventory.products.barcodes.destroy');
     Route::get('/inventory/warehouses', [WarehouseController::class, 'index'])->name('inventory.warehouses.index');
     Route::post('/inventory/warehouses', [WarehouseController::class, 'store'])->name('inventory.warehouses.store');
     Route::patch('/inventory/warehouses/{warehouse}', [WarehouseController::class, 'update'])->whereNumber('warehouse')->name('inventory.warehouses.update');
