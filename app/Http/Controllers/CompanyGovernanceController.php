@@ -290,6 +290,9 @@ final class CompanyGovernanceController extends Controller
         $company = $this->company($request);
         $this->requireSystemAdmin($request, (int) $company->id);
         $data = $request->validate(['code' => ['required', 'regex:/^[A-Z0-9_-]{2,40}$/'], 'name' => ['required', 'string', 'max:120']]);
+        $alreadyUsed = DB::table('employees')->where('company_id', $company->id)
+            ->whereRaw('LOWER(department) = LOWER(?)', [$data['name']])->exists();
+        abort_if($alreadyUsed, 409, 'A department with employee data already exists. Existing data-bearing departments cannot be re-created or restructured.');
         DB::table('company_departments')->insert([
             'company_id' => $company->id, 'code' => $data['code'], 'name' => $data['name'],
             'is_system' => false, 'is_active' => true, 'created_by' => $request->user()->id,
