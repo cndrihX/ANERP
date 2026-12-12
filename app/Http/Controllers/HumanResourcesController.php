@@ -75,7 +75,9 @@ class HumanResourcesController extends Controller
             && CompanyAuthorizer::hasPermission($request, 'roles.manage');
 
         return view('hr.index', [
-            'employees' => $employees,\n            'customFieldDefinitions' => $customFieldDefinitions,\n            'employeeAttachments' => $employeeAttachments,
+            'employees' => $employees,
+            'customFieldDefinitions' => $customFieldDefinitions,
+            'employeeAttachments' => $employeeAttachments,
             'employeeAccessRoleNames' => $employeeAccessRoleNames,
             'canManageUserAccess' => $canManageUserAccess,
             'leaveTypes' => $showLeave ? LeaveType::where('company_id', $companyId)->where('is_active', true)->orderBy('name')->get() : collect(),
@@ -97,7 +99,9 @@ class HumanResourcesController extends Controller
             'canViewAttendance' => CompanyAuthorizer::hasPermission($request, 'hr.attendance.view'),
             'canCreateEmployee' => CompanyAuthorizer::hasPermission($request, 'crud.hr.people.create') && in_array($request->user()->companies()->where('companies.id', $companyId)->wherePivot('is_active', true)->first()?->pivot?->role_code, ['hr_hod', 'hr_manager'], true),
             'canUpdateEmployee' => CompanyAuthorizer::hasPermission($request, 'crud.hr.people.update'),
-            'canDeleteEmployee' => CompanyAuthorizer::hasPermission($request, 'crud.hr.people.delete'),\n            'canUploadEmployeeAttachments' => in_array($request->user()->companies()->where('companies.id', $companyId)->wherePivot('is_active', true)->first()?->pivot?->role_code, ['hr_hod', 'hr_manager', 'hr_staff'], true),\n            'canRequestEmployeeDeletion' => $request->user()->companies()->where('companies.id', $companyId)->wherePivot('is_active', true)->first()?->pivot?->role_code === 'hr_hod',
+            'canDeleteEmployee' => CompanyAuthorizer::hasPermission($request, 'crud.hr.people.delete'),
+            'canUploadEmployeeAttachments' => in_array($request->user()->companies()->where('companies.id', $companyId)->wherePivot('is_active', true)->first()?->pivot?->role_code, ['hr_hod', 'hr_manager', 'hr_staff'], true),
+            'canRequestEmployeeDeletion' => $request->user()->companies()->where('companies.id', $companyId)->wherePivot('is_active', true)->first()?->pivot?->role_code === 'hr_hod',
             'canCreateLeave' => CompanyAuthorizer::hasPermission($request, 'crud.hr.leave.create'),
             'canManageLeaveTypes' => CompanyAuthorizer::hasPermission($request, 'crud.hr.leave.create'),
             'canDecideLeave' => CompanyAuthorizer::hasPermission($request, 'hr.leave.approve') && CompanyAuthorizer::hasPermission($request, 'crud.hr.leave.update'),
