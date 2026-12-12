@@ -1,6 +1,7 @@
 <?php
 namespace App\Http\Controllers;
 use App\Models\Product;
+use App\Services\CompanyNotificationService;
 use App\Support\CompanyAuthorizer;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
