@@ -133,6 +133,7 @@ class HumanResourcesController extends Controller
             'canCreateEmployee' => CompanyAuthorizer::hasPermission($request, 'crud.hr.people.create') && in_array($request->user()->companies()->where('companies.id', $companyId)->wherePivot('is_active', true)->first()?->pivot?->role_code, ['hr_hod', 'hr_manager'], true),
             'canUpdateEmployee' => CompanyAuthorizer::hasPermission($request, 'crud.hr.people.update'),
             'canDeleteEmployee' => CompanyAuthorizer::hasPermission($request, 'crud.hr.people.delete'),
+            'canExportRecords' => CompanyAuthorizer::hasPermission($request, 'reports.export'),
             'canUploadEmployeeAttachments' => in_array($request->user()->companies()->where('companies.id', $companyId)->wherePivot('is_active', true)->first()?->pivot?->role_code, ['hr_hod', 'hr_manager', 'hr_staff'], true),
             'canRequestEmployeeDeletion' => $request->user()->companies()->where('companies.id', $companyId)->wherePivot('is_active', true)->first()?->pivot?->role_code === 'hr_hod',
             'canCreateLeave' => CompanyAuthorizer::hasPermission($request, 'crud.hr.leave.create'),
