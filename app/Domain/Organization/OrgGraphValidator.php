@@ -1,8 +1,8 @@
 <?php
 
-namespace App\\Domain\\Organization;
+namespace App\Domain\Organization;
 
-use Illuminate\\Support\\Facades\\DB;
+use Illuminate\Support\Facades\DB;
 
 final class OrgGraphValidator
 {
