@@ -201,6 +201,19 @@ The maintained documentation set is:
 
 The in-product help is a user-facing operating aid; the technical runbooks remain the operator/maintainer references. Statutory examples must be checked against current official requirements by a qualified PNG reviewer. A draft return, entered filing reference, local sandbox or mock hypervisor test is not proof of external acceptance.
 
+## Visual Organization Architecture (Phase 2 foundation)
+
+The feature is being developed in the isolated branch `feat/visual-org-auto-provisioning`. It adds a company-scoped graph draft, validation, immutable published snapshots and a first transactional compiler stage. The editor is linked from Company Administration → Organization Architecture.
+
+- Draft graph state is JSONB and uses optimistic revision checks to prevent overwriting another administrator's work.
+- Published versions retain the graph, validation report and compiler manifest; publishing is performed in a database transaction and is audit logged.
+- The first compiler stage provisions or updates branches/retail sites, warehouses, departments/sub-departments and cost centres; it also persists employee reporting/escalation lines and warehouse-to-warehouse transfer routes when graph nodes reference existing employee/warehouse records.
+- Existing users, company memberships and role permissions are not silently changed. Role/user assignment edges and approval-route edges are retained in the immutable graph snapshot and reported as deferred until their permission-safe integration with the existing RBAC and approval execution services is complete.
+- The new schema adds department parent/branch metadata, cost centres, employee organizational assignments, reporting lines, transfer routes and monetary approval-limit records. Monetary limits are not yet wired into transaction approval execution.
+- Graph editing uses the OVA's Blade/Tailwind visual language and an isolated SVG/DOM canvas; no global theme or dashboard styles are replaced.
+
+**Release boundary:** this is a staged implementation, not yet a production-ready organization compiler. Apply migration `2026_12_12_000093_create_company_org_architecture_tables.php` only after the feature branch passes CI and a customer database backup is verified. Do not publish a live organization graph until role assignment, approval-route compilation, monetary limit enforcement, branch RLS/query coverage and full rollback/restore tests have passed.
+
 ## 4. Local company roles and permission model
 
 The OVA's company roles are defined in `app/Support/CompanyPermissionMap.php`. Membership is attached to a company; the selected company is validated by `EnsureCompanyAccess`. A user's operating-location assignment further scopes records where a branch/location restriction applies. Company-wide administration is distinct from branch-scoped operating access.
