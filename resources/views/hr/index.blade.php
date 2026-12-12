@@ -29,8 +29,9 @@
    <input name="last_name" required placeholder="Last name" class="rounded-xl bg-slate-100 p-3 text-sm">
    <input name="email" type="email" placeholder="Personal email" class="rounded-xl bg-slate-100 p-3 text-sm">
    <input name="phone" placeholder="Phone (including country code)" class="rounded-xl bg-slate-100 p-3 text-sm">
-   <input name="department" placeholder="Department" class="rounded-xl bg-slate-100 p-3 text-sm">
-   <input name="job_title" placeholder="Job title" class="rounded-xl bg-slate-100 p-3 text-sm">
+   <select name="department_code" required class="employee-department rounded-xl bg-slate-100 p-3 text-sm"><option value="">Assign department *</option>@foreach($departments as $code => $department)<option value="{{ $code }}">{{ $department['label'] }}</option>@endforeach</select>
+   <select name="company_role_code" required class="employee-role rounded-xl bg-slate-100 p-3 text-sm"><option value="">Assign department role *</option>@foreach($departmentRoles as $role)@if($role['department_code']!=='')<option value="{{ $role['code'] }}" data-department="{{ $role['department_code'] }}">{{ $role['name'] }} · {{ $role['department_name'] }}</option>@endif @endforeach<option value="employee">Employee / self-service · any department</option></select>
+   <input name="job_title" placeholder="Job title / position" class="rounded-xl bg-slate-100 p-3 text-sm">
    <input name="employment_type" placeholder="Employment type" class="rounded-xl bg-slate-100 p-3 text-sm">
    <input name="hire_date" type="date" class="rounded-xl bg-slate-100 p-3 text-sm">
    <input name="base_salary" type="number" min="0" step="0.01" required placeholder="Base salary (PGK)" class="rounded-xl bg-slate-100 p-3 text-sm">
@@ -68,8 +69,9 @@
       <form method="POST" action="{{ route('hr.employees.update',$e->id) }}" class="mt-3 grid gap-2">@csrf @method('PATCH')
        <input name="first_name" value="{{ $e->first_name }}" required placeholder="First name" class="rounded-lg bg-slate-100 p-2 text-xs">
        <input name="last_name" value="{{ $e->last_name }}" required placeholder="Last name" class="rounded-lg bg-slate-100 p-2 text-xs">
-       <input name="department" value="{{ $e->department }}" placeholder="Department" class="rounded-lg bg-slate-100 p-2 text-xs">
-       <input name="job_title" value="{{ $e->job_title }}" placeholder="Job title" class="rounded-lg bg-slate-100 p-2 text-xs">
+       <select name="department_code" required class="employee-department rounded-lg bg-slate-100 p-2 text-xs"><option value="">Department</option>@foreach($departments as $code => $department)<option value="{{ $code }}" @selected(($e->department_code ?? '')===$code)>{{ $department['label'] }}</option>@endforeach</select>
+       <select name="company_role_code" required class="employee-role rounded-lg bg-slate-100 p-2 text-xs"><option value="">Department role</option>@foreach($departmentRoles as $role)@if($role['department_code']!=='')<option value="{{ $role['code'] }}" data-department="{{ $role['department_code'] }}" @selected(($e->company_role_code ?? '')===$role['code'])>{{ $role['name'] }} · {{ $role['department_name'] }}</option>@endif @endforeach<option value="employee" @selected(($e->company_role_code ?? '')==='employee')>Employee / self-service · any department</option></select>
+       <input name="job_title" value="{{ $e->job_title }}" placeholder="Job title / position" class="rounded-lg bg-slate-100 p-2 text-xs">
        <input name="email" type="email" value="{{ $e->email }}" placeholder="Email" class="rounded-lg bg-slate-100 p-2 text-xs">
        <input name="phone" value="{{ $e->phone }}" placeholder="Phone" class="rounded-lg bg-slate-100 p-2 text-xs">
        <input name="base_salary" type="number" min="0" step="0.01" value="{{ $e->base_salary }}" placeholder="Base salary" class="rounded-lg bg-slate-100 p-2 text-xs">
@@ -91,6 +93,31 @@
  </section>
 </section>
 @endif
+
+<script>
+(() => {
+  function filterEmployeeRoles(form) {
+    const department = form.querySelector('.employee-department');
+    const roles = form.querySelector('.employee-role');
+    if (!department || !roles) return;
+    const selected = roles.value;
+    let selectedVisible = false;
+    for (const option of roles.options) {
+      if (!option.value) continue;
+      const allowed = option.value === 'employee' || !option.dataset.department || option.dataset.department === department.value;
+      option.hidden = !allowed;
+      option.disabled = !allowed;
+      if (option.value === selected && allowed) selectedVisible = true;
+    }
+    if (!selectedVisible) roles.value = '';
+  }
+  document.querySelectorAll('form').forEach(form => {
+    if (!form.querySelector('.employee-department') || !form.querySelector('.employee-role')) return;
+    filterEmployeeRoles(form);
+    form.querySelector('.employee-department').addEventListener('change', () => filterEmployeeRoles(form));
+  });
+})();
+</script>
 
 @if($showLeave)
 <section class="grid gap-5 xl:grid-cols-2">
