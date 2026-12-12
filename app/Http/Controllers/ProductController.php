@@ -28,7 +28,8 @@ class ProductController extends Controller {
       && !CompanyAuthorizer::hasPermission($request,'inventory.barcode.manage')) {
    abort(403,'Your role does not grant barcode creation or management.');
   }
-  $aliases=preg_split('/[\r\n,;]+/',(string)($data['barcode_aliases']??''),-1,PREG_SPLIT_NO_EMPTY);
+  $aliases=preg_split('/[\r
+,;]+/',(string)($data['barcode_aliases']??''),-1,PREG_SPLIT_NO_EMPTY);
   $codes=array_values(array_filter(array_map('trim',array_merge($primary!==''?[$primary]:[],$aliases))));
   if(count($codes)>21) throw ValidationException::withMessages(['barcode_aliases'=>'A product can have one primary barcode and up to 20 additional aliases.']);
   if(count($codes)!==count(array_unique($codes))) throw ValidationException::withMessages(['barcode_aliases'=>'The same barcode was entered more than once for this product.']);
@@ -88,6 +89,35 @@ class ProductController extends Controller {
   }
 
   return redirect()->route('inventory.products.index')->with('status','Product details updated. SKU, price and fee are changed only after HOD approval.');
+ }
+
+ public function generateBarcode(Request $request, Product $product) {
+  CompanyAuthorizer::requirePermission($request,'inventory.barcode.manage');
+  $companyId=CompanyAuthorizer::activeCompanyId($request);
+  abort_unless((int)$product->company_id===$companyId,404);
+  $barcode='ANERP-'.$companyId.'-'.$product->id.'-'.strtoupper(Str::random(6));
+  DB::transaction(function() use($companyId,$product,$barcode) {
+   DB::table('product_barcodes')->insert([
+    'company_id'=>$companyId,'product_id'=>$product->id,'barcode'=>$barcode,'barcode_type'=>'alias',
+    'created_at'=>now(),'updated_at'=>now(),
+   ]);
+   if(!$product->barcode) DB::table('products')->where('id',$product->id)->update(['barcode'=>$barcode,'updated_at'=>now()]);
+  });
+  return back()->with('status','Internal ANERP barcode generated: '.$barcode);
+ }
+
+ public function deleteBarcode(Request $request, int $barcode) {
+  CompanyAuthorizer::requirePermission($request,'inventory.barcode.manage');
+  $companyId=CompanyAuthorizer::activeCompanyId($request);
+  $row=DB::table('product_barcodes')->where('company_id',$companyId)->where('id',$barcode)->first();
+  abort_unless($row,404);
+  DB::transaction(function() use($row,$companyId) {
+   if(DB::table('products')->where('company_id',$companyId)->where('id',$row->product_id)->where('barcode',$row->barcode)->exists()) {
+    DB::table('products')->where('company_id',$companyId)->where('id',$row->product_id)->update(['barcode'=>null,'updated_at'=>now()]);
+   }
+   DB::table('product_barcodes')->where('company_id',$companyId)->where('id',$row->id)->delete();
+  });
+  return back()->with('status','Barcode identifier removed from the product.');
  }
 
  private static function validGtin(string $value): bool {
