@@ -59,7 +59,7 @@
    <tbody>
    @forelse($employees as $e)
    <tr class="border-t align-top"><td class="p-3"><b>{{ $e->employee_number }}</b><div>{{ $e->first_name }} {{ $e->last_name }}</div></td>
-    <td class="p-3">{{ $e->department }}<div class="text-xs text-slate-500">{{ $e->job_title }}</div></td>
+    <td class="p-3">{{ $e->department ?: 'Department not assigned' }}<div class="text-xs text-slate-600">{{ $e->job_title }}</div><div class="mt-1 text-[10px] text-slate-400">{{ $e->company_role_code ? ucwords(str_replace('_',' ',$e->company_role_code)) : 'Role not assigned' }}</div></td>
     <td class="p-3 text-xs">@if($e->user_id)<span class="font-semibold text-blue-700">Login linked</span>@else<span class="text-slate-500">No login</span>@endif</td>
     <td class="p-3 capitalize">{{ $e->status }}</td>
     @if($canUpdateEmployee||$canDeleteEmployee)
