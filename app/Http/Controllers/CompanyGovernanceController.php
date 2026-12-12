@@ -358,10 +358,9 @@ final class CompanyGovernanceController extends Controller
     {
         $company = $this->company($request);
         $companyId = (int) $company->id;
-        $role = $this->role($request, $companyId);
-        abort_unless(in_array($role, ['owner', 'admin', 'company_admin', 'sales_manager', 'sales_rsm',
-            'merchandising_hod', 'merchandising_manager', 'purchasing_staff', 'procurement_manager',
-            'warehouse_hod', 'warehouse_manager'], true), 403);
+        abort_unless(CompanyAuthorizer::hasPermission($request, 'sales.pricing.manage')
+            || CompanyAuthorizer::hasPermission($request, 'merchandising.manage'), 403,
+            'Your role must explicitly grant Sales pricing or Merchandising management before requesting SKU, price or fee changes.');
         $record = DB::table('products')->where('company_id', $companyId)->where('id', $product)->first();
         abort_unless($record, 404);
         $data = $request->validate([
