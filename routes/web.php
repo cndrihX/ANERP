@@ -139,6 +139,7 @@ Route::middleware(['auth', EnsureCompanyAccess::class, EnforceCompanySessionLimi
     Route::post('/settings/eftpos-providers/{connection}/rotate-endpoint', [EftposProviderConnectionController::class, 'rotateEndpoint'])->name('settings.eftpos-providers.rotate-endpoint');
     Route::post('/settings/eftpos-providers/{connection}/certify', [EftposProviderConnectionController::class, 'certify'])->name('settings.eftpos-providers.certify');
 
+    Route::get('/company/scanner-devices', [BarcodeScannerApiController::class, 'managementPage'])->name('company.scanner-devices.index');
     Route::get('/company/system-settings', [CompanySystemSettingsController::class, 'index'])->name('company.system-settings.index');
     Route::post('/company/system-settings', [CompanySystemSettingsController::class, 'update'])->name('company.system-settings.update');
     Route::post('/company/system-settings/test-smtp', [CompanySystemSettingsController::class, 'testSmtp'])->name('company.system-settings.test-smtp');
