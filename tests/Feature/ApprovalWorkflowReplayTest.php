@@ -22,7 +22,9 @@ final class ApprovalWorkflowReplayTest extends TestCase
             'employee_number' => 'APPROVAL-EMP-001',
             'first_name' => 'Pending',
             'last_name' => 'Employee',
-            'base_salary' => 1500,
+            'department_code' => 'hr',
+            'company_role_code' => 'hr_staff',
+            'base_salary => 1500,
             'pay_frequency' => 'fortnightly',
             'tax_residency' => 'resident',
         ];
@@ -83,7 +85,9 @@ final class ApprovalWorkflowReplayTest extends TestCase
                 'employee_number' => 'APPROVAL-SELF-001',
                 'first_name' => 'Self',
                 'last_name' => 'Review',
-                'base_salary' => 1000,
+                'department_code' => 'hr',
+                'company_role_code' => 'hr_staff',
+                'base_salary => 1000,
                 'pay_frequency' => 'monthly',
                 'tax_residency' => 'resident',
             ])
@@ -286,7 +290,9 @@ final class ApprovalWorkflowReplayTest extends TestCase
                 'employee_number' => 'APPROVAL-MULTI-001',
                 'first_name' => 'Sequential',
                 'last_name' => 'Employee',
-                'base_salary' => 1800,
+                'department_code' => 'hr',
+                'company_role_code' => 'hr_staff',
+                'base_salary => 1800,
                 'pay_frequency' => 'fortnightly',
                 'tax_residency' => 'resident',
             ])
