@@ -29,6 +29,14 @@ class HumanResourcesController extends Controller
         // Employee records and login memberships are separate. Resolve the
         // current company role for every selectable login so HR can link an
         // employee profile without accidentally granting system permissions.
+        $customFieldDefinitions = DB::table('company_custom_field_definitions')
+            ->where('company_id', $companyId)->where('scope_type', 'employee')
+            ->where('scope_key', 'employees')->where('is_active', true)->orderBy('id')->get();
+
+        $employeeAttachments = DB::table('company_record_attachments')
+            ->where('company_id', $companyId)->where('entity_type', 'employee')
+            ->orderByDesc('created_at')->get()->groupBy('entity_id');
+
         $roleNames = collect(CompanyRoleService::definitions((int) $companyId))
             ->pluck('name', 'code')
             ->all();
@@ -67,7 +75,7 @@ class HumanResourcesController extends Controller
             && CompanyAuthorizer::hasPermission($request, 'roles.manage');
 
         return view('hr.index', [
-            'employees' => $employees,
+            'employees' => $employees,\n            'customFieldDefinitions' => $customFieldDefinitions,\n            'employeeAttachments' => $employeeAttachments,
             'employeeAccessRoleNames' => $employeeAccessRoleNames,
             'canManageUserAccess' => $canManageUserAccess,
             'leaveTypes' => $showLeave ? LeaveType::where('company_id', $companyId)->where('is_active', true)->orderBy('name')->get() : collect(),
@@ -87,9 +95,9 @@ class HumanResourcesController extends Controller
             'canViewPeople' => CompanyAuthorizer::hasPermission($request, 'hr.people.view'),
             'canViewLeave' => CompanyAuthorizer::hasPermission($request, 'hr.leave.view'),
             'canViewAttendance' => CompanyAuthorizer::hasPermission($request, 'hr.attendance.view'),
-            'canCreateEmployee' => CompanyAuthorizer::hasPermission($request, 'crud.hr.people.create'),
+            'canCreateEmployee' => CompanyAuthorizer::hasPermission($request, 'crud.hr.people.create') && in_array($request->user()->companies()->where('companies.id', $companyId)->wherePivot('is_active', true)->first()?->pivot?->role_code, ['hr_hod', 'hr_manager'], true),
             'canUpdateEmployee' => CompanyAuthorizer::hasPermission($request, 'crud.hr.people.update'),
-            'canDeleteEmployee' => CompanyAuthorizer::hasPermission($request, 'crud.hr.people.delete'),
+            'canDeleteEmployee' => CompanyAuthorizer::hasPermission($request, 'crud.hr.people.delete'),\n            'canUploadEmployeeAttachments' => in_array($request->user()->companies()->where('companies.id', $companyId)->wherePivot('is_active', true)->first()?->pivot?->role_code, ['hr_hod', 'hr_manager', 'hr_staff'], true),\n            'canRequestEmployeeDeletion' => $request->user()->companies()->where('companies.id', $companyId)->wherePivot('is_active', true)->first()?->pivot?->role_code === 'hr_hod',
             'canCreateLeave' => CompanyAuthorizer::hasPermission($request, 'crud.hr.leave.create'),
             'canManageLeaveTypes' => CompanyAuthorizer::hasPermission($request, 'crud.hr.leave.create'),
             'canDecideLeave' => CompanyAuthorizer::hasPermission($request, 'hr.leave.approve') && CompanyAuthorizer::hasPermission($request, 'crud.hr.leave.update'),
@@ -138,6 +146,8 @@ class HumanResourcesController extends Controller
             'superannuation_fund' => 'nullable|string|max:120',
             'superannuation_member_number' => 'nullable|string|max:100',
         ]);
+
+        $data['custom_fields'] = $this->validatedCustomFields((int) $companyId, (array) $request->input('custom_fields', []));
 
         if ($branchId !== null) {
             $data['branch_id'] = $branchId;
@@ -193,6 +203,10 @@ class HumanResourcesController extends Controller
             'superannuation_fund' => 'sometimes|nullable|string|max:120',
             'superannuation_member_number' => 'sometimes|nullable|string|max:100',
         ]);
+
+        if ($request->has('custom_fields')) {
+            $data['custom_fields'] = $this->validatedCustomFields((int) $companyId, (array) $request->input('custom_fields', []));
+        }
 
         foreach (['employment_declaration_received', 'superannuation_opt_in', 'superannuation_exempt'] as $booleanField) {
             if ($request->has($booleanField)) $data[$booleanField] = $request->boolean($booleanField);
