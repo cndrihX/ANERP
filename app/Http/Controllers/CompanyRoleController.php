@@ -75,6 +75,7 @@ final class CompanyRoleController extends Controller
             DB::table('company_roles')->insert([
                 'company_id' => $company->id,
                 'role_code' => $code,
+                'department_code' => $data['department_code'],
                 'name' => $data['name'],
                 'description' => $data['description'] ?? null,
                 'permissions' => json_encode($data['permissions']),
@@ -115,6 +116,7 @@ final class CompanyRoleController extends Controller
                 ->where('role_code', $roleCode)
                 ->update([
                     'name' => $data['name'],
+                    'department_code' => $data['department_code'],
                     'description' => $data['description'] ?? null,
                     'permissions' => json_encode($data['permissions']),
                     'updated_by' => $request->user()->id,
@@ -174,6 +176,7 @@ final class CompanyRoleController extends Controller
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'min:2', 'max:100'],
+            'department_code' => ['required', 'string', Rule::in(array_keys(CompanyDepartmentCatalog::all()))],
             'description' => ['nullable', 'string', 'max:255'],
             'permissions' => ['nullable', 'array', 'max:100'],
             'permissions.*' => ['string', Rule::in(CompanyPermissionMap::permissionCodes())],
