@@ -16,6 +16,39 @@ use Illuminate\Validation\ValidationException;
 
 class HumanResourcesController extends Controller
 {
+    private function validatedCustomFields(int $companyId, array $input): array
+    {
+        $definitions = DB::table('company_custom_field_definitions')
+            ->where('company_id', $companyId)->where('scope_type', 'employee')
+            ->where('scope_key', 'employees')->where('is_active', true)->get()->keyBy('field_key');
+        $values = [];
+        foreach ($input as $key => $value) {
+            if (!is_string($key) || !$definitions->has($key)) {
+                throw ValidationException::withMessages(['custom_fields' => 'A custom employee column is no longer available. Refresh the form.']);
+            }
+            if ($value === null || $value === '') {
+                $values[$key] = null;
+                continue;
+            }
+            $type = $definitions[$key]->data_type;
+            $valid = match ($type) {
+                'number' => is_numeric($value),
+                'date' => is_string($value) && strtotime($value) !== false,
+                'boolean' => in_array($value, [true, false, 0, 1, '0', '1', 'true', 'false'], true),
+                'email' => is_string($value) && filter_var($value, FILTER_VALIDATE_EMAIL),
+                default => is_string($value) && mb_strlen($value) <= 2000,
+            };
+            if (!$valid) throw ValidationException::withMessages(['custom_fields.' . $key => 'Enter a valid ' . $type . ' value.']);
+            $values[$key] = $type === 'boolean' ? filter_var($value, FILTER_VALIDATE_BOOL) : (string) $value;
+        }
+        foreach ($definitions as $key => $definition) {
+            if ($definition->is_required && (!array_key_exists($key, $values) || $values[$key] === null || $values[$key] === '')) {
+                throw ValidationException::withMessages(['custom_fields.' . $key => $definition->label . ' is required.']);
+            }
+        }
+        return $values;
+    }
+
     public function index(Request $request, string $section = 'people')
     {
         CompanyAuthorizer::requirePermission($request, 'hr.view');
