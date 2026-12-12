@@ -1361,37 +1361,47 @@ Scan events are retained with device, user, product, count, barcode, quantity an
 
 The Android client foundation is now under active development in cndrihX/ANERP-Android. The current Android evaluation profile targets a separate WEB mobile bearer API; it does not yet enrol into or authenticate against this OVA API. Before purchased-company rollout, implement the OVA login/session-to-device-enrolment handshake, warehouse selection, encrypted token storage/rotation, offline queue encryption and retry, explicit stocktake start/close workflows, device loss handling, OVA database integration tests and real-device barcode scanning/recovery acceptance. The ANERP-WEB scanner endpoint is a separate synthetic test sandbox and never calls this OVA API.
 
-## Current delivery ledger (checked 12 December 2026)
+## Current delivery ledger (checked 12 December 2026, 16:10 PNG time)
 
-Read this README before starting any OVA work. Update this ledger in the same commit as each implementation or verification change. A source change does not mean a migration has been applied or a release gate has passed.
+Read this README before every OVA work session. Update this ledger in the same commit whenever implementation or verification changes. Source implementation, automated tests, applied migrations, appliance packaging and independent acceptance are separate gates.
 
 ### Completed in source
-- [x] OVA scanner device-token and scan-event schema migration 2026_12_12_000092.
-- [x] Company-scoped device listing, issue and revoke routes.
-- [x] Hashed one-time device credentials with expiry and revocation.
+- [x] Scanner device-token and scan-event schema migration 2026_12_12_000092.
+- [x] Company-scoped device list, issue and revoke endpoints.
+- [x] One-time random bearer token with SHA-256 hash storage, expiry and revocation.
 - [x] Bearer-token barcode lookup and draft stock-count scan endpoint.
-- [x] Per-request company membership, current permission, expiry, branch and warehouse checks.
-- [x] Scanner API documentation and Android integration boundary documented above.
+- [x] Per-request active company, membership, permission, expiry, branch and warehouse checks.
+- [x] Scan events carry device/user/product/count references and idempotency key.
+- [x] Scanner API documentation and WEB/Android integration boundary documented above.
 
-### Outstanding — OVA scanner integration
-- [ ] Add a safe mobile authentication/enrolment handshake for purchased-company Android clients; current device issuance is session-authenticated and requires inventory.barcode.manage.
-- [ ] Add Company Administration device management UX, warehouse assignment review and revocation controls if not already exposed by the current UI.
-- [ ] Apply migration 2026_12_12_000092 to a test OVA database and verify device issue, lookup, scan, duplicate idempotency, revoke and expiry behavior.
-- [ ] Add feature tests for cross-company, cross-branch, wrong-warehouse, inactive membership, permission removal, revoked/expired token and duplicate event handling.
-- [ ] Verify draft stock-count scan effects and prove that no inventory ledger posts until the existing independent approval/posting workflow.
-- [ ] Complete OVA-to-Android acceptance with a built app and test appliance.
+### Outstanding — OVA scanner production integration
+- [ ] Implement safe mobile sign-in/enrolment without exposing ordinary account passwords to an untrusted app; issue device tokens only after an authenticated and authorised company session.
+- [ ] Complete Company Administration device-management UI: register, list, inspect assigned branch/warehouse, revoke and replace devices; confirm actual UI exposure in browser tests.
+- [ ] Apply migration 2026_12_12_000092 to a disposable/test OVA database and verify schema, indexes and foreign-key behavior.
+- [ ] Add Laravel feature tests for issue/list/revoke, token hashing, expiry, inactive user/membership, permission removal, cross-company, cross-branch, wrong warehouse, unknown barcode and duplicate/racing idempotency requests.
+- [ ] Verify a scanner can update only a draft stock-count line and cannot post inventory adjustments; test independent submit/approval/posting and audit attribution.
+- [ ] Verify branch and warehouse assignment rules against actual company membership schema and multi-branch deployments.
+- [ ] Complete Android-to-OVA API contract, encrypted credential storage/rotation, offline replay and lost-device recovery.
+- [ ] Complete appliance-to-Android end-to-end acceptance after the Android APK builds successfully.
 
-### Outstanding — ERP release and external acceptance
-- [ ] Run complete automated Laravel unit/feature suite and resolve source/test failures.
-- [ ] Complete audit coverage for raw SQL/query-builder writes and relationships without database foreign keys; prove actor/role/action traceability across all relevant modules.
-- [ ] Perform real ESXi OVA export/import/boot and witnessed backup/restore/recovery drill; prior mocked ESXi checks do not satisfy this gate.
-- [ ] Obtain independent Papua New Guinea statutory review for payroll, GST, withholding and IRC/ITAS filing readiness.
-- [ ] Complete live EFTPOS acquirer certification and live SMTP/SMS delivery acceptance.
-- [ ] Complete independent penetration testing, vulnerability remediation and formal customer UAT.
-- [ ] Verify production backup, monitoring, RPO/RTO, upgrade and rollback procedures on the target appliance.
+### Outstanding — ERP engineering and verification
+- [ ] Run full Laravel unit and feature suites on supported PHP/database versions; resolve all genuine failures.
+- [ ] Run route/config/cache/migration checks and validate clean install plus upgrade from the supported prior release.
+- [ ] Complete granular CRUD permission matrix tests, including custom roles and cross-module grants; ensure department assignment does not implicitly grant module permissions.
+- [ ] Complete separate Audit module/submodule scoping and prove actor, role, action, before/after and source attribution across Eloquent, raw SQL, query-builder and FK-less relationships.
+- [ ] Review tenant/branch isolation and approval separation for all sensitive finance, payroll, HR, sales, procurement and inventory writes.
+- [ ] Complete security review, dependency scanning, independent penetration test and remediation.
+
+### Outstanding — external and operational acceptance (cannot be closed by source commits)
+- [ ] Export/import/boot the actual OVA on a real VMware ESXi host; validate virtual hardware, networking, storage and entitlement activation.
+- [ ] Perform a witnessed encrypted backup, restore and disaster-recovery drill; measure and document RPO/RTO, monitoring, alerting and rollback.
+- [ ] Obtain independent Papua New Guinea statutory review of payroll, GST, withholding and IRC/ITAS filing readiness.
+- [ ] Complete live EFTPOS acquirer certification and real SMTP/SMS delivery acceptance.
+- [ ] Complete formal customer UAT and sign-off against agreed business scenarios.
+- [ ] Complete production deployment and upgrade/rollback rehearsal on the target appliance.
 
 ### Verification record
-- Latest OVA CI/security workflow attempts observed for commit 8941688 failed before any job step ran (steps: [], runner ID 0); no successful run is claimed.
-- Scanner migration is committed in source but no live OVA database migration or appliance acceptance is claimed.
-- The Android repository's evaluation integration does not currently connect to this OVA's purchased-client device-token API.
-
+- Latest OVA CI workflow run checked: 48939881881 — failed before any job step ran (empty step list; no PHP test or build diagnostics produced).
+- Scanner migration/controller/routes are source changes only; no test OVA database migration or appliance acceptance is confirmed.
+- Previous ESXi mock checks do not satisfy real hypervisor export/import/boot and recovery acceptance.
+- External statutory, payment-provider, messaging, penetration-test and customer sign-off gates remain open until evidence is attached.
