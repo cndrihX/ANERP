@@ -1375,13 +1375,13 @@ Read this README before every OVA work session. Update this ledger in the same c
 - [x] Scanner API documentation and WEB/Android integration boundary documented above.
 
 ### Outstanding — OVA scanner production integration
-- [ ] Implement safe mobile sign-in/enrolment without exposing ordinary account passwords to an untrusted app; issue device tokens only after an authenticated and authorised company session.
-- [ ] Complete Company Administration device-management UI: register, list, inspect assigned branch/warehouse, revoke and replace devices; confirm actual UI exposure in browser tests.
-- [ ] Apply migration 2026_12_12_000092 to a disposable/test OVA database and verify schema, indexes and foreign-key behavior.
-- [ ] Add Laravel feature tests for issue/list/revoke, token hashing, expiry, inactive user/membership, permission removal, cross-company, cross-branch, wrong warehouse, unknown barcode and duplicate/racing idempotency requests.
-- [ ] Verify a scanner can update only a draft stock-count line and cannot post inventory adjustments; test independent submit/approval/posting and audit attribution.
+- [x] Android purchased-client enrolment uses a one-time device bearer token issued from the authenticated Company Administration device page; the ordinary company password is not sent to the mobile scanner. The device token is stored in Android encrypted preferences.
+- [x] Added Company Administration scanner-device page with issue, list and revoke controls, warehouse assignment and one-time token display. Browser acceptance and explicit token replacement/rotation workflow remain open.
+- [ ] Run the OVA Laravel migrations, including 2026_12_12_000092, against the CI PostgreSQL test database and verify the new schema/indexes/FKs through the added migration feature test. The current CI run failed before any steps executed, so this verification is not yet evidenced.
+- [x] Added Laravel feature tests for migration schema, one-time token issue/hash/revocation, expired-token rejection, tenant/warehouse isolation, idempotent duplicate scans and the independent stock-count approval/posting boundary. Tests are committed but still require a successful CI execution.
+- [x] Added a feature test proving scanner scans update a draft line without creating stock movements, duplicate idempotency keys do not increment the count twice, the creator cannot approve their own count, and a separate approver posts the variance. Execution remains pending.
 - [ ] Verify branch and warehouse assignment rules against actual company membership schema and multi-branch deployments.
-- [ ] Complete Android-to-OVA API contract, encrypted credential storage/rotation, offline replay and lost-device recovery.
+- [x] Android source calls OVA barcode lookup and draft stock-count scan routes, stores OVA device credentials separately in encrypted preferences and queues offline OVA scans for idempotent replay. End-to-end acceptance, token replacement and lost-device recovery remain open.
 - [ ] Complete appliance-to-Android end-to-end acceptance after the Android APK builds successfully.
 
 ### Outstanding — ERP engineering and verification
@@ -1401,7 +1401,7 @@ Read this README before every OVA work session. Update this ledger in the same c
 - [ ] Complete production deployment and upgrade/rollback rehearsal on the target appliance.
 
 ### Verification record
-- Latest OVA CI workflow run checked: 48939881881 — failed before any job step ran (empty step list; no PHP test or build diagnostics produced).
-- Scanner migration/controller/routes are source changes only; no test OVA database migration or appliance acceptance is confirmed.
+- Latest OVA CI run checked: 48942146584 — failed before any job step ran (empty step list; no PHP test or build diagnostics produced). A new scanner feature test is committed at `tests/Feature/ScannerDeviceApiTest.php`; successful PostgreSQL migration and feature-test execution are still unverified.
+- Scanner migration/controller/routes and scanner-specific Laravel feature tests are committed. The CI workflow provisions an ephemeral PostgreSQL 17 test database and runs the Laravel migrations before tests, but the latest run never reached those steps. No successful test-database migration or appliance acceptance is claimed.
 - Previous ESXi mock checks do not satisfy real hypervisor export/import/boot and recovery acceptance.
 - External statutory, payment-provider, messaging, penetration-test and customer sign-off gates remain open until evidence is attached.
