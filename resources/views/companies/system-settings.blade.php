@@ -29,6 +29,48 @@
 </section>
 <form method="POST" action="{{ route('company.system-settings.update') }}" class="space-y-5">@csrf
 <fieldset class="contents" @disabled(!$canUpdateSettings)>
+<section class="rounded-3xl bg-white p-6 shadow-sm">
+ <h2 class="text-lg font-semibold">Industry & operational configuration</h2>
+ <p class="mt-1 text-xs leading-5 text-slate-500">Configure this company as a retailer, distributor, manufacturer, mining/resources operator, construction business or service provider. Multiple profiles can be enabled together. These are company-level operational settings, not platform-wide settings.</p>
+ @php($businessSettings=$settings['business'] ?? [])
+ @php($enabledProfiles=$businessSettings['profiles'] ?? ['distribution'])
+ @php($enabledModules=$businessSettings['modules'] ?? ['warehouse_management','barcode_scanning','cycle_counting','replenishment'])
+ <div class="mt-4 grid gap-3 md:grid-cols-2">
+  <label class="text-xs font-semibold">Primary business profile
+   <select name="business[primary_profile]" class="mt-2 w-full rounded-xl bg-slate-100 p-3 font-normal">
+    @foreach(['retail'=>'Retail','distribution'=>'Wholesale & Distribution','manufacturing'=>'Manufacturing','mining'=>'Mining & Resources','construction'=>'Construction & Engineering','services'=>'Services & Equipment Rental'] as $key=>$label)
+     <option value="{{ $key }}" @selected(($businessSettings['primary_profile'] ?? 'distribution')===$key)>{{ $label }}</option>
+    @endforeach
+   </select>
+  </label>
+  <div class="rounded-xl bg-blue-50 p-3 text-xs text-blue-900">Choose one primary profile and select every additional profile that applies. Enabling a profile does not delete data or automatically grant employee permissions.</div>
+ </div>
+ <div class="mt-4"><h3 class="text-xs font-semibold">Enabled business profiles</h3><div class="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+ @foreach(['retail'=>'Retail stores, tills, promotions and returns','distribution'=>'Wholesale, multi-warehouse and dispatch','manufacturing'=>'Production, BOM and quality control','mining'=>'Assets, maintenance and remote operations','construction'=>'Projects, job costing and progress billing','services'=>'Service jobs, equipment rental and maintenance'] as $key=>$label)
+ <label class="flex items-start gap-2 rounded-xl bg-slate-50 p-3 text-xs"><input type="checkbox" name="business[profiles][]" value="{{ $key }}" @checked(in_array($key,$enabledProfiles,true))><span><strong>{{ ucfirst($key) }}</strong><span class="mt-1 block text-[10px] text-slate-500">{{ $label }}</span></span></label>
+ @endforeach
+ </div></div>
+ <div class="mt-4"><h3 class="text-xs font-semibold">Operational modules</h3><div class="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+ @foreach(['pos'=>'Point of Sale','multi_store'=>'Multi-store operations','warehouse_management'=>'Warehouse management','barcode_scanning'=>'Barcode scanning','mobile_stocktake'=>'Mobile stocktake','cycle_counting'=>'Cycle counting','replenishment'=>'Replenishment rules','merchandising'=>'Merchandising & promotions','manufacturing'=>'Manufacturing orders','bom'=>'Bills of materials','quality_control'=>'Quality control','asset_maintenance'=>'Asset maintenance','project_costing'=>'Project costing','field_service'=>'Field service','equipment_rental'=>'Equipment rental','analytics'=>'Custom analytics / BI','edi_integrations'=>'API, EDI and external integrations'] as $key=>$label)
+ <label class="flex items-center gap-2 rounded-xl bg-slate-50 p-3 text-xs"><input type="checkbox" name="business[modules][]" value="{{ $key }}" @checked(in_array($key,$enabledModules,true))>{{ $label }}</label>
+ @endforeach
+ </div></div>
+ <div class="mt-5 rounded-2xl border border-blue-100 bg-blue-50/50 p-4">
+  <h3 class="text-sm font-semibold">Barcode & mobile stocktake</h3>
+  <p class="mt-1 text-[11px] text-slate-500">These settings prepare the OVA for the future Android scanning app. Scanning permissions remain scoped to company, branch, warehouse, stocktake and user.</p>
+  <div class="mt-3 grid gap-2 sm:grid-cols-2">
+   @foreach(['barcode_enabled'=>'Enable barcode scanning','mobile_stocktake_enabled'=>'Enable mobile stocktake','offline_scanning_enabled'=>'Allow offline scan batches','blind_stocktake_enabled'=>'Blind stocktake (hide system quantity)','test_scanner_environment_enabled'=>'Enable isolated scanner test environment'] as $key=>$label)
+   <label class="flex items-center gap-2 rounded-xl bg-white p-3 text-xs"><input type="checkbox" name="business[{{ $key }}]" value="1" @checked($businessSettings[$key] ?? ($key==='barcode_enabled'))>{{ $label }}</label>
+   @endforeach
+  </div>
+  <div class="mt-3"><div class="text-xs font-semibold">Supported barcode symbologies</div><div class="mt-2 flex flex-wrap gap-3">
+   @foreach(['EAN-8','EAN-13','UPC-A','UPC-E','CODE-128','CODE-39','ITF-14','QR'] as $type)
+   <label class="flex items-center gap-1.5 text-[11px]"><input type="checkbox" name="business[barcode_symbologies][]" value="{{ $type }}" @checked(in_array($type,$businessSettings['barcode_symbologies'] ?? ['EAN-13','CODE-128'],true))>{{ $type }}</label>
+   @endforeach
+  </div></div>
+  <p class="mt-3 rounded-xl bg-amber-50 p-3 text-[10px] leading-5 text-amber-900">The scanner test environment toggle records the company setting only. Test dataset generation, credential issuance and live scanner API activation must be completed by the secured scanner integration service before this can be used for devices.</p>
+ </div>
+</section>
 <section class="rounded-3xl bg-white p-6 shadow-sm"><h2 class="text-lg font-semibold">SMTP / outgoing email</h2><p class="mt-1 text-xs text-slate-500">Used for company invitations and outgoing system email. Password is encrypted at rest and never displayed.</p>
 <div class="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
 <label class="text-xs font-semibold">SMTP host<input name="smtp[host]" value="{{ $settings['smtp']['host'] ?? '' }}" placeholder="mail.company.com.pg" class="mt-2 w-full rounded-xl bg-slate-100 p-3 font-normal"></label>
