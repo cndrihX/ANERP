@@ -10,6 +10,7 @@ use App\Http\Controllers\BulkExportController;
 use App\Http\Middleware\EnforceCompanySessionLimit;
 use App\Http\Controllers\AuditModuleController;
 use App\Http\Controllers\CompanySystemSettingsController;
+use App\Http\Controllers\BarcodeScannerApiController;
 use App\Http\Controllers\CompanySystemOperationsController;
 use App\Http\Controllers\CompanyHostConfigurationController;
 use App\Http\Controllers\CompanyApprovalPolicyController;
@@ -69,6 +70,17 @@ use App\Http\Middleware\ApprovalWorkflowMiddleware;
 use App\Http\Controllers\LicenseRenewalController;
 use App\Http\Controllers\CompanyHelpController;
 use Illuminate\Support\Facades\Route;
+
+// Mobile barcode scanner API. Device requests use short-lived, revocable bearer credentials.
+Route::post('/api/v1/scanner/devices', [BarcodeScannerApiController::class, 'issue'])
+    ->middleware(['auth', 'throttle:10,1'])->name('api.scanner.devices.issue');
+Route::delete('/api/v1/scanner/devices/{device}', [BarcodeScannerApiController::class, 'revoke'])
+    ->middleware(['auth', 'throttle:10,1'])->whereNumber('device')->name('api.scanner.devices.revoke');
+Route::get('/api/v1/scanner/barcodes/{barcode}', [BarcodeScannerApiController::class, 'lookup'])
+    ->middleware('throttle:120,1')->where('barcode', '[A-Za-z0-9_-]+')->name('api.scanner.barcodes.lookup');
+Route::post('/api/v1/scanner/stock-counts/{stockCount}/scans', [BarcodeScannerApiController::class, 'scan'])
+    ->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class])
+    ->middleware('throttle:120,1')->whereNumber('stockCount')->name('api.scanner.stock-counts.scan');
 
 Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthenticatedSessionController::class, 'create'])->name('login');
