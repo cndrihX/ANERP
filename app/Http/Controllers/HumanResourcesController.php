@@ -101,6 +101,10 @@ class HumanResourcesController extends Controller
     public function storeEmployee(Request $request)
     {
         CompanyAuthorizer::requirePermission($request, 'hr.manage');
+        $activeCompanyId = CompanyAuthorizer::activeCompanyId($request);
+        $membership = $request->user()->companies()->where('companies.id', $activeCompanyId)->wherePivot('is_active', true)->first();
+        abort_unless(in_array($membership?->pivot?->role_code, ['hr_hod', 'hr_manager'], true), 403,
+            'Only HR Managers and the HR HOD can create employee records. Company role administration is separate.');
         $companyId = CompanyAuthorizer::activeCompanyId($request);
         $branchId = CompanyAuthorizer::activeBranchId($request);
 
@@ -157,6 +161,10 @@ class HumanResourcesController extends Controller
     public function updateEmployee(Request $request, int $employee)
     {
         CompanyAuthorizer::requirePermission($request, 'hr.manage');
+        $activeCompanyId = CompanyAuthorizer::activeCompanyId($request);
+        $membership = $request->user()->companies()->where('companies.id', $activeCompanyId)->wherePivot('is_active', true)->first();
+        abort_unless(in_array($membership?->pivot?->role_code, ['hr_hod', 'hr_manager'], true), 403,
+            'Only HR Managers and the HR HOD can update employee records.');
         $companyId = CompanyAuthorizer::activeCompanyId($request);
         $branchId = CompanyAuthorizer::activeBranchId($request);
 
