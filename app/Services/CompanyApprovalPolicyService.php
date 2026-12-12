@@ -73,11 +73,18 @@ final class CompanyApprovalPolicyService
 
         if (!$row) return null;
         $decode = static fn ($value): array => is_array($value) ? $value : (json_decode((string) $value, true) ?: []);
+        $stageUsers = $decode($row->approval_stage_user_ids ?? null);
+        $stageUsers = array_values(array_map(
+            static fn ($ids): array => array_values(array_unique(array_filter(array_map('intval', is_array($ids) ? $ids : []), static fn (int $id): bool => $id > 0))),
+            $stageUsers
+        ));
         return [
             'approval_required' => (bool) $row->approval_required,
             'approver_role_codes' => array_values(array_filter($decode($row->approver_role_codes), 'is_string')),
             'direct_role_codes' => array_values(array_filter($decode($row->direct_role_codes), 'is_string')),
-            'approval_stage_role_codes' => array_values(array_filter($decode($row->approval_stage_role_codes ?? null), 'is_string')),
+            'approval_stage_role_codes' => array_values(array_map(static fn ($role): string => is_string($role) ? $role : '', $decode($row->approval_stage_role_codes ?? null))),
+            'approver_user_ids' => array_values(array_unique(array_filter(array_map('intval', $decode($row->approver_user_ids ?? null)), static fn (int $id): bool => $id > 0))),
+            'approval_stage_user_ids' => $stageUsers,
         ];
     }
 
@@ -98,5 +105,15 @@ final class CompanyApprovalPolicyService
     public function approverRoles(int $companyId, string $module, string $submodule, string $action): array
     {
         return $this->policyFor($companyId, $module, $submodule, $action)['approver_role_codes'] ?? [];
+    }
+
+    public function approverUserIds(int $companyId, string $module, string $submodule, string $action): array
+    {
+        return $this->policyFor($companyId, $module, $submodule, $action)['approver_user_ids'] ?? [];
+    }
+
+    public function approvalStageUserIds(int $companyId, string $module, string $submodule, string $action): array
+    {
+        return $this->policyFor($companyId, $module, $submodule, $action)['approval_stage_user_ids'] ?? [];
     }
 }
