@@ -70,6 +70,11 @@ class ProductController extends Controller {
   $pricingChanged = (string) $data['sku'] !== (string) $product->sku
       || (float) $data['selling_price'] !== (float) $product->selling_price
       || (array_key_exists('fee', $data) && (float) $data['fee'] !== (float) ($product->fee ?? 0));
+  if ($pricingChanged) {
+      abort_unless(CompanyAuthorizer::hasPermission($request, 'sales.pricing.manage')
+          || CompanyAuthorizer::hasPermission($request, 'merchandising.manage'), 403,
+          'Your role does not have permission to change SKU, price or fee.');
+  }
   $request->merge([
       'sku' => $data['sku'],
       'selling_price' => $data['selling_price'],
