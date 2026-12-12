@@ -22,7 +22,8 @@ final class CompanyRoleManagementTest extends TestCase
             ->withSession($this->companySession($owner, $company))
             ->post(route('company.roles.store'), [
                 'name' => 'Branch IT Manager',
-                'description' => 'Branch-level IT and reporting access.',
+                'department_code' => 'it',
+                'description => 'Branch-level IT and reporting access.',
                 'permissions' => ['inventory.view', 'reports.view', 'company.settings.manage'],
             ])
             ->assertRedirect(route('company.roles.index'));
@@ -112,7 +113,9 @@ final class CompanyRoleManagementTest extends TestCase
                 'employee_number' => 'HR-' . uniqid(),
                 'first_name' => 'Test',
                 'last_name' => 'HR Staff',
-                'user_id' => $staff->id,
+                'department_code' => 'hr',
+                'company_role_code' => 'hr_staff',
+                'user_id => $staff->id,
                 'branch_id' => $branch->id,
                 'base_salary' => '500.00',
                 'pay_frequency' => 'monthly',
@@ -155,7 +158,8 @@ final class CompanyRoleManagementTest extends TestCase
             ->withSession($this->companySession($itManager, $company))
             ->post(route('company.roles.store'), [
                 'name' => 'Delegated Payroll Approver',
-                'description' => 'This must be rejected as an elevation attempt.',
+                'department_code' => 'finance',
+                'description => 'This must be rejected as an elevation attempt.',
                 'permissions' => ['payroll.view', 'payroll.approve', 'finance.post'],
             ])
             ->assertSessionHasErrors('permissions');
@@ -183,7 +187,8 @@ final class CompanyRoleManagementTest extends TestCase
             ->withSession($this->companySession($owner, $company))
             ->post(route('company.roles.store'), [
                 'name' => 'HR Employee Data Clerk',
-                'description' => 'Can create and read employee records but cannot edit or delete.',
+                'department_code' => 'hr',
+                'description => 'Can create and read employee records but cannot edit or delete.',
                 'permissions' => [
                     'crud.hr.people.read',
                     'crud.hr.people.create',
