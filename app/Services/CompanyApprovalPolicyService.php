@@ -11,10 +11,10 @@ final class CompanyApprovalPolicyService
         'finance' => ['finance_hod'],
         'hr' => ['hr_hod'],
         'payroll' => ['payroll_hod'],
-        'sales' => ['sales_approver', 'sales_rsm'],
-        'inventory' => ['warehouse_hod'],
+        'sales' => ['sales_hod', 'sales_approver', 'sales_rsm'],
+        'inventory' => ['logistics_hod', 'warehouse_hod'],
         'procurement' => ['procurement_hod'],
-        'merchandising' => ['merchandising_hod'],
+        'merchandising' => ['marketing_hod', 'merchandising_hod'],
     ];
 
     public function ensureDefaults(int $companyId): void
