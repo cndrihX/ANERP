@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Support\CompanyAuthorizer;
+use App\Support\CompanyDepartmentCatalog;
 use App\Support\CompanyModuleCatalog;
 use App\Support\CompanyPermissionMap;
 use App\Support\CompanyRoleService;
