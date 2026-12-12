@@ -1098,7 +1098,27 @@ final class ApprovalController extends Controller
             $branchId
         );
 
-        if ($limit === null || $amount <= (float) $limit->amount_limit) {
+        $hasConfiguredLimitsForContext = Schema::hasTable('company_org_approval_limits')
+            && DB::table('company_org_approval_limits')
+                ->where('company_id', (int) $row->company_id)
+                ->where('module_key', (string) $row->module_key)
+                ->where('submodule_key', (string) $row->submodule_key)
+                ->where('action_key', (string) $row->action_key)
+                ->where('currency', $currency)
+                ->where('is_active', true)
+                ->exists();
+
+        if ($limit === null) {
+            if (!$hasConfiguredLimitsForContext) {
+                return false;
+            }
+            throw new \RuntimeException(
+                'No matching approval limit configured for ' . $currency . ' ' . number_format($amount, 2, '.', '')
+                . '; request remains unexecuted.'
+            );
+        }
+
+        if ($amount <= (float) $limit->amount_limit) {
             return false;
         }
 
@@ -1117,7 +1137,7 @@ final class ApprovalController extends Controller
                 $branchId
             );
 
-            if ($nextLimit === null || $amount <= (float) $nextLimit->amount_limit) {
+            if ($nextLimit !== null && $amount <= (float) $nextLimit->amount_limit) {
                 $history = $this->jsonArray($row->approval_history ?? null);
                 $history[] = [
                     'stage' => $stageIndex + 1,

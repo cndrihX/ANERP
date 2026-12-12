@@ -8,6 +8,7 @@ final class OrgGraphValidator
 {
     private const NODE_TYPES = ['company','headquarters','branch','retail_store','warehouse','department','sub_department','cost_center','role','employee','user'];
     private const EDGE_TYPES = ['CONTAINS','REPORTS_TO','ESCALATES_TO','APPROVAL_ROUTE','TRANSFER_ROUTE','ASSIGNED_TO'];
+    private const ROUTE_NODE_TYPES = ['role','department','sub_department','employee','user'];
 
     public function validate(int $companyId, array $graph): array
     {
@@ -56,10 +57,13 @@ final class OrgGraphValidator
                     $errors[] = ['code'=>'CROSS_COMPANY_ENTITY','node'=>$node['id'],'message'=>'Referenced record does not belong to the active company.'];
                 }
             }
+
+            $this->validateFinanceAndLimitFields($companyId, "nodes.$index", $node['id'], $data, $errors);
         }
 
         $reports = [];
         $contains = [];
+        $approvalRoutes = [];
         foreach ($edges as $index => $edge) {
             if (!is_array($edge) || !isset($edge['source'],$edge['target'],$edge['type'])) {
                 $errors[] = ['code'=>'EDGE_SHAPE','path'=>"edges.$index",'message'=>'Every edge needs source, target and type.'];
@@ -85,11 +89,22 @@ final class OrgGraphValidator
                     $errors[] = ['code'=>'CROSS_COMPANY_ASSIGNMENT_BRANCH','path'=>"edges.$index",'message'=>'Assignment branch scope must belong to the active company.'];
                 }
             }
+            if ($edge['type'] === 'APPROVAL_ROUTE') {
+                $source = $byId[$edge['source']];
+                $target = $byId[$edge['target']];
+                if (!in_array(($source['type'] ?? ''), self::ROUTE_NODE_TYPES, true) || !in_array(($target['type'] ?? ''), self::ROUTE_NODE_TYPES, true)) {
+                    $errors[] = ['code'=>'APPROVAL_ROUTE_ENDPOINT','path'=>"edges.$index",'message'=>'APPROVAL_ROUTE must connect role, department, employee, or user nodes.'];
+                }
+                $approvalRoutes[$edge['source']][] = $edge['target'];
+            }
             if (in_array($edge['type'], ['REPORTS_TO','ESCALATES_TO'], true)) $reports[$edge['source']][] = $edge['target'];
             if ($edge['type'] === 'CONTAINS') $contains[$edge['source']][] = $edge['target'];
+
+            $edgeData = is_array($edge['data'] ?? null) ? $edge['data'] : [];
+            $this->validateFinanceAndLimitFields($companyId, "edges.$index", (string) ($edge['id'] ?? "edges.$index"), $edgeData, $errors);
         }
 
-        foreach (['REPORTS_TO'=>$reports,'CONTAINS'=>$contains] as $type=>$adjacency) {
+        foreach (['REPORTS_TO'=>$reports,'CONTAINS'=>$contains,'APPROVAL_ROUTE'=>$approvalRoutes] as $type=>$adjacency) {
             if ($this->hasCycle($adjacency)) $errors[] = ['code'=>'RELATIONSHIP_CYCLE','relationship'=>$type,'message'=>"The $type relationship contains a cycle."];
         }
 
@@ -106,6 +121,44 @@ final class OrgGraphValidator
         }
 
         return ['valid'=>$errors === [],'errors'=>$errors,'warnings'=>$warnings];
+    }
+
+    private function validateFinanceAndLimitFields(int $companyId, string $path, string $refId, array $data, array &$errors): void
+    {
+        foreach (['amount_limit', 'max_amount'] as $amountKey) {
+            if (array_key_exists($amountKey, $data) && $data[$amountKey] !== null && $data[$amountKey] !== '') {
+                if (!is_numeric($data[$amountKey]) || (float) $data[$amountKey] < 0) {
+                    $errors[] = ['code'=>'INVALID_LIMIT_AMOUNT','path'=>$path,'node'=>$refId,'message'=>"{$amountKey} must be a non-negative number."];
+                }
+            }
+        }
+
+        foreach (['currency', 'currency_code'] as $currencyKey) {
+            if (array_key_exists($currencyKey, $data) && $data[$currencyKey] !== null && $data[$currencyKey] !== '') {
+                $code = strtoupper(trim((string) $data[$currencyKey]));
+                if (preg_match('/^[A-Z]{3}$/', $code) !== 1) {
+                    $errors[] = ['code'=>'INVALID_CURRENCY','path'=>$path,'node'=>$refId,'message'=>"{$currencyKey} must be a valid 3-letter currency code."];
+                }
+            }
+        }
+
+        if (isset($data['cost_center_id']) && $data['cost_center_id'] !== null && $data['cost_center_id'] !== '') {
+            if (!$this->entityBelongsToCompany('company_cost_centers', (int) $data['cost_center_id'], $companyId)) {
+                $errors[] = ['code'=>'CROSS_COMPANY_COST_CENTER','path'=>$path,'node'=>$refId,'message'=>'Referenced cost centre does not belong to the active company.'];
+            }
+        }
+
+        if (isset($data['department_id']) && $data['department_id'] !== null && $data['department_id'] !== '') {
+            if (!$this->entityBelongsToCompany('company_departments', (int) $data['department_id'], $companyId)) {
+                $errors[] = ['code'=>'CROSS_COMPANY_DEPARTMENT','path'=>$path,'node'=>$refId,'message'=>'Referenced department does not belong to the active company.'];
+            }
+        }
+
+        if (isset($data['employee_id']) && $data['employee_id'] !== null && $data['employee_id'] !== '') {
+            if (!$this->entityBelongsToCompany('employees', (int) $data['employee_id'], $companyId)) {
+                $errors[] = ['code'=>'CROSS_COMPANY_EMPLOYEE','path'=>$path,'node'=>$refId,'message'=>'Referenced employee does not belong to the active company.'];
+            }
+        }
     }
 
     private function entityBelongsToCompany(string $table, int $id, int $companyId): bool

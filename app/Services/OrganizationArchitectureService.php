@@ -4,7 +4,7 @@ namespace App\Services;
 
 use App\Domain\Organization\OrgGraphValidator;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 
 final class OrganizationArchitectureService
@@ -71,6 +71,176 @@ final class OrganizationArchitectureService
             ]);
             return ['version_id'=>$versionId,'version_number'=>$version,'manifest'=>$manifest,'validation'=>$validation];
         });
+    }
+
+    public function reverseDiff(int $companyId, int $targetVersionId, ?int $fromVersionId = null): array
+    {
+        $targetRow = DB::table('company_org_architecture_versions')
+            ->where('company_id', $companyId)
+            ->where('id', $targetVersionId)
+            ->first();
+        abort_unless($targetRow !== null, 404, 'Target architecture version was not found for this company.');
+
+        if ($fromVersionId !== null) {
+            $fromRow = DB::table('company_org_architecture_versions')
+                ->where('company_id', $companyId)
+                ->where('id', $fromVersionId)
+                ->first();
+            abort_unless($fromRow !== null, 404, 'Baseline architecture version was not found for this company.');
+            $currentGraph = $this->decodeGraph($fromRow->graph_json);
+            $baselineVersionId = (int) $fromRow->id;
+        } else {
+            $state = $this->load($companyId);
+            $currentGraph = $state['graph'];
+            $baselineVersionId = $state['published_version_id'] !== null ? (int) $state['published_version_id'] : null;
+        }
+
+        $targetGraph = $this->decodeGraph($targetRow->graph_json);
+
+        $currentNodes = [];
+        foreach (($currentGraph['nodes'] ?? []) as $node) {
+            if (isset($node['id'])) $currentNodes[(string) $node['id']] = $node;
+        }
+        $targetNodes = [];
+        foreach (($targetGraph['nodes'] ?? []) as $node) {
+            if (isset($node['id'])) $targetNodes[(string) $node['id']] = $node;
+        }
+
+        $currentEdges = [];
+        foreach (($currentGraph['edges'] ?? []) as $idx => $edge) {
+            $key = (string) ($edge['id'] ?? (($edge['type'] ?? 'EDGE').':'.($edge['source'] ?? '').'->'.($edge['target'] ?? '').'#'.$idx));
+            $currentEdges[$key] = $edge;
+        }
+        $targetEdges = [];
+        foreach (($targetGraph['edges'] ?? []) as $idx => $edge) {
+            $key = (string) ($edge['id'] ?? (($edge['type'] ?? 'EDGE').':'.($edge['source'] ?? '').'->'.($edge['target'] ?? '').'#'.$idx));
+            $targetEdges[$key] = $edge;
+        }
+
+        $nodesToAdd = array_values(array_diff_key($targetNodes, $currentNodes));
+        $nodesToRemove = array_values(array_diff_key($currentNodes, $targetNodes));
+        $nodesToModify = [];
+        foreach (array_intersect_key($targetNodes, $currentNodes) as $id => $targetNode) {
+            if ($currentNodes[$id] !== $targetNode) {
+                $nodesToModify[] = ['before' => $currentNodes[$id], 'after' => $targetNode];
+            }
+        }
+
+        $edgesToAdd = array_values(array_diff_key($targetEdges, $currentEdges));
+        $edgesToRemove = array_values(array_diff_key($currentEdges, $targetEdges));
+        $edgesToModify = [];
+        foreach (array_intersect_key($targetEdges, $currentEdges) as $key => $targetEdge) {
+            if ($currentEdges[$key] !== $targetEdge) {
+                $edgesToModify[] = ['before' => $currentEdges[$key], 'after' => $targetEdge];
+            }
+        }
+
+        return [
+            'company_id' => $companyId,
+            'from_version_id' => $baselineVersionId,
+            'to_version_id' => (int) $targetRow->id,
+            'to_version_number' => (int) $targetRow->version_number,
+            'nodes' => [
+                'added' => $nodesToAdd,
+                'removed' => $nodesToRemove,
+                'modified' => $nodesToModify,
+            ],
+            'edges' => [
+                'added' => $edgesToAdd,
+                'removed' => $edgesToRemove,
+                'modified' => $edgesToModify,
+            ],
+        ];
+    }
+
+    public function restoreVersion(int $companyId, int $userId, int $targetVersionId): array
+    {
+        return DB::transaction(function () use ($companyId, $userId, $targetVersionId): array {
+            $architecture = DB::table('company_org_architectures')
+                ->where('company_id', $companyId)
+                ->lockForUpdate()
+                ->first();
+            abort_unless($architecture !== null, 404, 'Organization architecture record not found.');
+
+            $targetRow = DB::table('company_org_architecture_versions')
+                ->where('company_id', $companyId)
+                ->where('id', $targetVersionId)
+                ->first();
+            abort_unless($targetRow !== null, 404, 'Target architecture version was not found for this company.');
+
+            $restoredGraph = $this->decodeGraph($targetRow->graph_json);
+            $validation = $this->validator->validate($companyId, $restoredGraph);
+            if (!$validation['valid']) {
+                throw ValidationException::withMessages(['graph' => $validation['errors'][0]['message']]);
+            }
+
+            $diff = $this->reverseDiff($companyId, $targetVersionId, $architecture->published_version_id !== null ? (int) $architecture->published_version_id : null);
+            $manifest = $this->compileEntities($companyId, $userId, $restoredGraph);
+            $nextVersionNumber = (int) DB::table('company_org_architecture_versions')
+                ->where('company_id', $companyId)
+                ->max('version_number') + 1;
+
+            $newVersionId = DB::table('company_org_architecture_versions')->insertGetId([
+                'company_id' => $companyId,
+                'version_number' => $nextVersionNumber,
+                'schema_version' => (int) ($targetRow->schema_version ?? 1),
+                'graph_json' => json_encode($restoredGraph, JSON_THROW_ON_ERROR),
+                'validation_report' => json_encode($validation, JSON_THROW_ON_ERROR),
+                'compiler_manifest' => json_encode($manifest, JSON_THROW_ON_ERROR),
+                'published_by' => $userId,
+                'published_at' => now(),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+            DB::table('company_org_architectures')->where('id', $architecture->id)->update([
+                'draft_graph' => json_encode($restoredGraph, JSON_THROW_ON_ERROR),
+                'published_version_id' => $newVersionId,
+                'revision' => DB::raw('revision + 1'),
+                'updated_by' => $userId,
+                'updated_at' => now(),
+            ]);
+
+            DB::table('audit_events')->insert([
+                'company_id' => $companyId,
+                'user_id' => $userId,
+                'event' => 'COMPANY ORGANIZATION ARCHITECTURE RESTORED',
+                'auditable_type' => 'company_org_architecture_versions',
+                'auditable_id' => $newVersionId,
+                'before_data' => json_encode([
+                    'previous_published_version_id' => $architecture->published_version_id,
+                    'previous_revision' => (int) $architecture->revision,
+                ], JSON_THROW_ON_ERROR),
+                'after_data' => json_encode([
+                    'restored_from_version_id' => (int) $targetRow->id,
+                    'restored_from_version_number' => (int) $targetRow->version_number,
+                    'new_version_id' => $newVersionId,
+                    'new_version_number' => $nextVersionNumber,
+                    'manifest' => $manifest,
+                ], JSON_THROW_ON_ERROR),
+                'ip_address' => request()->ip(),
+                'created_at' => now(),
+            ]);
+
+            return [
+                'version_id' => $newVersionId,
+                'version_number' => $nextVersionNumber,
+                'restored_from_version_id' => (int) $targetRow->id,
+                'restored_from_version_number' => (int) $targetRow->version_number,
+                'diff' => $diff,
+                'manifest' => $manifest,
+                'validation' => $validation,
+            ];
+        });
+    }
+
+    private function decodeGraph(mixed $raw): array
+    {
+        if (is_array($raw)) {
+            return $raw;
+        }
+        $decoded = json_decode((string) $raw, true);
+        return is_array($decoded) ? $decoded : ['schema_version' => 1, 'nodes' => [], 'edges' => []];
     }
 
     private function compileEntities(int $companyId, int $userId, array $graph): array
@@ -191,7 +361,63 @@ final class OrganizationArchitectureService
             }
         }
         $this->compileAssignments($companyId, $userId, $graph, $nodeIds, $manifest);
+        $this->compileApprovalRoutes($companyId, $userId, $graph, $nodeIds, $manifest);
         return $manifest;
+    }
+
+    private function compileApprovalRoutes(int $companyId, int $actorUserId, array $graph, array $nodeIds, array &$manifest): void
+    {
+        foreach ($graph['edges'] as $edge) {
+            if (($edge['type'] ?? '') !== 'APPROVAL_ROUTE') continue;
+            $source = $nodeIds[$edge['source']] ?? null;
+            $target = $nodeIds[$edge['target']] ?? null;
+            if (!$source || !$target) continue;
+
+            $data = is_array($edge['data'] ?? null) ? $edge['data'] : [];
+            $sourceRoleCode = ($source['type'] ?? '') === 'role'
+                ? strtolower(trim((string) ($source['data']['role_code'] ?? $source['data']['code'] ?? '')))
+                : null;
+            $targetRoleCode = ($target['type'] ?? '') === 'role'
+                ? strtolower(trim((string) ($target['data']['role_code'] ?? $target['data']['code'] ?? '')))
+                : null;
+
+            $limitAmount = $data['amount_limit'] ?? $data['max_amount'] ?? null;
+            if ($limitAmount !== null && $limitAmount !== '' && is_numeric($limitAmount) && Schema::hasTable('company_org_approval_limits')) {
+                $moduleKey = trim((string) ($data['module_key'] ?? '*'));
+                $submoduleKey = trim((string) ($data['submodule_key'] ?? '*'));
+                $actionKey = trim((string) ($data['action_key'] ?? '*'));
+                $currency = strtoupper(trim((string) ($data['currency'] ?? $data['currency_code'] ?? 'PGK')));
+                $roleCode = $sourceRoleCode ?: ($targetRoleCode ?: null);
+                $employeeId = ($source['type'] ?? '') === 'employee' && !empty($source['entity_id']) ? (int) $source['entity_id'] : null;
+
+                DB::table('company_org_approval_limits')->updateOrInsert(
+                    [
+                        'company_id' => $companyId,
+                        'role_code' => $roleCode,
+                        'employee_id' => $employeeId,
+                        'module_key' => $moduleKey,
+                        'submodule_key' => $submoduleKey,
+                        'action_key' => $actionKey,
+                        'currency' => $currency,
+                    ],
+                    [
+                        'amount_limit' => (float) $limitAmount,
+                        'is_active' => true,
+                        'updated_by' => $actorUserId,
+                        'updated_at' => now(),
+                        'created_at' => now(),
+                    ]
+                );
+            }
+
+            $manifest['updated'][] = [
+                'type' => 'approval_route',
+                'source' => (string) $edge['source'],
+                'target' => (string) $edge['target'],
+                'source_role_code' => $sourceRoleCode,
+                'target_role_code' => $targetRoleCode,
+            ];
+        }
     }
 
     private function compileAssignments(int $companyId, int $actorUserId, array $graph, array $nodeIds, array &$manifest): void
@@ -200,8 +426,6 @@ final class OrganizationArchitectureService
         if (!$actorMembership) throw ValidationException::withMessages(['graph'=>'Publishing user has no active company membership.']);
         $actorRole = (string)$actorMembership->role_code;
 
-        // Role nodes are tenant-local. The role service remains the authority for
-        // the effective permission set and delegation boundary.
         foreach ($graph['nodes'] as $node) {
             if (($node['type'] ?? '') !== 'role') continue;
             $data = $node['data'] ?? [];
@@ -304,7 +528,6 @@ final class OrganizationArchitectureService
             }
         }
 
-        // Per-user overrides can only add known, non-protected permissions.
         foreach ($graph['nodes'] as $node) {
             if (($node['type'] ?? '') !== 'user') continue;
             $userId = (int)($node['entity_id'] ?? $node['data']['user_id'] ?? 0);
