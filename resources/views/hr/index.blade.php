@@ -29,7 +29,7 @@
    <input name="last_name" required placeholder="Last name" class="rounded-xl bg-slate-100 p-3 text-sm">
    <input name="email" type="email" placeholder="Personal email" class="rounded-xl bg-slate-100 p-3 text-sm">
    <input name="phone" placeholder="Phone (including country code)" class="rounded-xl bg-slate-100 p-3 text-sm">
-   <input name="department" placeholder="Department" class="rounded-xl bg-slate-100 p-3 text-sm">
+   <input name="department" required placeholder="Department" class="rounded-xl bg-slate-100 p-3 text-sm">
    <input name="job_title" placeholder="Job title" class="rounded-xl bg-slate-100 p-3 text-sm">
    <input name="employment_type" placeholder="Employment type" class="rounded-xl bg-slate-100 p-3 text-sm">
    <input name="hire_date" type="date" class="rounded-xl bg-slate-100 p-3 text-sm">
