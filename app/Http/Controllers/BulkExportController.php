@@ -22,11 +22,11 @@ final class BulkExportController extends Controller
         ],
         'supplier' => [
             'table' => 'suppliers', 'permission' => 'procurement.view', 'title' => 'Supplier directory',
-            'columns' => ['code', 'name', 'status'],
+            'columns' => ['code', 'name', 'email', 'phone', 'is_active'],
         ],
         'customer_invoice' => [
             'table' => 'customer_invoices', 'permission' => 'finance.view', 'title' => 'Customer invoices',
-            'columns' => ['invoice_number', 'invoice_date', 'status', 'total_amount'],
+            'columns' => ['invoice_number', 'invoice_date', 'due_date', 'status', 'amount', 'currency', 'description'],
         ],
     ];
 
