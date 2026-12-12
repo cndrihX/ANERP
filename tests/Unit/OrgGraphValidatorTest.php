@@ -114,4 +114,40 @@ final class OrgGraphValidatorTest extends TestCase
         self::assertContains('CROSS_COMPANY_EMPLOYEE', $codes);
         self::assertContains('CROSS_COMPANY_FINANCE_ACCOUNT', $codes);
     }
+
+    public function test_rejects_finance_account_when_table_lacks_company_id(): void
+    {
+        \Illuminate\Support\Facades\Schema::dropIfExists('finance_accounts');
+        \Illuminate\Support\Facades\Schema::create('finance_accounts', function (\Illuminate\Database\Schema\Blueprint $table): void {
+            $table->id();
+            $table->string('name');
+        });
+
+        try {
+            $accountId = \Illuminate\Support\Facades\DB::table('finance_accounts')->insertGetId([
+                'name' => 'Unscoped GL Account',
+            ]);
+
+            $result = (new OrgGraphValidator())->validate(1, [
+                'schema_version' => 1,
+                'nodes' => [
+                    [
+                        'id' => 'r1',
+                        'type' => 'role',
+                        'label' => 'Finance Lead',
+                        'data' => [
+                            'role_code' => 'finance_lead',
+                            'finance_account_id' => $accountId,
+                        ],
+                    ],
+                ],
+                'edges' => [],
+            ]);
+
+            self::assertFalse($result['valid']);
+            self::assertContains('CROSS_COMPANY_FINANCE_ACCOUNT', array_column($result['errors'], 'code'));
+        } finally {
+            \Illuminate\Support\Facades\Schema::dropIfExists('finance_accounts');
+        }
+    }
 }
