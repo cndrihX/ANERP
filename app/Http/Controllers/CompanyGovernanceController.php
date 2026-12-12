@@ -168,7 +168,7 @@ final class CompanyGovernanceController extends Controller
             'is_required' => ['nullable', 'boolean'],
         ]);
         if ($data['scope_type'] === 'employee') {
-            abort_unless(in_array($role, ['owner', 'admin', 'company_admin', 'hr_manager'], true), 403,
+            abort_unless($role === 'hr_manager', 403,
                 'Only HR Managers may request employee table customisation.');
             $hodRoles = ['hr_hod'];
             $data['scope_key'] = 'employees';
