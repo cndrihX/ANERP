@@ -220,14 +220,21 @@ final class OrganizationArchitectureService
             if ($existing && !array_key_exists('permissions',$data)) {
                 $permissions = is_array($existing->permissions) ? $existing->permissions : (json_decode((string)$existing->permissions,true) ?: []);
             }
-            DB::table('company_roles')->updateOrInsert(
-                ['company_id'=>$companyId,'role_code'=>$code],
-                ['name'=>trim((string)($data['name'] ?? $node['label'] ?? $code)),
-                 'description'=>$data['description'] ?? $existing->description ?? null,
-                 'permissions'=>json_encode($permissions,JSON_THROW_ON_ERROR),
-                 'is_system'=>(bool)($existing->is_system ?? false),
-                 'is_active'=>true,'updated_by'=>$actorUserId,'updated_at'=>now(),'created_at'=>$existing->created_at ?? now()]
-            );
+            if ($existing && (bool)$existing->is_system) {
+                $stored = is_array($existing->permissions) ? $existing->permissions : (json_decode((string)$existing->permissions,true) ?: []);
+                if (array_key_exists('permissions',$data) && array_values(array_unique($permissions)) !== array_values(array_unique($stored))) {
+                    throw ValidationException::withMessages(['graph'=>"Built-in role {$code} is protected and cannot be rewritten by the organization graph."]);
+                }
+            } else {
+                DB::table('company_roles')->updateOrInsert(
+                    ['company_id'=>$companyId,'role_code'=>$code],
+                    ['name'=>trim((string)($data['name'] ?? $node['label'] ?? $code)),
+                     'description'=>$data['description'] ?? $existing->description ?? null,
+                     'permissions'=>json_encode($permissions,JSON_THROW_ON_ERROR),
+                     'is_system'=>false,'is_active'=>true,'updated_by'=>$actorUserId,
+                     'updated_at'=>now(),'created_at'=>$existing->created_at ?? now()]
+                );
+            }
             if (!\\App\\Support\\CompanyRoleService::canDelegateRole($companyId,$actorRole,$code)) {
                 throw ValidationException::withMessages(['graph'=>"Role {$code} exceeds the publishing user's delegation authority."]);
             }
