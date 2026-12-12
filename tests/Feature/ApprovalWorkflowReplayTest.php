@@ -375,6 +375,90 @@ final class ApprovalWorkflowReplayTest extends TestCase
         ]);
     }
 
+    public function test_named_department_approvers_override_the_shared_hod_role_and_allow_only_selected_people(): void
+    {
+        $company = Company::create(['name' => 'Named Approver Co', 'is_active' => true]);
+        $manager = $this->member($company, 'hr_manager', 'named-approver-initiator');
+        $primaryHod = $this->member($company, 'hr_hod', 'named-approver-primary');
+        $backupHod = $this->member($company, 'hr_hod', 'named-approver-backup');
+        $unassignedHod = $this->member($company, 'hr_hod', 'named-approver-unassigned');
+
+        app(\App\Services\CompanyApprovalPolicyService::class)
+            ->policyFor((int) $company->id, 'hr', 'people', 'create');
+
+        DB::table('company_approval_policies')
+            ->where('company_id', $company->id)
+            ->where('module_key', 'hr')
+            ->where('submodule_key', 'people')
+            ->where('action_key', 'create')
+            ->update([
+                'approval_required' => true,
+                'approver_role_codes' => json_encode([], JSON_THROW_ON_ERROR),
+                'approver_user_ids' => json_encode([$primaryHod->id, $backupHod->id], JSON_THROW_ON_ERROR),
+                'approval_stage_role_codes' => null,
+                'approval_stage_user_ids' => null,
+            ]);
+
+        $this->actingAs($manager)
+            ->withSession($this->sessionData($company, $manager))
+            ->post(route('hr.employees.store'), [
+                'employee_number' => 'APPROVAL-NAMED-001',
+                'first_name' => 'Named',
+                'last_name' => 'Approver',
+                'department_code' => 'hr',
+                'company_role_code' => 'hr_staff',
+                'base_salary' => 1200,
+                'pay_frequency' => 'monthly',
+                'tax_residency' => 'resident',
+            ])
+            ->assertRedirect(route('approvals.index'));
+
+        $approval = DB::table('approval_requests')
+            ->where('company_id', $company->id)
+            ->where('initiator_user_id', $manager->id)
+            ->where('module_key', 'hr')
+            ->where('submodule_key', 'people')
+            ->where('action_key', 'create')
+            ->firstOrFail();
+
+        self::assertSame(
+            [$primaryHod->id, $backupHod->id],
+            json_decode($approval->approver_user_ids, true, 512, JSON_THROW_ON_ERROR)
+        );
+
+        $this->actingAs($unassignedHod)
+            ->withSession($this->sessionData($company, $unassignedHod))
+            ->post(route('approvals.approve', $approval->id))
+            ->assertForbidden();
+
+        $this->assertDatabaseHas('approval_requests', [
+            'id' => $approval->id,
+            'status' => 'pending',
+        ]);
+        $this->assertDatabaseMissing('employees', [
+            'company_id' => $company->id,
+            'employee_number' => 'APPROVAL-NAMED-001',
+        ]);
+
+        $this->actingAs($backupHod)
+            ->withSession($this->sessionData($company, $backupHod))
+            ->post(route('approvals.approve', $approval->id))
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('approval_requests', [
+            'id' => $approval->id,
+            'status' => 'approved',
+            'reviewed_by' => $backupHod->id,
+        ]);
+        $this->assertDatabaseHas('employees', [
+            'company_id' => $company->id,
+            'employee_number' => 'APPROVAL-NAMED-001',
+            'department_code' => 'hr',
+            'company_role_code' => 'hr_staff',
+        ]);
+    }
+
     private function member(Company $company, string $role, string $label): User
     {
         $user = User::create([
