@@ -72,6 +72,8 @@ use App\Http\Controllers\CompanyHelpController;
 use Illuminate\Support\Facades\Route;
 
 // Mobile barcode scanner API. Device requests use short-lived, revocable bearer credentials.
+Route::get('/api/v1/scanner/devices', [BarcodeScannerApiController::class, 'devices'])
+    ->middleware(['auth', 'throttle:30,1'])->name('api.scanner.devices.index');
 Route::post('/api/v1/scanner/devices', [BarcodeScannerApiController::class, 'issue'])
     ->middleware(['auth', 'throttle:10,1'])->name('api.scanner.devices.issue');
 Route::delete('/api/v1/scanner/devices/{device}', [BarcodeScannerApiController::class, 'revoke'])
