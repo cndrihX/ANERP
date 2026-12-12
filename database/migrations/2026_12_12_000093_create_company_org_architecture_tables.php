@@ -32,9 +32,6 @@ return new class extends Migration {
             $t->index(['company_id', 'published_at']);
         });
 
-        Schema::table('company_org_architectures', function (Blueprint $t): void {
-            $t->foreignId('published_version_id')->nullable()->change();
-        });
 
         Schema::table('company_departments', function (Blueprint $t): void {
             $t->foreignId('parent_id')->nullable()->constrained('company_departments')->nullOnDelete();
