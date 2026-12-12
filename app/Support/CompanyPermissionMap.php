@@ -31,13 +31,13 @@ final class CompanyPermissionMap
     private const ALL = ['*'];
 
     private const KNOWN_PERMISSIONS = [
-        'inventory.view', 'inventory.manage', 'inventory.replenishment.manage',
+        'inventory.view', 'inventory.manage', 'inventory.barcode.manage', 'inventory.replenishment.manage',
         'inventory.receive', 'inventory.transfer', 'inventory.adjust.approve',
-        'warehouse.view', 'warehouse.manage', 'warehouse.receive', 'warehouse.dispatch',
+        'warehouse.view', 'warehouse.manage', 'warehouse.receive', 'warehouse.dispatch', 'inventory.barcode.manage',
         'procurement.view', 'procurement.create', 'procurement.submit',
         'procurement.receive', 'procurement.approve', 'procurement.invoice.match',
         'procurement.invoice.approve',
-        'merchandising.view', 'merchandising.create', 'merchandising.manage', 'merchandising.approve',
+        'merchandising.view', 'merchandising.create', 'merchandising.manage', 'merchandising.approve', 'inventory.barcode.manage',
         'finance.view', 'finance.create', 'finance.post', 'finance.reconcile',
         'finance.fx.manage', 'finance.fx.approve',
         'sales.view', 'sales.create', 'sales.approve', 'sales.fulfill',
@@ -120,7 +120,7 @@ final class CompanyPermissionMap
         // Purchasing & Merchandising
         'procurement_hod' => [
             'approval.inbox', 'approval.manage.procurement',
-            'procurement.view', 'procurement.create', 'procurement.submit', 'procurement.receive',
+            'procurement.view', 'procurement.create', 'procurement.submit', 'inventory.barcode.manage', 'procurement.receive',
             'procurement.approve', 'procurement.invoice.match', 'procurement.invoice.approve',
             'inventory.view', 'reports.view',
         ],
@@ -129,10 +129,10 @@ final class CompanyPermissionMap
             'procurement.invoice.match', 'inventory.view', 'reports.view',
         ],
         'procurement_approver' => ['procurement.view', 'procurement.approve', 'procurement.invoice.approve', 'reports.view'],
-        'purchasing_staff' => ['procurement.view', 'procurement.create', 'procurement.submit'],
+        'purchasing_staff' => ['procurement.view', 'procurement.create', 'procurement.submit', 'inventory.barcode.manage'],
         'merchandising_hod' => ['approval.inbox', 'approval.manage.merchandising', 'merchandising.view', 'merchandising.create', 'merchandising.manage', 'merchandising.approve', 'inventory.view', 'reports.view'],
-        'merchandising_manager' => ['merchandising.view', 'merchandising.create', 'merchandising.manage', 'inventory.view', 'reports.view'],
-        'merchandising_staff' => ['merchandising.view', 'merchandising.create'],
+        'merchandising_manager' => ['merchandising.view', 'merchandising.create', 'merchandising.manage', 'inventory.view', 'inventory.barcode.manage', 'reports.view'],
+        'merchandising_staff' => ['merchandising.view', 'merchandising.create', 'inventory.barcode.manage'],
 
         // Sales
         'sales_rsm' => ['approval.inbox', 'approval.manage.sales', 'sales.view', 'sales.approve', 'reports.view', 'reports.export'],
@@ -145,7 +145,7 @@ final class CompanyPermissionMap
         'warehouse_hod' => [
             'approval.inbox', 'approval.manage.inventory',
             'warehouse.view', 'warehouse.manage', 'warehouse.receive', 'warehouse.dispatch',
-            'inventory.view', 'inventory.manage', 'inventory.receive', 'inventory.transfer',
+            'inventory.view', 'inventory.manage', 'inventory.barcode.manage', 'inventory.receive', 'inventory.transfer',
             'inventory.adjust.approve', 'procurement.view', 'procurement.receive',
             'sales.view', 'sales.fulfill', 'reports.view',
         ],
