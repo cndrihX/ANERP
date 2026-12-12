@@ -134,6 +134,23 @@ final class CompanyPermissionMap
         'merchandising_manager' => ['merchandising.view', 'merchandising.create', 'merchandising.manage', 'inventory.view', 'inventory.barcode.manage', 'reports.view'],
         'merchandising_staff' => ['merchandising.view', 'merchandising.create', 'inventory.barcode.manage'],
 
+        // Retail operations: store leadership, floor operations, stock control and returns.
+        'retail_hod' => ['sales.view', 'sales.create', 'sales.approve', 'sales.pricing.manage', 'sales.pos.view', 'inventory.view', 'inventory.manage', 'inventory.barcode.manage', 'merchandising.view', 'merchandising.manage', 'reports.view', 'reports.export'],
+        'retail_manager' => ['sales.view', 'sales.create', 'sales.fulfill', 'sales.pricing.manage', 'sales.pos.view', 'inventory.view', 'inventory.manage', 'inventory.barcode.manage', 'merchandising.view', 'merchandising.manage', 'reports.view'],
+        'retail_assistant_manager' => ['sales.view', 'sales.create', 'sales.fulfill', 'sales.pos.view', 'inventory.view', 'inventory.manage', 'merchandising.view', 'reports.view'],
+        'retail_supervisor' => ['sales.view', 'sales.create', 'sales.fulfill', 'sales.pos.view', 'inventory.view', 'inventory.manage', 'merchandising.view'],
+        'retail_staff' => ['sales.view', 'sales.create', 'sales.pos.view', 'inventory.view'],
+        'retail_merchandising_staff' => ['merchandising.view', 'merchandising.create', 'inventory.view'],
+        'retail_stock_controller' => ['inventory.view', 'inventory.manage', 'inventory.barcode.manage', 'inventory.receive', 'inventory.transfer', 'sales.view', 'reports.view'],
+        'retail_returns_officer' => ['sales.view', 'sales.create', 'sales.pos.view'],
+
+        // POS duties are intentionally separated from store management and refund approval.
+        'pos_manager' => ['sales.view', 'sales.create', 'sales.pos.view', 'sales.approve', 'sales.pricing.manage', 'reports.view', 'reports.export'],
+        'pos_supervisor' => ['sales.view', 'sales.create', 'sales.pos.view', 'reports.view'],
+        'pos_senior_cashier' => ['sales.view', 'sales.create', 'sales.pos.view'],
+        'pos_cashier' => ['sales.view', 'sales.create', 'sales.pos.view'],
+        'pos_auditor' => ['audit.view.sales', 'reports.view'],
+
         // Sales
         'sales_rsm' => ['approval.inbox', 'approval.manage.sales', 'sales.view', 'sales.approve', 'reports.view', 'reports.export'],
         'sales_manager' => ['sales.view', 'sales.create', 'sales.fulfill', 'sales.pricing.manage', 'inventory.view', 'reports.view'],
