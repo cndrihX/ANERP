@@ -1,10 +1,10 @@
 <?php
 
-namespace App\\Http\\Controllers;
+namespace App\Http\Controllers;
 
-use App\\Services\\OrganizationArchitectureService;
-use App\\Support\\CompanyAuthorizer;
-use Illuminate\\Http\\Request;
+use App\Services\OrganizationArchitectureService;
+use App\Support\CompanyAuthorizer;
+use Illuminate\Http\Request;
 
 final class CompanyOrganizationArchitectureController extends Controller
 {
@@ -26,9 +26,9 @@ final class CompanyOrganizationArchitectureController extends Controller
         return view('companies.organization-architecture',[
             'company'=>$request->attributes->get('activeCompany'),
             'architecture'=>$service->load($companyId),
-            'departments'=>\Illuminate\\Support\\Facades\\DB::table('company_departments')->where('company_id',$companyId)->where('is_active',true)->orderBy('name')->get(),
-            'branches'=>\Illuminate\\Support\\Facades\\DB::table('branches')->where('company_id',$companyId)->where('is_active',true)->orderBy('name')->get(),
-            'warehouses'=>\Illuminate\\Support\\Facades\\DB::table('warehouses')->where('company_id',$companyId)->where('is_active',true)->orderBy('name')->get(),
+            'departments'=>\Illuminate\Support\Facades\DB::table('company_departments')->where('company_id',$companyId)->where('is_active',true)->orderBy('name')->get(),
+            'branches'=>\Illuminate\Support\Facades\DB::table('branches')->where('company_id',$companyId)->where('is_active',true)->orderBy('name')->get(),
+            'warehouses'=>\Illuminate\Support\Facades\DB::table('warehouses')->where('company_id',$companyId)->where('is_active',true)->orderBy('name')->get(),
         ]);
     }
 
