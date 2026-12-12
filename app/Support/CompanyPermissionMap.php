@@ -40,7 +40,7 @@ final class CompanyPermissionMap
         'merchandising.view', 'merchandising.create', 'merchandising.manage', 'merchandising.approve', 'inventory.barcode.manage',
         'finance.view', 'finance.create', 'finance.post', 'finance.reconcile',
         'finance.fx.manage', 'finance.fx.approve',
-        'sales.view', 'sales.create', 'sales.approve', 'sales.fulfill',
+        'sales.view', 'sales.create', 'sales.approve', 'sales.fulfill', 'sales.pos.view',
         'sales.pricing.manage', 'sales.price.override',
         'hr.view', 'hr.manage', 'hr.leave.submit', 'hr.leave.approve',
         'company.settings.manage',
