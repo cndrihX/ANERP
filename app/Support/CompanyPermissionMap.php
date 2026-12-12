@@ -130,7 +130,7 @@ final class CompanyPermissionMap
         ],
         'procurement_approver' => ['procurement.view', 'procurement.approve', 'procurement.invoice.approve', 'reports.view'],
         'purchasing_staff' => ['procurement.view', 'procurement.create', 'procurement.submit', 'inventory.barcode.manage'],
-        'merchandising_hod' => ['approval.inbox', 'approval.manage.merchandising', 'merchandising.view', 'merchandising.create', 'merchandising.manage', 'merchandising.approve', 'inventory.view', 'reports.view'],
+        'merchandising_hod' => ['approval.inbox', 'approval.manage.merchandising', 'merchandising.view', 'merchandising.create', 'merchandising.manage', 'merchandising.approve', 'inventory.view', 'inventory.barcode.manage', 'reports.view'],
         'merchandising_manager' => ['merchandising.view', 'merchandising.create', 'merchandising.manage', 'inventory.view', 'inventory.barcode.manage', 'reports.view'],
         'merchandising_staff' => ['merchandising.view', 'merchandising.create', 'inventory.barcode.manage'],
 
@@ -151,7 +151,7 @@ final class CompanyPermissionMap
         ],
         'warehouse_manager' => [
             'warehouse.view', 'warehouse.manage', 'warehouse.receive', 'warehouse.dispatch',
-            'inventory.view', 'inventory.manage', 'inventory.receive', 'inventory.transfer',
+            'inventory.view', 'inventory.manage', 'inventory.barcode.manage', 'inventory.receive', 'inventory.transfer',
             'procurement.view', 'procurement.receive', 'sales.view', 'sales.fulfill', 'reports.view',
         ],
         'warehouse_staff' => ['warehouse.view', 'inventory.view'],
@@ -160,7 +160,7 @@ final class CompanyPermissionMap
 
         // Legacy inventory and read-only roles
         'inventory_manager' => [
-            'inventory.view', 'inventory.manage', 'inventory.receive', 'inventory.transfer',
+            'inventory.view', 'inventory.manage', 'inventory.barcode.manage', 'inventory.receive', 'inventory.transfer',
             'procurement.view', 'procurement.receive', 'reports.view',
         ],
         'viewer' => ['inventory.view', 'procurement.view', 'reports.view'],
