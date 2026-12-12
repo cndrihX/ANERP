@@ -126,6 +126,20 @@ Route::middleware(['auth', EnsureCompanyAccess::class, EnsureMfaVerified::class,
     Route::post('/company/system-settings', [CompanySystemSettingsController::class, 'update'])->name('company.system-settings.update');
     Route::post('/company/system-settings/test-smtp', [CompanySystemSettingsController::class, 'testSmtp'])->name('company.system-settings.test-smtp');
     Route::get('/company/approval-policies', [CompanyApprovalPolicyController::class, 'index'])->name('company.approval-policies.index');
+    Route::get('/company/governance', [CompanyGovernanceController::class, 'index'])->name('company.governance.index');
+    Route::post('/company/governance/custom-fields', [CompanyGovernanceController::class, 'requestCustomField'])->name('company.governance.custom-fields.request');
+    Route::post('/company/governance/custom-fields/{customization}/decision', [CompanyGovernanceController::class, 'decideCustomField'])->whereNumber('customization')->name('company.governance.custom-fields.decide');
+    Route::post('/company/governance/departments', [CompanyGovernanceController::class, 'storeDepartment'])->name('company.governance.departments.store');
+    Route::patch('/company/governance/departments/{department}', [CompanyGovernanceController::class, 'updateDepartment'])->whereNumber('department')->name('company.governance.departments.update');
+    Route::delete('/company/governance/departments/{department}', [CompanyGovernanceController::class, 'destroyDepartment'])->whereNumber('department')->name('company.governance.departments.destroy');
+    Route::post('/company/governance/printers', [CompanyGovernanceController::class, 'storePrinter'])->name('company.governance.printers.store');
+    Route::put('/company/governance/sessions/{user}', [CompanyGovernanceController::class, 'saveSessionPolicy'])->whereNumber('user')->name('company.governance.sessions.update');
+    Route::post('/company/governance/products/{product}/change-request', [CompanyGovernanceController::class, 'requestProductChange'])->whereNumber('product')->name('company.governance.products.request');
+    Route::post('/company/governance/products/{change}/decision', [CompanyGovernanceController::class, 'decideProductChange'])->whereNumber('change')->name('company.governance.products.decide');
+    Route::post('/company/governance/employees/{employee}/deletion-request', [CompanyGovernanceController::class, 'requestEmployeeDeletion'])->whereNumber('employee')->name('company.governance.employees.deletion.request');
+    Route::post('/company/governance/employees/deletions/{deletion}/decision', [CompanyGovernanceController::class, 'decideEmployeeDeletion'])->whereNumber('deletion')->name('company.governance.employees.deletion.decide');
+    Route::post('/hr/employees/{employee}/attachments', [CompanyGovernanceController::class, 'uploadEmployeeAttachment'])->whereNumber('employee')->name('hr.employees.attachments.store');
+    Route::get('/hr/employee-attachments/{attachment}', [CompanyGovernanceController::class, 'downloadAttachment'])->whereNumber('attachment')->name('hr.employees.attachments.download');
     Route::post('/company/approval-policies', [CompanyApprovalPolicyController::class, 'update'])->name('company.approval-policies.update');
 
     Route::get('/approvals', [ApprovalController::class, 'index'])->name('approvals.index');
