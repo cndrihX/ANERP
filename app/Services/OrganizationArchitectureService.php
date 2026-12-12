@@ -82,7 +82,44 @@ final class OrganizationArchitectureService
             $type = $node['type'];
             $data = $node['data'] ?? $node;
             $entityId = $node['entity_id'] ?? null;
-            if (in_array($type,['department','sub_department'],true)) {
+            if (in_array($type,['branch','retail_store'],true)) {
+                $code=strtoupper(trim((string)($data['code'] ?? $node['code'] ?? '')));
+                $name=trim((string)($data['name'] ?? $node['label'] ?? ''));
+                if ($code === '' || $name === '') continue;
+                $existing=DB::table('branches')->where('company_id',$companyId)->where('code',$code)->first();
+                $values=['name'=>$name,'province'=>$data['province'] ?? null,'district'=>$data['district'] ?? null,
+                    'address'=>$data['address'] ?? null,'site_type'=>$type === 'retail_store' ? 'retail_store' : 'branch','is_active'=>true,'updated_at'=>now()];
+                if ($existing) {
+                    DB::table('branches')->where('id',$existing->id)->update($values);
+                    $manifest['updated'][]=['type'=>$type,'code'=>$code,'id'=>$existing->id];
+                } else {
+                    $id=DB::table('branches')->insertGetId($values+['company_id'=>$companyId,'created_at'=>now()]);
+                    $manifest['created'][]=['type'=>$type,'code'=>$code,'id'=>$id];
+                }
+            } elseif ($type === 'warehouse') {
+                $code=strtoupper(trim((string)($data['code'] ?? $node['code'] ?? '')));
+                $name=trim((string)($data['name'] ?? $node['label'] ?? ''));
+                if ($code === '' || $name === '') continue;
+                $branchId=$data['branch_id'] ?? null;
+                if (!$branchId) foreach ($graph['edges'] as $edge) {
+                    if (($edge['type'] ?? '') === 'CONTAINS' && ($edge['target'] ?? null) === $node['id']) {
+                        $parent=$nodeIds[$edge['source']] ?? null;
+                        if ($parent && in_array($parent['type'],['branch','retail_store'],true)) {
+                            $parentCode=strtoupper((string)($parent['data']['code'] ?? $parent['code'] ?? ''));
+                            $branchId=DB::table('branches')->where('company_id',$companyId)->where('code',$parentCode)->value('id');
+                        }
+                    }
+                }
+                $existing=DB::table('warehouses')->where('company_id',$companyId)->where('code',$code)->first();
+                $values=['name'=>$name,'branch_id'=>$branchId,'location'=>$data['location'] ?? null,'is_active'=>true,'updated_at'=>now()];
+                if ($existing) {
+                    DB::table('warehouses')->where('id',$existing->id)->update($values);
+                    $manifest['updated'][]=['type'=>$type,'code'=>$code,'id'=>$existing->id];
+                } else {
+                    $id=DB::table('warehouses')->insertGetId($values+['company_id'=>$companyId,'created_at'=>now()]);
+                    $manifest['created'][]=['type'=>$type,'code'=>$code,'id'=>$id];
+                }
+            } elseif (in_array($type,['department','sub_department'],true)) {
                 $code = strtoupper(trim((string)($data['code'] ?? $node['code'] ?? '')));
                 $name = trim((string)($data['name'] ?? $node['label'] ?? ''));
                 if ($code === '' || $name === '') continue;
