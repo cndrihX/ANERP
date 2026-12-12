@@ -1418,3 +1418,30 @@ Read this README before every OVA work session. Update this ledger in the same c
 - Scanner migration/controller/routes and scanner-specific Laravel feature tests are committed. The CI workflow provisions an ephemeral PostgreSQL 17 test database and runs the Laravel migrations before tests, but the latest run never reached those steps. No successful test-database migration or appliance acceptance is claimed.
 - Previous ESXi mock checks do not satisfy real hypervisor export/import/boot and recovery acceptance.
 - External statutory, payment-provider, messaging, penetration-test and customer sign-off gates remain open until evidence is attached.
+
+
+## Visual Organization Architecture — Phase 2 implementation status
+
+The visual organization architecture remains isolated on `feat/visual-org-auto-provisioning` in draft PR #17. The compiler now has an initial RBAC and employee-assignment stage; this is not yet approval-workflow or monetary-limit integration.
+
+### Implemented in this stage
+
+- Compiler ordering provisions branches and warehouses before departments and resolves department/sub-department parents by graph depth, so child nodes do not depend on JSON node order.
+- Warehouse, department and cost-centre branch references are checked against the active company. Parent department references are also company-scoped.
+- Role nodes create or update tenant-local custom role definitions. Built-in/system role definitions cannot be rewritten through the graph.
+- Role delegation is checked through `CompanyRoleService::canDelegateRole()`; role permissions must be registered in `CompanyPermissionMap` and cannot exceed the publishing user's effective permission set.
+- Employee-to-department `ASSIGNED_TO` edges write primary and secondary records to `employee_org_assignments`. Only one primary department may be assigned per employee in a publish operation.
+- Employee-to-role edges update the employee's existing linked user membership in `company_user`; branch scope is validated and cannot be widened or changed by a non-owner/non-admin publisher.
+- User-node permission overrides write to `company_user_permissions` only when the permission is known and `CompanyPermissionMap::isUserGrantable()` allows it. Protected approval, posting, audit and administration permissions remain unavailable as user overrides.
+- Added feature tests for out-of-order department parents, primary/secondary assignments, tenant-local role/member compilation, non-delegable role rejection, protected user overrides, and foreign-company branch references.
+
+### Remaining before moving to approval integration
+
+- Run the Laravel feature suite and migration against the repository's supported PostgreSQL test environment. No successful test execution is claimed in this update.
+- Review branch-scoping behavior for all real membership and HR assignment flows with customer-like fixtures.
+- Add explicit employee/user assignment conflict and membership deactivation tests.
+- Approval-route compilation, transaction-time monetary-limit enforcement, finance-account validation, version restore and complete publication rollback/cross-company integration coverage remain outstanding.
+
+### CI diagnostic status
+
+No workflow or PHP/Laravel version changes have been made. Recent CI, foundation, container and security runs for this branch continue to fail before any steps execute; GitHub returns empty step arrays for the jobs. The failure cause therefore remains an Actions runner/job-start diagnostics blocker, not a confirmed source-code or migration failure. Keep PR #17 in draft and do not merge or apply migration `000093` to a production OVA until the checks execute and pass.
