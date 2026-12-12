@@ -283,6 +283,9 @@ final class OrganizationArchitectureService
                 if ($branchId !== null && !DB::table('branches')->where('company_id',$companyId)->where('id',$branchId)->exists()) {
                     throw ValidationException::withMessages(['graph'=>'Membership branch scope is outside the active company.']);
                 }
+                if ($branchId === null && !in_array($actorRole,['owner','admin'],true)) {
+                    throw ValidationException::withMessages(['graph'=>'Only a company owner or administrator may assign an unscoped, company-wide membership.']);
+                }
                 if ($existingMembership && !in_array($actorRole,['owner','admin'],true)
                     && (($existingMembership->branch_id === null && $branchId !== null)
                         || ($existingMembership->branch_id !== null && (int)$existingMembership->branch_id !== (int)$branchId))) {
