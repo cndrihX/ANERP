@@ -41,7 +41,8 @@ final class CompanyGovernanceController extends Controller
         $companyId = (int) $company->id;
         $role = $this->role($request, $companyId);
         abort_unless(in_array($role, ['owner', 'admin', 'company_admin', 'hr_hod', 'hr_manager', 'hr_staff',
-            'sales_rsm', 'sales_manager', 'merchandising_hod', 'merchandising_manager',
+            'sales_rsm', 'sales_manager', 'finance_hod', 'finance_manager_gl', 'finance_manager_ap', 'finance_manager_ar',
+            'payroll_hod', 'payroll_manager', 'merchandising_hod', 'merchandising_manager',
             'warehouse_hod', 'warehouse_manager', 'procurement_hod', 'procurement_manager'], true), 403);
 
         return view('companies.governance', [
@@ -134,7 +135,7 @@ final class CompanyGovernanceController extends Controller
             $data['scope_key'] = 'employees';
         } else {
             abort_unless(in_array($role, ['owner', 'admin', 'company_admin', 'hr_manager', 'sales_manager',
-                'merchandising_manager', 'warehouse_manager', 'procurement_manager'], true), 403);
+                'merchandising_manager', 'warehouse_manager', 'procurement_manager', 'finance_manager_gl', 'finance_manager_ap', 'finance_manager_ar', 'payroll_manager'], true), 403);
             $hodRoles = match (strtolower($data['scope_key'])) {
                 'hr' => ['hr_hod'], 'finance' => ['finance_hod'], 'sales' => ['sales_rsm'],
                 'warehouse', 'logistics' => ['warehouse_hod'], 'procurement', 'purchasing' => ['procurement_hod'],
