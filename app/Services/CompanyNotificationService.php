@@ -27,10 +27,14 @@ final class CompanyNotificationService
 
         $users = DB::table('company_user')
             ->join('users', 'users.id', '=', 'company_user.user_id')
+            ->leftJoin('employees', function ($join): void {
+                $join->on('employees.user_id', '=', 'company_user.user_id')
+                    ->on('employees.company_id', '=', 'company_user.company_id');
+            })
             ->where('company_user.company_id', $companyId)
             ->where('company_user.is_active', true)
             ->whereIn('company_user.role_code', $roleCodes)
-            ->select(['users.id', 'users.email'])
+            ->selectRaw("users.id, COALESCE(NULLIF(employees.email, ''), users.email) AS email")
             ->get();
 
         $sent = 0;
@@ -194,8 +198,10 @@ final class CompanyNotificationService
         $row = $this->claimAttempt($notificationId, 'email');
         if (!$row) return;
 
-        $user = DB::table('users')->where('id', $row->user_id)->first(['email']);
-        $email = strtolower(trim((string) ($user?->email ?? '')));
+        $employeeEmail = DB::table('employees')->where('company_id', $row->company_id)
+            ->where('user_id', $row->user_id)->whereNotNull('email')->where('email', '!=')->value('email');
+        $userEmail = DB::table('users')->where('id', $row->user_id)->value('email');
+        $email = strtolower(trim((string) ($employeeEmail ?: $userEmail ?: '')));
         if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
             $this->skipAttempt($notificationId, 'email', 'No valid active user email address is available.');
             return;
