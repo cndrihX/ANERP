@@ -31,10 +31,19 @@ final class EnforceCompanySessionLimit
             DB::table('company_user_sessions')->where('company_id', $companyId)->where('user_id', $userId)
                 ->whereNull('revoked_at')->where('last_activity', '<', now()->subDay())
                 ->update(['revoked_at' => now(), 'updated_at' => now()]);
-            DB::table('company_user_sessions')->updateOrInsert(
-                ['company_id' => $companyId, 'user_id' => $userId, 'session_id' => $sessionId],
-                ['last_activity' => now(), 'revoked_at' => null, 'created_at' => now(), 'updated_at' => now()]
-            );
+            $current = DB::table('company_user_sessions')->where('company_id', $companyId)
+                ->where('user_id', $userId)->where('session_id', $sessionId)->lockForUpdate()->first();
+            if ($current && $current->revoked_at !== null) return false;
+            if (!$current) {
+                DB::table('company_user_sessions')->insert([
+                    'company_id' => $companyId, 'user_id' => $userId, 'session_id' => $sessionId,
+                    'last_activity' => now(), 'created_at' => now(), 'updated_at' => now(),
+                ]);
+            } else {
+                DB::table('company_user_sessions')->where('id', $current->id)->update([
+                    'last_activity' => now(), 'updated_at' => now(),
+                ]);
+            }
 
             $active = DB::table('company_user_sessions')->where('company_id', $companyId)
                 ->where('user_id', $userId)->whereNull('revoked_at')
