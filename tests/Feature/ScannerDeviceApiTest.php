@@ -36,20 +36,11 @@ final class ScannerDeviceApiTest extends TestCase
         [$company, $branch, $warehouse, $product, $admin] = $this->fixture('issue');
         $this->enableScanner($company, $admin);
 
-        $this->actingAs($admin)->withSession($this->sessionData($company, $branch, $admin))
+        $issued = $this->actingAs($admin)->withSession($this->sessionData($company, $branch, $admin))
             ->postJson(route('api.scanner.devices.issue'), [
                 'name' => 'Lae warehouse handheld',
                 'warehouse_id' => $warehouse->id,
-            ])->assertCreated()
-            ->assertJsonStructure(['device_id', 'token', 'expires_at', 'warning']);
-
-        $token = (string) $this->app['session']->get('scanner_test_token', '');
-        // Read the one-time credential from the response in a separate request below.
-        $issued = $this->actingAs($admin)->withSession($this->sessionData($company, $branch, $admin))
-            ->postJson(route('api.scanner.devices.issue'), [
-                'name' => 'Lae warehouse handheld 2',
-                'warehouse_id' => $warehouse->id,
-            ])->assertCreated();
+            ])->assertCreated()->assertJsonStructure(['device_id', 'token', 'expires_at', 'warning']);
         $token = (string) $issued->json('token');
         $deviceId = (int) $issued->json('device_id');
 
@@ -91,6 +82,18 @@ final class ScannerDeviceApiTest extends TestCase
         ]);
         $this->assertDatabaseHas('stock_counts', ['id' => $countId, 'status' => 'draft']);
         self::assertSame(0, DB::table('stock_movements')->where('reference_type', 'stock_count')->where('reference_id', $countId)->count());
+
+        $sameCompanyOtherBranch = Branch::create([
+            'company_id' => $company->id, 'code' => 'BR-OTHER', 'name' => 'Other branch', 'is_active' => true,
+        ]);
+        $otherWarehouse = Warehouse::create([
+            'company_id' => $company->id, 'branch_id' => $sameCompanyOtherBranch->id,
+            'code' => 'WH-OTHER', 'name' => 'Other warehouse', 'is_active' => true,
+        ]);
+        $otherWarehouseCount = $this->draftCount($company, $otherWarehouse, $creator);
+        $this->withToken($token)->postJson(route('api.scanner.stock-counts.scan', $otherWarehouseCount), [
+            ...$payload, 'idempotency_key' => 'scanner-cross-warehouse-key-0003',
+        ])->assertNotFound();
 
         [$otherCompany, $otherBranch, $otherWarehouse, $otherProduct] = $this->fixture('other-tenant');
         $otherCount = $this->draftCount($otherCompany, $otherWarehouse, $creator);
