@@ -76,6 +76,18 @@ final class CompanySystemSettingsController extends Controller {
    'backup.retention_days'=>['required','integer','between:1,365'],
    'backup.account_archive_destination'=>['required',Rule::in(['internal','external'])],
    'web.application_url'=>['nullable','url','max:255'],
+   'business.primary_profile'=>['required',Rule::in(['retail','distribution','manufacturing','mining','construction','services'])],
+   'business.profiles'=>['required','array','min:1','max:6'],
+   'business.profiles.*'=>[Rule::in(['retail','distribution','manufacturing','mining','construction','services'])],
+   'business.modules'=>['nullable','array','max:24'],
+   'business.modules.*'=>[Rule::in(['pos','multi_store','warehouse_management','barcode_scanning','mobile_stocktake','cycle_counting','replenishment','merchandising','manufacturing','bom','quality_control','asset_maintenance','project_costing','field_service','equipment_rental','analytics','edi_integrations'])],
+   'business.barcode_enabled'=>['nullable','boolean'],
+   'business.mobile_stocktake_enabled'=>['nullable','boolean'],
+   'business.offline_scanning_enabled'=>['nullable','boolean'],
+   'business.blind_stocktake_enabled'=>['nullable','boolean'],
+   'business.test_scanner_environment_enabled'=>['nullable','boolean'],
+   'business.barcode_symbologies'=>['nullable','array','max:8'],
+   'business.barcode_symbologies.*'=>[Rule::in(['EAN-8','EAN-13','UPC-A','UPC-E','CODE-128','CODE-39','ITF-14','QR'])],
   ]);
   $current=$this->stored((int)$company->id);$smtp=$d['smtp']??[];$old=$current['smtp']??[];
   $password=trim((string)($smtp['password']??''));$encrypted=$old['password_encrypted']??null;
@@ -110,7 +122,25 @@ final class CompanySystemSettingsController extends Controller {
   $backupSettings=array_merge($current['backup']??[],$d['backup']??[]);
   $backupSettings['retention_days']=(int)$d['backup']['retention_days'];
   $backupSettings['account_archive_destination']=$d['backup']['account_archive_destination']??($current['backup']['account_archive_destination']??'internal');
-  $settings=['smtp'=>array_merge($old,$smtp),'notifications'=>array_merge($oldNotifications,$notifications),'network'=>$d['network']??[],
+  $businessInput=$d['business'];
+  $businessOld=$current['business']??[];
+  $profiles=array_values(array_unique($businessInput['profiles']));
+  if(!in_array($businessInput['primary_profile'],$profiles,true))
+   return back()->withErrors(['business.primary_profile'=>'The primary business profile must also be selected in enabled profiles.'])->withInput();
+  $business=[
+   'primary_profile'=>$businessInput['primary_profile'],
+   'profiles'=>$profiles,
+   'modules'=>array_values(array_unique($businessInput['modules']??[])),
+   'barcode_enabled'=>(bool)($businessInput['barcode_enabled']??false),
+   'mobile_stocktake_enabled'=>(bool)($businessInput['mobile_stocktake_enabled']??false),
+   'offline_scanning_enabled'=>(bool)($businessInput['offline_scanning_enabled']??false),
+   'blind_stocktake_enabled'=>(bool)($businessInput['blind_stocktake_enabled']??false),
+   'test_scanner_environment_enabled'=>(bool)($businessInput['test_scanner_environment_enabled']??false),
+   'barcode_symbologies'=>array_values(array_unique($businessInput['barcode_symbologies']??['EAN-13','CODE-128'])),
+  ];
+  if($business['mobile_stocktake_enabled']&&!$business['barcode_enabled'])
+   return back()->withErrors(['business.mobile_stocktake_enabled'=>'Enable barcode scanning before enabling mobile stocktake.'])->withInput();
+  $settings=['business'=>$business,'smtp'=>array_merge($old,$smtp),'notifications'=>array_merge($oldNotifications,$notifications),'network'=>$d['network']??[],
    'clock'=>['timezone'=>$d['clock']['timezone'],'ntp_enabled'=>(bool)($d['clock']['ntp_enabled']??false),'ntp_servers'=>$servers],
    'backup'=>$backupSettings,'web'=>$d['web']??[]];
   $createdAt=DB::table('company_system_settings')->where('company_id',$company->id)->value('created_at')?:now();
