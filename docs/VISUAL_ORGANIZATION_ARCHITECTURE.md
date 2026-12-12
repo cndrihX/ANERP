@@ -25,7 +25,6 @@ Supported edge types: CONTAINS, REPORTS_TO, ESCALATES_TO, APPROVAL_ROUTE, TRANSF
 
 The current compiler stage creates/updates branch and retail-site records, warehouses, company departments/sub-departments and cost centres. It also records employee reporting/escalation lines and warehouse transfer routes when both endpoints reference existing same-company records.
 
-The current compiler intentionally defers user and role assignment edges, approval route edges, and monetary approval-limit enforcement. These require a separate permission-safe integration with CompanyRoleService, CompanyAuthorizer and the live approval execution path. The schema provides employee assignment and approval-limit tables, but their complete UI/compiler/runtime enforcement is not yet complete.
 
 ## Operational requirements before production
 
