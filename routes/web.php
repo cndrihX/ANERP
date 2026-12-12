@@ -6,6 +6,7 @@ use App\Http\Controllers\CompanySelectionController;
 use App\Http\Controllers\CompanyAdministrationController;
 use App\Http\Controllers\CompanyRoleController;
 use App\Http\Controllers\CompanyGovernanceController;
+use App\Http\Controllers\BulkExportController;
 use App\Http\Middleware\EnforceCompanySessionLimit;
 use App\Http\Controllers\AuditModuleController;
 use App\Http\Controllers\CompanySystemSettingsController;
@@ -128,6 +129,7 @@ Route::middleware(['auth', EnsureCompanyAccess::class, EnforceCompanySessionLimi
     Route::post('/company/system-settings', [CompanySystemSettingsController::class, 'update'])->name('company.system-settings.update');
     Route::post('/company/system-settings/test-smtp', [CompanySystemSettingsController::class, 'testSmtp'])->name('company.system-settings.test-smtp');
     Route::get('/company/approval-policies', [CompanyApprovalPolicyController::class, 'index'])->name('company.approval-policies.index');
+    Route::post('/exports/bulk', [BulkExportController::class, 'export'])->name('exports.bulk');
     Route::get('/company/governance', [CompanyGovernanceController::class, 'index'])->name('company.governance.index');
     Route::post('/company/governance/custom-fields', [CompanyGovernanceController::class, 'requestCustomField'])->name('company.governance.custom-fields.request');
     Route::post('/company/governance/custom-fields/{customization}/decision', [CompanyGovernanceController::class, 'decideCustomField'])->whereNumber('customization')->name('company.governance.custom-fields.decide');
