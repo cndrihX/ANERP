@@ -80,7 +80,9 @@ final class CompanyPermissionMap
         'owner' => self::ALL,
         'admin' => self::ALL,
         'company_admin' => ['users.manage', 'roles.manage', 'company.settings.manage', 'approval.policies.manage', 'system.backup.run', 'system.database.restore', 'system.database.repair', 'system.cache.clear', 'system.network.diagnostics', 'system.network.configure', 'system.license.revalidate', 'system.logs.view', 'system.scheduler.view', 'system.users.delete', 'audit.view.system', 'audit.view.users'],
+        'it_hod' => ['company.settings.manage', 'users.manage', 'roles.manage', 'system.license.revalidate', 'system.network.configure', 'system.network.diagnostics', 'system.logs.view', 'system.scheduler.view', 'audit.view', 'audit.view.system', 'audit.view.users', 'reports.view', 'reports.export'],
         'it_manager' => ['company.settings.manage', 'users.manage', 'roles.manage', 'system.license.revalidate', 'system.network.configure', 'system.network.diagnostics', 'system.logs.view', 'system.scheduler.view', 'audit.view', 'audit.view.system', 'audit.view.users', 'reports.view', 'reports.export'],
+        'it_staff' => ['system.logs.view', 'system.scheduler.view', 'reports.view'],
         'audit_hod' => ['audit.view.finance', 'audit.view.hr', 'audit.view.payroll', 'audit.view.sales', 'audit.view.inventory', 'audit.view.procurement', 'audit.view.users', 'audit.view.system', 'audit.view.reports', 'audit.view.merchandising', 'reports.view'],
         'audit_manager' => ['audit.view.finance', 'audit.view.hr', 'audit.view.payroll', 'audit.view.inventory', 'audit.view.procurement', 'audit.view.sales', 'audit.view.merchandising', 'reports.view'],
         'audit_staff' => ['audit.view.inventory', 'audit.view.sales', 'audit.view.users'],
@@ -130,18 +132,38 @@ final class CompanyPermissionMap
         ],
         'procurement_approver' => ['procurement.view', 'procurement.approve', 'procurement.invoice.approve', 'reports.view'],
         'purchasing_staff' => ['procurement.view', 'procurement.create', 'procurement.submit'],
+        'marketing_hod' => ['approval.inbox', 'approval.manage.merchandising', 'merchandising.view', 'merchandising.create', 'merchandising.manage', 'merchandising.approve', 'inventory.view', 'reports.view'],
+        'marketing_manager' => ['merchandising.view', 'merchandising.create', 'merchandising.manage', 'inventory.view', 'reports.view'],
+        'marketing_staff' => ['merchandising.view', 'merchandising.create'],
         'merchandising_hod' => ['approval.inbox', 'approval.manage.merchandising', 'merchandising.view', 'merchandising.create', 'merchandising.manage', 'merchandising.approve', 'inventory.view', 'reports.view'],
         'merchandising_manager' => ['merchandising.view', 'merchandising.create', 'merchandising.manage', 'inventory.view', 'reports.view'],
         'merchandising_staff' => ['merchandising.view', 'merchandising.create'],
 
         // Sales
+        'sales_hod' => ['approval.inbox', 'approval.manage.sales', 'sales.view', 'sales.approve', 'reports.view', 'reports.export'],
         'sales_rsm' => ['approval.inbox', 'approval.manage.sales', 'sales.view', 'sales.approve', 'reports.view', 'reports.export'],
+        'retail_hod' => ['approval.inbox', 'approval.manage.sales', 'sales.view', 'sales.approve', 'reports.view', 'reports.export'],
+        'retail_manager' => ['sales.view', 'sales.create', 'sales.fulfill', 'sales.pricing.manage', 'inventory.view', 'reports.view'],
+        'retail_staff' => ['sales.view', 'sales.create', 'sales.fulfill'],
         'sales_manager' => ['sales.view', 'sales.create', 'sales.fulfill', 'sales.pricing.manage', 'inventory.view', 'reports.view'],
         'sales_staff' => ['sales.view', 'sales.create', 'sales.fulfill'],
         'sales_cashier' => ['sales.view', 'sales.create', 'sales.fulfill'],
         'sales_approver' => ['approval.inbox', 'approval.manage.sales', 'sales.view', 'sales.approve', 'reports.view'],
 
         // Warehouse, dispatch and receiving
+        'logistics_hod' => [
+            'approval.inbox', 'approval.manage.inventory',
+            'warehouse.view', 'warehouse.manage', 'warehouse.receive', 'warehouse.dispatch',
+            'inventory.view', 'inventory.manage', 'inventory.receive', 'inventory.transfer',
+            'inventory.adjust.approve', 'procurement.view', 'procurement.receive',
+            'sales.view', 'sales.fulfill', 'reports.view',
+        ],
+        'logistics_manager' => [
+            'warehouse.view', 'warehouse.manage', 'warehouse.receive', 'warehouse.dispatch',
+            'inventory.view', 'inventory.manage', 'inventory.receive', 'inventory.transfer',
+            'procurement.view', 'procurement.receive', 'sales.view', 'sales.fulfill', 'reports.view',
+        ],
+        'logistics_staff' => ['warehouse.view', 'inventory.view', 'warehouse.receive', 'inventory.receive'],
         'warehouse_hod' => [
             'approval.inbox', 'approval.manage.inventory',
             'warehouse.view', 'warehouse.manage', 'warehouse.receive', 'warehouse.dispatch',
