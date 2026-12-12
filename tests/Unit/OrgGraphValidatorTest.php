@@ -1,9 +1,9 @@
 <?php
 
-namespace Tests\\Unit;
+namespace Tests\Unit;
 
-use App\\Domain\\Organization\\OrgGraphValidator;
-use Tests\\TestCase;
+use App\Domain\Organization\OrgGraphValidator;
+use Tests\TestCase;
 
 final class OrgGraphValidatorTest extends TestCase
 {
