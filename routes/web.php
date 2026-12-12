@@ -137,6 +137,8 @@ Route::middleware(['auth', EnsureCompanyAccess::class, EnforceCompanySessionLimi
     Route::patch('/company/governance/departments/{department}', [CompanyGovernanceController::class, 'updateDepartment'])->whereNumber('department')->name('company.governance.departments.update');
     Route::delete('/company/governance/departments/{department}', [CompanyGovernanceController::class, 'destroyDepartment'])->whereNumber('department')->name('company.governance.departments.destroy');
     Route::post('/company/governance/printers', [CompanyGovernanceController::class, 'storePrinter'])->name('company.governance.printers.store');
+    Route::patch('/company/governance/printers/{printer}', [CompanyGovernanceController::class, 'updatePrinter'])->whereNumber('printer')->name('company.governance.printers.update');
+    Route::delete('/company/governance/printers/{printer}', [CompanyGovernanceController::class, 'destroyPrinter'])->whereNumber('printer')->name('company.governance.printers.destroy');
     Route::put('/company/governance/sessions/{user}', [CompanyGovernanceController::class, 'saveSessionPolicy'])->whereNumber('user')->name('company.governance.sessions.update');
     Route::post('/company/governance/products/{product}/change-request', [CompanyGovernanceController::class, 'requestProductChange'])->whereNumber('product')->name('company.governance.products.request');
     Route::post('/company/governance/products/{change}/decision', [CompanyGovernanceController::class, 'decideProductChange'])->whereNumber('change')->name('company.governance.products.decide');
