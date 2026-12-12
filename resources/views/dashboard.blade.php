@@ -6,7 +6,9 @@
     $license = request()->attributes->get('anerpLicense', []);
     $ovaPolicy = request()->attributes->get('anerpControlPolicy', []);
     $activeCompanyId = (int) (request()->attributes->get('activeCompany')?->id ?? 0);
-    $activeRole = $activeCompanyId ? \Illuminate\Support\Facades\DB::table('company_user')->where('company_id',$activeCompanyId)->where('user_id',auth()->id())->where('is_active',true)->value('role_code') : null;\n    $canOpenGovernance = in_array($activeRole, ['owner','admin','company_admin','hr_hod','hr_manager','hr_staff','sales_rsm','sales_manager','merchandising_hod','merchandising_manager','warehouse_hod','warehouse_manager','procurement_hod','procurement_manager'], true);\n    $unreadNotifications = $activeCompanyId
+    $activeRole = $activeCompanyId ? \Illuminate\Support\Facades\DB::table('company_user')->where('company_id',$activeCompanyId)->where('user_id',auth()->id())->where('is_active',true)->value('role_code') : null;
+    $canOpenGovernance = in_array($activeRole, ['owner','admin','company_admin','hr_hod','hr_manager','hr_staff','sales_rsm','sales_manager','merchandising_hod','merchandising_manager','warehouse_hod','warehouse_manager','procurement_hod','procurement_manager'], true);
+    $unreadNotifications = $activeCompanyId
         ? \Illuminate\Support\Facades\DB::table('company_notifications')->where('company_id', $activeCompanyId)->where('user_id', auth()->id())->whereNull('read_at')->count()
         : 0;
 @endphp
