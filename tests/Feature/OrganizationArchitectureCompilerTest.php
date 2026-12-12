@@ -167,4 +167,80 @@ final class OrganizationArchitectureCompilerTest extends TestCase
             ]);
         }
     }
+
+    public function test_compiles_approval_route_edges_into_manifest_and_limits_and_supports_reverse_diff_and_restore(): void
+    {
+        $company = Company::create(['name' => 'Route Restore Co', 'is_active' => true]);
+        $owner = User::create([
+            'name' => 'Route Owner',
+            'email' => 'route-owner-' . uniqid() . '@example.test',
+            'password' => 'test-password',
+        ]);
+        $owner->companies()->attach($company->id, ['role_code' => 'owner', 'is_active' => true]);
+
+        $service = app(OrganizationArchitectureService::class);
+        $initial = $service->load((int) $company->id);
+
+        $graphV1 = [
+            'schema_version' => 1,
+            'nodes' => [
+                ['id' => 'company', 'type' => 'company', 'label' => 'Route Restore Co'],
+                ['id' => 'dept_ops', 'type' => 'department', 'label' => 'Operations', 'data' => ['code' => 'OPS', 'name' => 'Operations']],
+                ['id' => 'role_mgr', 'type' => 'role', 'label' => 'Ops Manager', 'data' => ['role_code' => 'ops_manager', 'permissions' => ['reports.view']]],
+                ['id' => 'role_dir', 'type' => 'role', 'label' => 'Ops Director', 'data' => ['role_code' => 'ops_director', 'permissions' => ['reports.view']]],
+            ],
+            'edges' => [
+                ['source' => 'company', 'target' => 'dept_ops', 'type' => 'CONTAINS'],
+                [
+                    'id' => 'route-1',
+                    'source' => 'role_mgr',
+                    'target' => 'role_dir',
+                    'type' => 'APPROVAL_ROUTE',
+                    'data' => [
+                        'module_key' => 'purchasing',
+                        'submodule_key' => 'orders',
+                        'action_key' => 'approve',
+                        'currency' => 'PGK',
+                        'amount_limit' => 5000,
+                    ],
+                ],
+            ],
+        ];
+
+        $v1 = $service->publish((int) $company->id, (int) $owner->id, (int) $initial['revision'], $graphV1);
+        $routeEntries = array_values(array_filter(
+            $v1['manifest']['updated'] ?? [],
+            static fn (array $item): bool => ($item['type'] ?? '') === 'approval_route'
+        ));
+        self::assertNotEmpty($routeEntries);
+        $this->assertDatabaseHas('company_org_approval_limits', [
+            'company_id' => $company->id,
+            'role_code' => 'ops_manager',
+            'module_key' => 'purchasing',
+            'submodule_key' => 'orders',
+            'action_key' => 'approve',
+            'currency' => 'PGK',
+        ]);
+
+        $current = $service->load((int) $company->id);
+        $graphV2 = $graphV1;
+        $graphV2['nodes'][] = ['id' => 'dept_fin', 'type' => 'department', 'label' => 'Finance', 'data' => ['code' => 'FIN', 'name' => 'Finance']];
+        $graphV2['edges'][] = ['source' => 'company', 'target' => 'dept_fin', 'type' => 'CONTAINS'];
+        $v2 = $service->publish((int) $company->id, (int) $owner->id, (int) $current['revision'], $graphV2);
+
+        $diff = $service->reverseDiff((int) $company->id, (int) $v1['version_id'], (int) $v2['version_id']);
+        self::assertSame((int) $v1['version_id'], $diff['to_version_id']);
+
+        $restored = $service->restoreVersion((int) $company->id, (int) $owner->id, (int) $v1['version_id']);
+        self::assertGreaterThan((int) $v2['version_number'], (int) $restored['version_number']);
+        $this->assertDatabaseHas('company_org_architecture_versions', [
+            'id' => $v1['version_id'],
+            'version_number' => $v1['version_number'],
+        ]);
+        $this->assertDatabaseHas('audit_events', [
+            'company_id' => $company->id,
+            'event' => 'COMPANY ORGANIZATION ARCHITECTURE RESTORED',
+            'auditable_id' => $restored['version_id'],
+        ]);
+    }
 }

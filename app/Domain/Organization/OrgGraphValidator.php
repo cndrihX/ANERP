@@ -3,6 +3,7 @@
 namespace App\Domain\Organization;
 
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 final class OrgGraphValidator
 {
@@ -159,6 +160,14 @@ final class OrgGraphValidator
                 $errors[] = ['code'=>'CROSS_COMPANY_EMPLOYEE','path'=>$path,'node'=>$refId,'message'=>'Referenced employee does not belong to the active company.'];
             }
         }
+
+        foreach (['finance_account_id', 'gl_account_id', 'account_id'] as $accountKey) {
+            if (isset($data[$accountKey]) && $data[$accountKey] !== null && $data[$accountKey] !== '') {
+                if (!$this->financeAccountBelongsToCompany((int) $data[$accountKey], $companyId)) {
+                    $errors[] = ['code'=>'CROSS_COMPANY_FINANCE_ACCOUNT','path'=>$path,'node'=>$refId,'message'=>'Referenced finance account does not belong to the active company.'];
+                }
+            }
+        }
     }
 
     private function entityBelongsToCompany(string $table, int $id, int $companyId): bool
@@ -179,6 +188,24 @@ final class OrgGraphValidator
             return false;
         };
         foreach (array_keys($adjacency) as $id) if ($walk((string)$id)) return true;
+        return false;
+    }
+
+    private function financeAccountBelongsToCompany(int $accountId, int $companyId): bool
+    {
+        if ($accountId <= 0) {
+            return false;
+        }
+        foreach (['chart_of_accounts', 'gl_accounts', 'finance_accounts', 'company_accounts'] as $table) {
+            if (!Schema::hasTable($table)) {
+                continue;
+            }
+            $query = DB::table($table)->where('id', $accountId);
+            if (Schema::hasColumn($table, 'company_id')) {
+                $query->where('company_id', $companyId);
+            }
+            return $query->exists();
+        }
         return false;
     }
 }

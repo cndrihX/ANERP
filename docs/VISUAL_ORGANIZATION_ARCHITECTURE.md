@@ -40,3 +40,9 @@ The current compiler intentionally defers user and role assignment edges, approv
 ## UI notes
 
 The current Blade page uses existing Tailwind utility classes, white cards, slate surfaces, blue actions, rounded corners and subtle shadows. The canvas is an isolated SVG/DOM implementation to avoid adding an unverified frontend build toolchain or changing global styles.
+
+## Phase 2 Implementation Notes
+- `APPROVAL_ROUTE` edges are validated for cycles/endpoints, compiled into the manifest, and can upsert `company_org_approval_limits`.
+- `ApprovalController::approve()` enforces `company_org_approval_limits` inside the locked approval transaction prior to replay, blocking unmatched configured limits or amounts exceeding eligible stage limits.
+- `OrganizationArchitectureService::reverseDiff()` and `restoreVersion()` support version comparison and transactional snapshot restoration by creating a new version record and audit event while preserving prior version history.
+- Independent CI / external environment verification remains separate from local test runs; PR #17 stays in draft.
