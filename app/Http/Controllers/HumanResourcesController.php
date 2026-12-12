@@ -7,6 +7,7 @@ use App\Models\Employee;
 use App\Models\LeaveApplication;
 use App\Models\LeaveType;
 use App\Support\CompanyAuthorizer;
+use App\Support\CompanyDepartmentCatalog;
 use App\Support\CompanyRoleService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
