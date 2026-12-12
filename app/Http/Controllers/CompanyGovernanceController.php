@@ -341,6 +341,34 @@ final class CompanyGovernanceController extends Controller
         return back()->with('status', 'Network printer saved. Printing still uses the workstation print dialog and does not expose printer ports to the web server.');
     }
 
+    public function updatePrinter(Request $request, int $printer)
+    {
+        $company = $this->company($request);
+        $this->requireSystemAdmin($request, (int) $company->id);
+        abort_unless(DB::table('company_printers')->where('company_id', $company->id)->where('id', $printer)->exists(), 404);
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:120'], 'hostname' => ['required', 'string', 'max:253'],
+            'ip_address' => ['required', 'ip'], 'gateway' => ['nullable', 'ip'],
+            'dns_primary' => ['nullable', 'ip'], 'dns_secondary' => ['nullable', 'ip'],
+            'subnet_mask' => ['nullable', 'string', 'max:45'], 'port' => ['required', 'integer', 'between:1,65535'],
+            'protocol' => ['required', Rule::in(['ipp', 'socket', 'lpd'])],
+            'is_active' => ['sometimes', 'boolean'],
+        ]);
+        $data['is_active'] = $request->boolean('is_active');
+        $data['updated_at'] = now();
+        DB::table('company_printers')->where('company_id', $company->id)->where('id', $printer)->update($data);
+        return back()->with('status', 'Printer configuration updated.');
+    }
+
+    public function destroyPrinter(Request $request, int $printer)
+    {
+        $company = $this->company($request);
+        $this->requireSystemAdmin($request, (int) $company->id);
+        $deleted = DB::table('company_printers')->where('company_id', $company->id)->where('id', $printer)->delete();
+        abort_unless($deleted, 404);
+        return back()->with('status', 'Printer configuration removed.');
+    }
+
     public function saveSessionPolicy(Request $request, int $user)
     {
         $company = $this->company($request);
