@@ -161,7 +161,7 @@ final class OrganizationArchitectureService
                     throw ValidationException::withMessages(['graph'=>"Department {$code} references a parent outside the active company."]);
                 }
                 $existing = DB::table('company_departments')->where('company_id',$companyId)->where('code',$code)->first();
-                $values = ['name'=>$name,'parent_id'=>$parentId,'branch_id'=>$branchId,'description'=>$data['description'] ?? null,'node_color'=>$data['color'] ?? null,'is_active'=>true,'updated_at'=>now()];
+                $values = ['code'=>$code,'name'=>$name,'parent_id'=>$parentId,'branch_id'=>$branchId,'description'=>$data['description'] ?? null,'node_color'=>$data['color'] ?? null,'is_active'=>true,'updated_at'=>now()];
                 if ($existing) {
                     DB::table('company_departments')->where('id',$existing->id)->update($values);
                     $entityId = $existing->id; $manifest['updated'][]=['type'=>$type,'code'=>$code,'id'=>$entityId];
