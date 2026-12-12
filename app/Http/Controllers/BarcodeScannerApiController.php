@@ -23,6 +23,21 @@ final class BarcodeScannerApiController extends Controller
             409, 'Enable barcode scanning and mobile stocktake in Company System Settings before using scanner devices.');
     }
 
+    public function managementPage(Request $request): \Illuminate\Contracts\View\View
+    {
+        CompanyAuthorizer::requirePermission($request, 'inventory.barcode.manage');
+        $companyId = CompanyAuthorizer::activeCompanyId($request);
+        $devices = DB::table('scanner_device_tokens as t')
+            ->leftJoin('warehouses as w', 'w.id', '=', 't.warehouse_id')
+            ->where('t.company_id', $companyId)
+            ->select('t.id', 't.name', 't.branch_id', 't.warehouse_id', 'w.name as warehouse_name',
+                't.last_used_at', 't.expires_at', 't.revoked_at', 't.created_at')
+            ->orderByDesc('t.created_at')->limit(100)->get();
+        $warehouses = DB::table('warehouses')->where('company_id', $companyId)
+            ->where('is_active', true)->orderBy('name')->get(['id', 'name', 'branch_id']);
+        return view('companies.scanner-devices', compact('devices', 'warehouses'));
+    }
+
     public function devices(Request $request): JsonResponse
     {
         CompanyAuthorizer::requirePermission($request, 'inventory.barcode.manage');
