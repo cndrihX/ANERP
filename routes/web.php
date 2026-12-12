@@ -5,6 +5,8 @@ use App\Http\Controllers\Auth\PasswordResetController;
 use App\Http\Controllers\CompanySelectionController;
 use App\Http\Controllers\CompanyAdministrationController;
 use App\Http\Controllers\CompanyRoleController;
+use App\Http\Controllers\CompanyGovernanceController;
+use App\Http\Middleware\EnforceCompanySessionLimit;
 use App\Http\Controllers\AuditModuleController;
 use App\Http\Controllers\CompanySystemSettingsController;
 use App\Http\Controllers\CompanySystemOperationsController;
