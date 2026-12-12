@@ -99,14 +99,53 @@ final class CompanyGovernanceController extends Controller
         return back()->with('status', 'Employee attachment uploaded to private company storage.');
     }
 
+    public function uploadEntityAttachment(Request $request, string $entityType, int $entityId)
+    {
+        $company = $this->company($request);
+        $entityType = str_replace('-', '_', $entityType);
+        $map = [
+            'product' => ['table' => 'products', 'permission' => 'inventory.manage'],
+            'supplier' => ['table' => 'suppliers', 'permission' => 'procurement.create'],
+            'purchase_order' => ['table' => 'purchase_orders', 'permission' => 'procurement.create'],
+            'customer_invoice' => ['table' => 'customer_invoices', 'permission' => 'finance.create'],
+        ];
+        abort_unless(isset($map[$entityType]), 404);
+        CompanyAuthorizer::requirePermission($request, $map[$entityType]['permission']);
+        $record = DB::table($map[$entityType]['table'])->where('company_id', $company->id)->where('id', $entityId)->first();
+        abort_unless($record, 404);
+        $data = $request->validate([
+            'attachment' => ['required', 'file', 'max:20480', 'mimes:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,csv'],
+        ]);
+        $file = $data['attachment'];
+        $name = Str::uuid()->toString() . '.' . strtolower($file->getClientOriginalExtension());
+        $path = $file->storeAs($entityType . '-attachments/' . $company->id . '/' . $entityId, $name, 'local');
+        if (!$path) throw ValidationException::withMessages(['attachment' => 'The attachment could not be stored securely.']);
+        DB::table('company_record_attachments')->insert([
+            'company_id' => $company->id, 'entity_type' => $entityType, 'entity_id' => $entityId,
+            'storage_path' => $path, 'original_name' => mb_substr($file->getClientOriginalName(), 0, 255),
+            'mime_type' => (string) $file->getMimeType(), 'size_bytes' => (int) $file->getSize(),
+            'sha256' => hash_file('sha256', $file->getRealPath()), 'uploaded_by' => $request->user()->id,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        return back()->with('status', 'Attachment uploaded to private company storage.');
+    }
+
     public function downloadAttachment(Request $request, int $attachment)
     {
         $company = $this->company($request);
         $row = DB::table('company_record_attachments')->where('company_id', $company->id)
-            ->where('entity_type', 'employee')->where('id', $attachment)->first();
+            ->where('id', $attachment)->first();
         abort_unless($row, 404);
         $role = $this->role($request, (int) $company->id);
-        abort_unless(in_array($role, ['owner', 'admin', 'company_admin', 'hr_hod', 'hr_manager', 'hr_staff'], true), 403);
+        if ($row->entity_type === 'employee') {
+            abort_unless(in_array($role, ['owner', 'admin', 'company_admin', 'hr_hod', 'hr_manager', 'hr_staff'], true), 403);
+        } else {
+            $permission = match ($row->entity_type) {
+                'product' => 'inventory.view', 'supplier', 'purchase_order' => 'procurement.view',
+                'customer_invoice' => 'finance.view', default => null,
+            };
+            abort_unless($permission && CompanyAuthorizer::hasPermission($request, $permission), 403);
+        }
         abort_unless(Storage::disk('local')->exists($row->storage_path), 404);
         return Storage::disk('local')->download($row->storage_path, $row->original_name, [
             'Content-Type' => $row->mime_type, 'X-Content-Type-Options' => 'nosniff',
