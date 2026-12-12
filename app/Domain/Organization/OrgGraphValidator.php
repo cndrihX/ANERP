@@ -94,7 +94,7 @@ final class OrgGraphValidator
                 $source = $byId[$edge['source']];
                 $target = $byId[$edge['target']];
                 if (!in_array(($source['type'] ?? ''), self::ROUTE_NODE_TYPES, true) || !in_array(($target['type'] ?? ''), self::ROUTE_NODE_TYPES, true)) {
-                    $errors[] = ['code'=>'APPROVAL_ROUTE_ENDPOINT','path'=>"edges.$index",'message'=>'APPROVAL_ROUTE must connect role, department, employee, or user nodes.'];
+                    $errors[] = ['code'=>'APPROVAL_ROUTE_ENDPOINT','path'=>"edges.$index",'message'=>'APPROVAL_ROUTE must connect role, department, sub_department, employee, or user nodes.'];
                 }
                 $approvalRoutes[$edge['source']][] = $edge['target'];
             }
@@ -200,11 +200,13 @@ final class OrgGraphValidator
             if (!Schema::hasTable($table)) {
                 continue;
             }
-            $query = DB::table($table)->where('id', $accountId);
-            if (Schema::hasColumn($table, 'company_id')) {
-                $query->where('company_id', $companyId);
+            if (!Schema::hasColumn($table, 'company_id')) {
+                return false;
             }
-            return $query->exists();
+            return DB::table($table)
+                ->where('id', $accountId)
+                ->where('company_id', $companyId)
+                ->exists();
         }
         return false;
     }
