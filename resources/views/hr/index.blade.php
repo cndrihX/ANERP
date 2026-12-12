@@ -5,7 +5,7 @@
 <main class="mx-auto max-w-7xl space-y-6">
 <header class="flex flex-wrap items-center justify-between gap-3">
  <div><p class="text-sm text-slate-500">People operations</p><h1 class="text-2xl font-bold">Human resources · {{ ucfirst($section) }}</h1></div>
- <div class="flex flex-wrap gap-2"><a href="{{ route('dashboard') }}" class="rounded-full bg-white px-4 py-2 shadow-sm">Dashboard</a><a href="{{ route('approvals.index') }}" class="rounded-full bg-white px-4 py-2 shadow-sm">Approvals</a></div>
+ <div class="flex flex-wrap gap-2"><a href="{{ route('dashboard') }}" class="rounded-full bg-white px-4 py-2 shadow-sm">Dashboard</a><a href="{{ route('approvals.index') }}" class="rounded-full bg-white px-4 py-2 shadow-sm">Approvals</a><a href="{{ route('company.governance.index') }}" class="rounded-full bg-white px-4 py-2 shadow-sm">Company governance</a></div>
 </header>
 @if(session('status'))<div class="rounded-xl bg-blue-50 p-3 text-sm text-blue-800">{{ session('status') }}</div>@endif
 @if($errors->any())<div class="rounded-xl bg-red-50 p-3 text-sm text-red-700">{{ $errors->first() }}</div>@endif
@@ -43,6 +43,12 @@
    <input name="superannuation_exempt_reason" placeholder="Super exemption reason" class="rounded-xl bg-slate-100 p-3 text-sm">
    <input name="superannuation_fund" placeholder="Super fund" class="rounded-xl bg-slate-100 p-3 text-sm">
    <input name="superannuation_member_number" placeholder="Super member number" class="rounded-xl bg-slate-100 p-3 text-sm">
+   @foreach($customFieldDefinitions as $field)
+    <label class="text-xs text-slate-600">{{ $field->label }} @if($field->is_required)<span class="text-red-600">*</span>@endif
+     @if($field->data_type==='boolean')<input type="checkbox" name="custom_fields[{{ $field->field_key }}]" value="1" class="ml-2">
+     @else<input name="custom_fields[{{ $field->field_key }}]" type="{{ $field->data_type==='number'?'number':($field->data_type==='date'?'date':($field->data_type==='email'?'email':'text')) }}" class="mt-1 w-full rounded-xl bg-slate-100 p-3 text-sm" @if($field->is_required) required @endif>@endif
+    </label>
+   @endforeach
    <button class="rounded-full bg-blue-600 p-3 font-semibold text-white sm:col-span-2 xl:col-span-3">Submit employee creation</button>
   </form>
   <p class="mt-3 text-xs text-slate-500">If your role requires HOD approval, this request is queued and no employee record is created until approval.</p>
@@ -54,14 +60,27 @@
  <section class="overflow-hidden rounded-2xl bg-white shadow-sm">
   <div class="p-5"><h2 class="font-semibold">Employee directory</h2><p class="mt-1 text-xs text-slate-500">Employee details for your assigned company and branch scope.</p></div>
   <div class="overflow-x-auto"><table class="w-full text-left text-sm">
-   <thead class="bg-slate-50 text-slate-500"><tr><th class="p-3">Employee</th><th class="p-3">Department / job title</th><th class="p-3">Login</th><th class="p-3">Status</th>@if($canUpdateEmployee||$canDeleteEmployee)<th class="p-3">Actions</th>@endif</tr></thead>
+   <thead class="bg-slate-50 text-slate-500"><tr><th class="p-3">Employee</th><th class="p-3">Department / job title</th><th class="p-3">Login</th><th class="p-3">Status</th>@foreach($customFieldDefinitions as $field)<th class="p-3">{{ $field->label }}</th>@endforeach<th class="p-3">Attachments</th>@if($canUpdateEmployee||$canRequestEmployeeDeletion)<th class="p-3">Actions</th>@endif</tr></thead>
    <tbody>
    @forelse($employees as $e)
    <tr class="border-t align-top"><td class="p-3"><b>{{ $e->employee_number }}</b><div>{{ $e->first_name }} {{ $e->last_name }}</div></td>
     <td class="p-3">{{ $e->department }}<div class="text-xs text-slate-500">{{ $e->job_title }}</div></td>
     <td class="p-3 text-xs">@if($e->user_id)<span class="font-semibold text-blue-700">Login linked</span>@else<span class="text-slate-500">No login</span>@endif</td>
     <td class="p-3 capitalize">{{ $e->status }}</td>
-    @if($canUpdateEmployee||$canDeleteEmployee)
+    @foreach($customFieldDefinitions as $field)<td class="p-3 text-xs">{{ data_get($e->custom_fields ?? [], $field->field_key, '—') }}</td>@endforeach
+    <td class="min-w-[220px] p-3">
+     @if($canUploadEmployeeAttachments)
+      <form method="POST" enctype="multipart/form-data" action="{{ route('hr.employees.attachments.store',$e->id) }}" class="space-y-2">@csrf
+       <input type="file" name="attachment" required accept=".jpg,.jpeg,.png,.webp,.pdf" class="block w-full text-[10px]">
+       <input name="description" placeholder="ID photo / supporting document" class="w-full rounded-lg bg-slate-100 p-2 text-[10px]">
+       <button class="rounded-full bg-blue-50 px-3 py-1 text-[10px] font-semibold text-blue-700">Upload attachment</button>
+      </form>
+     @endif
+     @foreach($employeeAttachments->get($e->id, collect()) as $attachment)
+      <a href="{{ route('hr.employees.attachments.download',$attachment->id) }}" class="mt-1 block text-[10px] font-semibold text-blue-700">{{ $attachment->original_name }}</a>
+     @endforeach
+    </td>
+    @if($canUpdateEmployee||$canRequestEmployeeDeletion)
     <td class="min-w-[260px] p-3">
      @if($canUpdateEmployee)
      <details><summary class="cursor-pointer text-xs font-semibold text-blue-700">Edit employee</summary>
@@ -77,9 +96,9 @@
       </form>
      </details>
      @endif
-     @if($canDeleteEmployee && $e->status==='active')
-     <form method="POST" action="{{ route('hr.employees.deactivate',$e->id) }}" class="mt-3" onsubmit="return confirm('Submit employee deactivation for approval? The record will be retained for historical payroll and audit.')">@csrf @method('DELETE')
-      <button class="rounded-full bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">Deactivate employee</button>
+     @if($canRequestEmployeeDeletion && $e->status==='active')
+     <form method="POST" action="{{ route('company.governance.employees.deletion.request',$e->id) }}" class="mt-3" onsubmit="return confirm('Send this employee deletion request to the Company System Administrator? No data is removed until approval and backup.')">@csrf
+      <button class="rounded-full bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">Request employee deletion</button>
      </form>
      @endif
     </td>
