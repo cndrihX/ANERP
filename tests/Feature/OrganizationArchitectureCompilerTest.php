@@ -118,4 +118,53 @@ final class OrganizationArchitectureCompilerTest extends TestCase
             $this->assertDatabaseMissing('company_user',['company_id'=>$company->id,'user_id'=>$target->id]);
         }
     }
+
+    public function test_compiler_rejects_cross_company_cost_centre_branch_scope(): void
+    {
+        $company = Company::create(['name'=>'Cost centre company','is_active'=>true]);
+        $otherCompany = Company::create(['name'=>'Foreign cost centre company','is_active'=>true]);
+        $foreignBranchId = (int) DB::table('branches')->insertGetId([
+            'company_id'=>$otherCompany->id,'code'=>'FOREIGN-CC','name'=>'Foreign Cost Centre Branch','is_active'=>true,'created_at'=>now(),'updated_at'=>now(),
+        ]);
+        $owner = User::create(['name'=>'Org Owner','email'=>'cc-owner-'.uniqid().'@example.test','password'=>'test-password']);
+        $owner->companies()->attach($company->id,['role_code'=>'owner','is_active'=>true]);
+        $service = app(OrganizationArchitectureService::class);
+        $state = $service->load((int)$company->id);
+        $graph = [
+            'schema_version'=>1,
+            'nodes'=>[
+                ['id'=>'company','type'=>'company','label'=>'Cost centre company'],
+                ['id'=>'cc','type'=>'cost_center','label'=>'Foreign cost centre','data'=>['code'=>'CC-X','name'=>'Foreign cost centre','branch_id'=>$foreignBranchId]],
+            ],
+            'edges'=>[['source'=>'company','target'=>'cc','type'=>'CONTAINS']],
+        ];
+        $this->expectException(\\Illuminate\\Validation\\ValidationException::class);
+        $service->publish((int)$company->id,(int)$owner->id,(int)$state['revision'],$graph);
+    }
+
+    public function test_user_permission_override_cannot_grant_protected_approval_permissions(): void
+    {
+        $company = Company::create(['name'=>'Protected override company','is_active'=>true]);
+        $owner = User::create(['name'=>'Owner','email'=>'protected-owner-'.uniqid().'@example.test','password'=>'test-password']);
+        $owner->companies()->attach($company->id,['role_code'=>'owner','is_active'=>true]);
+        $member = User::create(['name'=>'Member','email'=>'protected-member-'.uniqid().'@example.test','password'=>'test-password']);
+        $member->companies()->attach($company->id,['role_code'=>'viewer','is_active'=>true]);
+        $service = app(OrganizationArchitectureService::class);
+        $state = $service->load((int)$company->id);
+        $graph = [
+            'schema_version'=>1,
+            'nodes'=>[
+                ['id'=>'user','type'=>'user','entity_id'=>$member->id,'label'=>'Member','data'=>['permissions'=>['payroll.approve']]],
+            ],
+            'edges'=>[],
+        ];
+        try {
+            $service->publish((int)$company->id,(int)$owner->id,(int)$state['revision'],$graph);
+            self::fail('Expected protected permission override to be rejected.');
+        } catch (\\Illuminate\\Validation\\ValidationException) {
+            $this->assertDatabaseMissing('company_user_permissions',[
+                'company_id'=>$company->id,'user_id'=>$member->id,'permission_code'=>'payroll.approve',
+            ]);
+        }
+    }
 }
