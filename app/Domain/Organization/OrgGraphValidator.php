@@ -28,6 +28,20 @@ final class OrgGraphValidator
             if (isset($byId[$node['id']])) $errors[] = ['code'=>'DUPLICATE_NODE','node'=>$node['id'],'message'=>'Node identifiers must be unique.'];
             if (!in_array($node['type'], self::NODE_TYPES, true)) $errors[] = ['code'=>'NODE_TYPE','node'=>$node['id'],'message'=>'Unsupported node type.'];
             $byId[$node['id']] = $node;
+            $data = $node['data'] ?? [];
+            if (in_array($node['type'], ['warehouse','department','sub_department','cost_center'], true)) {
+                $branchId = $data['branch_id'] ?? $node['branch_id'] ?? null;
+                if ($branchId !== null && !DB::table('branches')->where('company_id',$companyId)->where('id',$branchId)->exists()) {
+                    $errors[] = ['code'=>'CROSS_COMPANY_BRANCH','node'=>$node['id'],'message'=>'Node branch scope must belong to the active company.'];
+                }
+            }
+            if ($node['type'] === 'user') {
+                $userId = (int)($node['entity_id'] ?? $data['user_id'] ?? 0);
+                if ($userId > 0 && !DB::table('company_user')->where('company_id',$companyId)->where('user_id',$userId)->where('is_active',true)->exists()
+                    && !DB::table('employees')->where('company_id',$companyId)->where('user_id',$userId)->exists()) {
+                    $errors[] = ['code'=>'CROSS_COMPANY_USER','node'=>$node['id'],'message'=>'User node must reference an active company member or an employee linked to this company.'];
+                }
+            }
             if (isset($node['entity_id']) && $node['entity_id'] !== null) {
                 $table = match ($node['type']) {
                     'branch','retail_store' => 'branches',
@@ -60,6 +74,17 @@ final class OrgGraphValidator
                 continue;
             }
             if ($edge['source'] === $edge['target']) $errors[] = ['code'=>'SELF_EDGE','path'=>"edges.$index",'message'=>'A node cannot connect to itself.'];
+            if ($edge['type'] === 'ASSIGNED_TO') {
+                $source = $byId[$edge['source']];
+                $target = $byId[$edge['target']];
+                if (($source['type'] ?? '') !== 'employee' || !in_array(($target['type'] ?? ''), ['department','sub_department','role','user'], true)) {
+                    $errors[] = ['code'=>'ASSIGNMENT_EDGE','path'=>"edges.$index",'message'=>'ASSIGNED_TO must connect an employee to a department, role or linked user.'];
+                }
+                $branchId = $edge['data']['branch_id'] ?? null;
+                if ($branchId !== null && !DB::table('branches')->where('company_id',$companyId)->where('id',$branchId)->exists()) {
+                    $errors[] = ['code'=>'CROSS_COMPANY_ASSIGNMENT_BRANCH','path'=>"edges.$index",'message'=>'Assignment branch scope must belong to the active company.'];
+                }
+            }
             if (in_array($edge['type'], ['REPORTS_TO','ESCALATES_TO'], true)) $reports[$edge['source']][] = $edge['target'];
             if ($edge['type'] === 'CONTAINS') $contains[$edge['source']][] = $edge['target'];
         }
