@@ -106,8 +106,20 @@ final class CompanyRoleManagementTest extends TestCase
             'is_active' => true,
         ]);
 
-        $this->actingAs($owner)
-            ->withSession($this->companySession($owner, $company))
+        $hrManager = User::create([
+            'name' => 'HR Manager',
+            'email' => 'hr-manager-' . uniqid() . '@example.test',
+            'password' => 'test-password',
+        ]);
+        $hrManager->forceFill(['mfa_enabled_at' => now(), 'mfa_secret' => 'test-encrypted-secret'])->save();
+        $hrManager->companies()->attach($company->id, [
+            'role_code' => 'hr_manager',
+            'branch_id' => $branch->id,
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($hrManager)
+            ->withSession($this->companySession($hrManager, $company))
             ->post(route('hr.employees.store'), [
                 'employee_number' => 'HR-' . uniqid(),
                 'first_name' => 'Test',
@@ -158,7 +170,7 @@ final class CompanyRoleManagementTest extends TestCase
                 'description' => 'This must be rejected as an elevation attempt.',
                 'permissions' => ['payroll.view', 'payroll.approve', 'finance.post'],
             ])
-            ->assertSessionHasErrors('permissions');
+            ->assertForbidden();
 
         $this->actingAs($itManager)
             ->withSession($this->companySession($itManager, $company))
