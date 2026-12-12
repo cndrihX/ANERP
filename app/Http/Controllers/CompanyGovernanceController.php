@@ -75,7 +75,6 @@ final class CompanyGovernanceController extends Controller
         $company = $this->company($request);
         $role = $this->role($request, (int) $company->id);
         abort_unless(in_array($role, ['owner', 'admin', 'company_admin', 'hr_hod', 'hr_manager', 'hr_staff'], true), 403);
-        CompanyAuthorizer::requirePermission($request, 'hr.view');
         $record = DB::table('employees')->where('company_id', $company->id)->where('id', $employee)->first();
         abort_unless($record, 404);
 
@@ -159,7 +158,7 @@ final class CompanyGovernanceController extends Controller
             abort_unless($field, 404);
             if ($data['scope_type'] === 'employee') {
                 $hasValues = DB::table('employees')->where('company_id', $companyId)
-                    ->whereRaw("custom_fields ? ?", [$data['field_key']])
+                    ->whereRaw("jsonb_exists(custom_fields, ?)", [$data['field_key']])
                     ->whereRaw("custom_fields ->> ? IS NOT NULL", [$data['field_key']])->exists();
                 abort_if($hasValues, 409,
                     'This column contains data. Export and remove every value first; only an empty column can be renamed, changed or deactivated.');
@@ -211,7 +210,7 @@ final class CompanyGovernanceController extends Controller
                     ]);
                 } else {
                     $hasValues = $locked->scope_type === 'employee' && DB::table('employees')->where('company_id', $companyId)
-                        ->whereRaw("custom_fields ? ?", [$locked->field_key])
+                        ->whereRaw("jsonb_exists(custom_fields, ?)", [$locked->field_key])
                         ->whereRaw("custom_fields ->> ? IS NOT NULL", [$locked->field_key])->exists();
                     abort_if($hasValues, 409, 'Column data was added after submission. Clear all values and resubmit the change.');
                     $query = DB::table('company_custom_field_definitions')->where('company_id', $companyId)
