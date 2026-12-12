@@ -169,7 +169,7 @@ class HumanResourcesController extends Controller
             'branch_id' => $branchId !== null
                 ? ['nullable']
                 : ['nullable', 'integer', Rule::exists('branches', 'id')->where(fn ($q) => $q->where('company_id', $companyId)->where('is_active', true))],
-            'department' => 'nullable|string|max:120',
+            'department' => 'required|string|max:120',
             'job_title' => 'nullable|string|max:120',
             'employment_type' => 'nullable|string|max:40',
             'hire_date' => 'nullable|date',
@@ -226,7 +226,7 @@ class HumanResourcesController extends Controller
             'last_name' => 'sometimes|required|string|max:100',
             'email' => 'sometimes|nullable|email|max:255',
             'phone' => 'sometimes|nullable|string|max:50',
-            'department' => 'sometimes|nullable|string|max:120',
+            'department' => 'sometimes|required|string|max:120',
             'job_title' => 'sometimes|nullable|string|max:120',
             'employment_type' => 'sometimes|nullable|string|max:40',
             'hire_date' => 'sometimes|nullable|date',
