@@ -19,7 +19,7 @@ class ProductController extends Controller {
    'sku'=>['required','string','max:80',Rule::unique('products')->where(fn($q)=>$q->where('company_id',$companyId))],
    'name'=>['required','string','max:255'],'barcode'=>['nullable','string','max:120'],
    'barcode_aliases'=>['nullable','string','max:4000'],'unit'=>['required','string','max:30'],
-   'standard_cost'=>['required','numeric','min:0'],'selling_price'=>['required','numeric','min:0'],
+   'standard_cost'=>['required','numeric','min:0'],'selling_price'=>['required','numeric','min:0'],'fee'=>['nullable','numeric','min:0'],
    'weight_kg'=>['nullable','numeric','gt:0'],'volume_m3'=>['nullable','numeric','gt:0'],'track_stock'=>['sometimes','boolean'],
   ]);
   $primary=trim((string)($data['barcode']??''));
@@ -36,7 +36,7 @@ class ProductController extends Controller {
    if(ctype_digit($code) && in_array(strlen($code),[8,12,13,14],true) && !self::validGtin($code)) throw ValidationException::withMessages(['barcode_aliases'=>"GTIN {$code} has an invalid check digit."]);
    if(DB::table('product_barcodes')->where('company_id',$companyId)->where('barcode',$code)->exists()) throw ValidationException::withMessages(['barcode_aliases'=>"Barcode {$code} is already assigned in this company."]);
   }
-  unset($data['barcode_aliases']); $data['barcode']=$primary!==''?$primary:null; $data['company_id']=$companyId; $data['track_stock']=$request->boolean('track_stock');
+  unset($data['barcode_aliases']); $data['barcode']=$primary!==''?$primary:null; $data['company_id']=$companyId; $data['track_stock']=$request->boolean('track_stock'); $data['fee']=$data['fee']??0;
   DB::transaction(function() use($data,$codes,$primary,$companyId) {
    $product=Product::create($data);
    foreach($codes as $code) DB::table('product_barcodes')->insert([
