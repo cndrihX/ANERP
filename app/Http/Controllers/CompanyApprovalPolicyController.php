@@ -138,7 +138,8 @@ final class CompanyApprovalPolicyController extends Controller
                             throw ValidationException::withMessages(['policies' => 'The same person cannot approve more than one stage in a single request.']);
                         }
 
-                        if (count($stageRoles) !== count(array_unique($stageRoles))) {
+                        $nonEmptyStageRoles = array_values(array_filter($stageRoles, static fn (string $role): bool => $role !== ''));
+                        if (count($nonEmptyStageRoles) !== count(array_unique($nonEmptyStageRoles))) {
                             throw ValidationException::withMessages(['policies' => 'Each approval stage must use a different company role.']);
                         }
                         if ($stageRoles !== [] && !$required) {
@@ -149,7 +150,7 @@ final class CompanyApprovalPolicyController extends Controller
                             throw ValidationException::withMessages(['policies' => 'A role cannot both bypass approval and be a required approval stage. Remove the role from the direct-action list.']);
                         }
 
-                        $unknown = array_values(array_diff(array_merge($approverRoles, $directRoles, $stageRoles), $roleCodes));
+                        $unknown = array_values(array_diff(array_merge($approverRoles, $directRoles, array_filter($stageRoles)), $roleCodes));
                         if ($unknown !== []) {
                             throw ValidationException::withMessages(['policies' => 'An approval or direct-action role is no longer active. Reload this page and choose an active company role.']);
                         }
