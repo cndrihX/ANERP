@@ -78,7 +78,24 @@ final class OrganizationArchitectureService
         $manifest = ['created'=>[],'updated'=>[],'unchanged'=>[],'deferred'=>[]];
         $nodeIds = [];
         foreach ($graph['nodes'] as $node) $nodeIds[$node['id']] = $node;
-        foreach ($graph['nodes'] as $node) {
+        $orderedNodes = $graph['nodes'];
+        $priority = ['branch'=>0,'retail_store'=>0,'warehouse'=>1,'department'=>2,'sub_department'=>2,'cost_center'=>3,'role'=>4];
+        $depth = function (string $id, array $seen = []) use (&$depth, $nodeIds, $graph): int {
+            if (isset($seen[$id])) return 0;
+            $seen[$id] = true;
+            foreach ($graph['edges'] as $edge) {
+                if (($edge['type'] ?? '') === 'CONTAINS' && ($edge['target'] ?? null) === $id) {
+                    $parent = $nodeIds[$edge['source']] ?? null;
+                    if ($parent && in_array($parent['type'] ?? '', ['department','sub_department'], true)) return 1 + $depth((string)$parent['id'], $seen);
+                }
+            }
+            return 0;
+        };
+        usort($orderedNodes, static function (array $a, array $b) use ($priority, $depth): int {
+            $rank = ($priority[$a['type']] ?? 9) <=> ($priority[$b['type']] ?? 9);
+            return $rank !== 0 ? $rank : (($a['type'] === 'department' || $a['type'] === 'sub_department') ? ($depth((string)$a['id']) <=> $depth((string)$b['id'])) : 0);
+        });
+        foreach ($orderedNodes as $node) {
             $type = $node['type'];
             $data = $node['data'] ?? $node;
             $entityId = $node['entity_id'] ?? null;
@@ -110,6 +127,9 @@ final class OrganizationArchitectureService
                         }
                     }
                 }
+                if ($branchId !== null && !DB::table('branches')->where('company_id',$companyId)->where('id',$branchId)->exists()) {
+                    throw ValidationException::withMessages(['graph'=>"Warehouse {$code} references a branch outside the active company."]);
+                }
                 $existing=DB::table('warehouses')->where('company_id',$companyId)->where('code',$code)->first();
                 $values=['name'=>$name,'branch_id'=>$branchId,'location'=>$data['location'] ?? null,'is_active'=>true,'updated_at'=>now()];
                 if ($existing) {
@@ -133,8 +153,15 @@ final class OrganizationArchitectureService
                         }
                     }
                 }
+                $branchId = $data['branch_id'] ?? null;
+                if ($branchId !== null && !DB::table('branches')->where('company_id',$companyId)->where('id',$branchId)->exists()) {
+                    throw ValidationException::withMessages(['graph'=>"Department {$code} references a branch outside the active company."]);
+                }
+                if ($parentId !== null && !DB::table('company_departments')->where('company_id',$companyId)->where('id',$parentId)->exists()) {
+                    throw ValidationException::withMessages(['graph'=>"Department {$code} references a parent outside the active company."]);
+                }
                 $existing = DB::table('company_departments')->where('company_id',$companyId)->where('code',$code)->first();
-                $values = ['name'=>$name,'parent_id'=>$parentId,'description'=>$data['description'] ?? null,'node_color'=>$data['color'] ?? null,'is_active'=>true,'updated_at'=>now()];
+                $values = ['name'=>$name,'parent_id'=>$parentId,'branch_id'=>$branchId,'description'=>$data['description'] ?? null,'node_color'=>$data['color'] ?? null,'is_active'=>true,'updated_at'=>now()];
                 if ($existing) {
                     DB::table('company_departments')->where('id',$existing->id)->update($values);
                     $entityId = $existing->id; $manifest['updated'][]=['type'=>$type,'code'=>$code,'id'=>$entityId];
@@ -146,8 +173,12 @@ final class OrganizationArchitectureService
                 $code = strtoupper(trim((string)($data['code'] ?? $node['code'] ?? '')));
                 $name = trim((string)($data['name'] ?? $node['label'] ?? ''));
                 if ($code === '' || $name === '') continue;
+                $branchId = $data['branch_id'] ?? null;
+                if ($branchId !== null && !DB::table('branches')->where('company_id',$companyId)->where('id',$branchId)->exists()) {
+                    throw ValidationException::withMessages(['graph'=>"Cost centre {$code} references a branch outside the active company."]);
+                }
                 $existing = DB::table('company_cost_centers')->where('company_id',$companyId)->where('code',$code)->first();
-                $values = ['name'=>$name,'is_active'=>true,'updated_at'=>now()];
+                $values = ['name'=>$name,'branch_id'=>$branchId,'is_active'=>true,'updated_at'=>now()];
                 if ($existing) {
                     DB::table('company_cost_centers')->where('id',$existing->id)->update($values);
                     $manifest['updated'][]=['type'=>$type,'code'=>$code,'id'=>$existing->id];
