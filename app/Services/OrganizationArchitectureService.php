@@ -190,7 +190,132 @@ final class OrganizationArchitectureService
                 $manifest['deferred'][]=['type'=>$type,'node'=>$node['id'],'reason'=>'Existing operational entities and protected user/role assignments are linked in a later compiler stage; no existing records were changed.'];
             }
         }
+        $this->compileAssignments($companyId, $userId, $graph, $nodeIds, $manifest);
         return $manifest;
+    }
+
+    private function compileAssignments(int $companyId, int $actorUserId, array $graph, array $nodeIds, array &$manifest): void
+    {
+        $actorMembership = DB::table('company_user')->where('company_id',$companyId)->where('user_id',$actorUserId)->where('is_active',true)->first();
+        if (!$actorMembership) throw ValidationException::withMessages(['graph'=>'Publishing user has no active company membership.']);
+        $actorRole = (string)$actorMembership->role_code;
+
+        // Role nodes are tenant-local. The role service remains the authority for
+        // the effective permission set and delegation boundary.
+        foreach ($graph['nodes'] as $node) {
+            if (($node['type'] ?? '') !== 'role') continue;
+            $data = $node['data'] ?? [];
+            $code = strtolower(trim((string)($data['role_code'] ?? $data['code'] ?? '')));
+            if ($code === '') throw ValidationException::withMessages(['graph'=>'Role nodes require a stable role_code.']);
+            $existing = DB::table('company_roles')->where('company_id',$companyId)->where('role_code',$code)->first();
+            $permissions = array_values(array_unique(array_filter($data['permissions'] ?? [], 'is_string')));
+            foreach ($permissions as $permission) {
+                if (!\\App\\Support\\CompanyPermissionMap::isKnownPermission($permission)) {
+                    throw ValidationException::withMessages(['graph'=>"Role {$code} contains an unknown permission: {$permission}."]);
+                }
+            }
+            if (!$existing && !array_key_exists('permissions',$data)) {
+                throw ValidationException::withMessages(['graph'=>"New role {$code} must explicitly declare its permissions."]);
+            }
+            if ($existing && !array_key_exists('permissions',$data)) {
+                $permissions = is_array($existing->permissions) ? $existing->permissions : (json_decode((string)$existing->permissions,true) ?: []);
+            }
+            DB::table('company_roles')->updateOrInsert(
+                ['company_id'=>$companyId,'role_code'=>$code],
+                ['name'=>trim((string)($data['name'] ?? $node['label'] ?? $code)),
+                 'description'=>$data['description'] ?? $existing->description ?? null,
+                 'permissions'=>json_encode($permissions,JSON_THROW_ON_ERROR),
+                 'is_system'=>(bool)($existing->is_system ?? false),
+                 'is_active'=>true,'updated_by'=>$actorUserId,'updated_at'=>now(),'created_at'=>$existing->created_at ?? now()]
+            );
+            if (!\\App\\Support\\CompanyRoleService::canDelegateRole($companyId,$actorRole,$code)) {
+                throw ValidationException::withMessages(['graph'=>"Role {$code} exceeds the publishing user's delegation authority."]);
+            }
+            $manifest['updated'][]=['type'=>'role','role_code'=>$code];
+        }
+
+        $primaryAssignments = [];
+        foreach ($graph['edges'] as $edge) {
+            if (($edge['type'] ?? '') !== 'ASSIGNED_TO') continue;
+            $source = $nodeIds[$edge['source']] ?? null;
+            $target = $nodeIds[$edge['target']] ?? null;
+            if (!$source || !$target || ($source['type'] ?? '') !== 'employee') continue;
+            $employeeId = (int)($source['entity_id'] ?? 0);
+            $employee = DB::table('employees')->where('company_id',$companyId)->where('id',$employeeId)->first();
+            if (!$employee) throw ValidationException::withMessages(['graph'=>'Employee assignment must reference an employee in the active company.']);
+
+            if (in_array(($target['type'] ?? ''),['department','sub_department'],true)) {
+                $departmentCode = strtoupper((string)($target['data']['code'] ?? $target['code'] ?? ''));
+                $departmentId = DB::table('company_departments')->where('company_id',$companyId)->where('code',$departmentCode)->value('id');
+                if (!$departmentId) throw ValidationException::withMessages(['graph'=>"Department {$departmentCode} is not provisioned in the active company."]);
+                $branchId = $edge['data']['branch_id'] ?? $source['data']['branch_id'] ?? $employee->branch_id;
+                if ($branchId !== null && !DB::table('branches')->where('company_id',$companyId)->where('id',$branchId)->exists()) {
+                    throw ValidationException::withMessages(['graph'=>'Employee department assignment references a branch outside the active company.']);
+                }
+                $isPrimary = (bool)($edge['data']['is_primary'] ?? false);
+                if ($isPrimary) {
+                    $primaryAssignments[$employeeId] = ($primaryAssignments[$employeeId] ?? 0) + 1;
+                    if ($primaryAssignments[$employeeId] > 1) throw ValidationException::withMessages(['graph'=>'An employee can have only one primary department assignment.']);
+                    DB::table('employee_org_assignments')->where('company_id',$companyId)->where('employee_id',$employeeId)->update(['is_primary'=>false,'updated_at'=>now()]);
+                }
+                DB::table('employee_org_assignments')->updateOrInsert(
+                    ['company_id'=>$companyId,'employee_id'=>$employeeId,'department_id'=>$departmentId],
+                    ['branch_id'=>$branchId,'role_code'=>$edge['data']['role_code'] ?? null,
+                     'position_title'=>$edge['data']['position_title'] ?? null,'is_primary'=>$isPrimary,
+                     'assigned_by'=>$actorUserId,'updated_at'=>now(),'created_at'=>now()]
+                );
+                $manifest['updated'][]=['type'=>'employee_org_assignment','employee_id'=>$employeeId,'department_id'=>(int)$departmentId,'primary'=>$isPrimary];
+            } elseif (($target['type'] ?? '') === 'role') {
+                $roleCode = strtolower((string)($target['data']['role_code'] ?? $target['data']['code'] ?? ''));
+                if (!$employee->user_id) throw ValidationException::withMessages(['graph'=>'Role assignment requires an employee linked to a user account.']);
+                if (!\\App\\Support\\CompanyRoleService::canDelegateRole($companyId,$actorRole,$roleCode)) {
+                    throw ValidationException::withMessages(['graph'=>"The publishing user cannot delegate role {$roleCode}."]);
+                }
+                $branchId = $edge['data']['branch_id'] ?? $employee->branch_id;
+                if ($branchId !== null && !DB::table('branches')->where('company_id',$companyId)->where('id',$branchId)->exists()) {
+                    throw ValidationException::withMessages(['graph'=>'Membership branch scope is outside the active company.']);
+                }
+                $existingMembership = DB::table('company_user')->where('company_id',$companyId)->where('user_id',$employee->user_id)->first();
+                if ($existingMembership && $existingMembership->branch_id !== null && $branchId !== null
+                    && (int)$existingMembership->branch_id !== (int)$branchId
+                    && !in_array($actorRole,['owner','admin'],true)) {
+                    throw ValidationException::withMessages(['graph'=>'Changing an existing membership branch requires owner or admin authority.']);
+                }
+                DB::table('company_user')->updateOrInsert(
+                    ['company_id'=>$companyId,'user_id'=>$employee->user_id],
+                    ['role_code'=>$roleCode,'branch_id'=>$branchId,'is_active'=>true,'updated_at'=>now(),'created_at'=>now()]
+                );
+                $manifest['updated'][]=['type'=>'company_membership','employee_id'=>$employeeId,'user_id'=>(int)$employee->user_id,'role_code'=>$roleCode,'branch_id'=>$branchId];
+            } elseif (($target['type'] ?? '') === 'user') {
+                $targetUserId = (int)($target['entity_id'] ?? $target['data']['user_id'] ?? 0);
+                if (!$employee->user_id || (int)$employee->user_id !== $targetUserId) {
+                    throw ValidationException::withMessages(['graph'=>'Employee-to-user assignment must match the existing employee.user_id link.']);
+                }
+            }
+        }
+
+        // Per-user overrides can only add known, non-protected permissions.
+        foreach ($graph['nodes'] as $node) {
+            if (($node['type'] ?? '') !== 'user') continue;
+            $userId = (int)($node['entity_id'] ?? $node['data']['user_id'] ?? 0);
+            $membership = DB::table('company_user')->where('company_id',$companyId)->where('user_id',$userId)->where('is_active',true)->first();
+            if (!$membership) {
+                if (!empty($node['data']['permissions'])) throw ValidationException::withMessages(['graph'=>'User overrides require an active membership in the active company.']);
+                continue;
+            }
+            if (!\\App\\Support\\CompanyRoleService::canDelegateRole($companyId,$actorRole,(string)$membership->role_code)) {
+                throw ValidationException::withMessages(['graph'=>'The publishing user cannot administer overrides for this membership role.']);
+            }
+            foreach (($node['data']['permissions'] ?? []) as $permission) {
+                if (!is_string($permission) || !\\App\\Support\\CompanyPermissionMap::isUserGrantable($permission)) {
+                    throw ValidationException::withMessages(['graph'=>'Per-user overrides may only grant known, non-protected permissions.']);
+                }
+                DB::table('company_user_permissions')->updateOrInsert(
+                    ['company_id'=>$companyId,'user_id'=>$userId,'permission_code'=>$permission],
+                    ['effect'=>'allow','granted_by'=>$actorUserId,'updated_at'=>now(),'created_at'=>now()]
+                );
+            }
+        }
     }
 
     private function starterGraph(int $companyId): array
