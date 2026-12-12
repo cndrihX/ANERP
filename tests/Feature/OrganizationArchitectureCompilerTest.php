@@ -1,13 +1,13 @@
 <?php
 
-namespace Tests\\Feature;
+namespace Tests\Feature;
 
-use App\\Models\\Company;
-use App\\Models\\User;
-use App\\Services\\OrganizationArchitectureService;
-use Illuminate\\Foundation\\Testing\\RefreshDatabase;
-use Illuminate\\Support\\Facades\\DB;
-use Tests\\TestCase;
+use App\Models\Company;
+use App\Models\User;
+use App\Services\OrganizationArchitectureService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Tests\TestCase;
 
 final class OrganizationArchitectureCompilerTest extends TestCase
 {
@@ -87,7 +87,7 @@ final class OrganizationArchitectureCompilerTest extends TestCase
             ],
             'edges'=>[['source'=>'company','target'=>'warehouse','type'=>'CONTAINS']],
         ];
-        $this->expectException(\\Illuminate\\Validation\\ValidationException::class);
+        $this->expectException(\Illuminate\Validation\ValidationException::class);
         $service->publish((int)$company->id,(int)$owner->id,(int)$state['revision'],$graph);
     }
 
@@ -114,7 +114,7 @@ final class OrganizationArchitectureCompilerTest extends TestCase
         try {
             $service->publish((int)$company->id,(int)$owner->id,(int)$state['revision'],$graph);
             self::fail('Expected a role delegation rejection.');
-        } catch (\\Illuminate\\Validation\\ValidationException) {
+        } catch (\Illuminate\Validation\ValidationException) {
             $this->assertDatabaseMissing('company_user',['company_id'=>$company->id,'user_id'=>$target->id]);
         }
     }
@@ -138,7 +138,7 @@ final class OrganizationArchitectureCompilerTest extends TestCase
             ],
             'edges'=>[['source'=>'company','target'=>'cc','type'=>'CONTAINS']],
         ];
-        $this->expectException(\\Illuminate\\Validation\\ValidationException::class);
+        $this->expectException(\Illuminate\Validation\ValidationException::class);
         $service->publish((int)$company->id,(int)$owner->id,(int)$state['revision'],$graph);
     }
 
@@ -161,7 +161,7 @@ final class OrganizationArchitectureCompilerTest extends TestCase
         try {
             $service->publish((int)$company->id,(int)$owner->id,(int)$state['revision'],$graph);
             self::fail('Expected protected permission override to be rejected.');
-        } catch (\\Illuminate\\Validation\\ValidationException) {
+        } catch (\Illuminate\Validation\ValidationException) {
             $this->assertDatabaseMissing('company_user_permissions',[
                 'company_id'=>$company->id,'user_id'=>$member->id,'permission_code'=>'payroll.approve',
             ]);
