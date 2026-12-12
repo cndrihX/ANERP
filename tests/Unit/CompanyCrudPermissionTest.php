@@ -74,6 +74,10 @@ final class CompanyCrudPermissionTest extends TestCase
             CompanyModuleCatalog::crudPermissionForRequest(Request::create('/hr/attendance', 'POST'))
         );
         $this->assertSame(
+            'crud.hr.leave.create',
+            CompanyModuleCatalog::crudPermissionForRequest(Request::create('/hr/leave-types', 'POST'))
+        );
+        $this->assertSame(
             'crud.inventory.products.delete',
             CompanyModuleCatalog::crudPermissionForRequest(Request::create('/inventory/products/42', 'DELETE'))
         );

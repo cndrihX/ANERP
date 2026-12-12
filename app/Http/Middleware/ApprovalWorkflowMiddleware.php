@@ -129,6 +129,12 @@ final class ApprovalWorkflowMiddleware
         // stock-count approval, PO approval, receiving and dispatch). The
         // generic CRUD queue must not intercept them or create a second queue.
         $path = '/' . ltrim($request->path(), '/');
+        if ($scope['module'] === 'hr' && $path === '/hr/leave') {
+            // Leave applications already have a native submit/decision flow.
+            // Do not intercept employee self-service and convert it into an
+            // unrelated generic CRUD-create approval request.
+            return $next($request);
+        }
 
         // Enforce the caller's branch boundary before an operation can be
         // staged for approval. Otherwise an out-of-branch payload could be

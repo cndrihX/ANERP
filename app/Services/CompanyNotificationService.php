@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Throwable;
 
-final class CompanyNotificationService
+class CompanyNotificationService
 {
     private const MAX_ATTEMPTS = 5;
     private const RETRY_MINUTES = [2, 5, 15, 60];

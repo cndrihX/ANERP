@@ -194,6 +194,45 @@ final class CompanyModuleCatalog
         return array_keys($codes);
     }
 
+    /**
+     * Routes whose controllers perform their own tenant lookup and dedicated
+     * permission/role checks instead of using the generic CRUD catalogue.
+     * Keep this list explicit so protected routes cannot silently go unmapped.
+     */
+    public static function usesDedicatedControllerGuard(string $routeName): bool
+    {
+        static $routes = [
+            'api.scanner.devices.index',
+            'api.scanner.devices.issue',
+            'api.scanner.devices.revoke',
+            'company.scanner-devices.index',
+            'company.organization-architecture.index',
+            'company.organization-architecture.save',
+            'company.organization-architecture.validate',
+            'company.organization-architecture.publish',
+            'company.governance.index',
+            'company.governance.custom-fields.request',
+            'company.governance.custom-fields.decide',
+            'company.governance.departments.store',
+            'company.governance.departments.update',
+            'company.governance.departments.destroy',
+            'company.governance.printers.store',
+            'company.governance.printers.update',
+            'company.governance.printers.destroy',
+            'company.governance.sessions.update',
+            'company.governance.products.request',
+            'company.governance.products.decide',
+            'company.governance.employees.deletion.request',
+            'company.governance.employees.deletion.decide',
+            'exports.bulk',
+            'records.attachments.store',
+            'records.attachments.download',
+            'inventory.products.barcodes.destroy',
+        ];
+
+        return in_array($routeName, $routes, true);
+    }
+
     /** Audit departments that can be independently delegated to auditor roles. */
     public static function auditScopes(): array
     {

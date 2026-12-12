@@ -22,6 +22,7 @@ final class ApprovalWorkflowReplayTest extends TestCase
             'employee_number' => 'APPROVAL-EMP-001',
             'first_name' => 'Pending',
             'last_name' => 'Employee',
+            'department' => 'Human Resources',
             'base_salary' => 1500,
             'pay_frequency' => 'fortnightly',
             'tax_residency' => 'resident',
@@ -52,7 +53,9 @@ final class ApprovalWorkflowReplayTest extends TestCase
             ->withSession($this->sessionData($company, $hod))
             ->post(route('approvals.approve', $request->id))
             ->assertRedirect()
-            ->assertSessionHasNoErrors();
+            ->assertSessionHasNoErrors()
+            ->assertSessionHas('mfa_verified_user_id', $hod->id)
+            ->assertSessionHas('active_company_id', $company->id);
 
         $approvalResult = DB::table('approval_requests')->where('id', $request->id)->first();
         self::assertSame('approved', $approvalResult->status, (string) ($approvalResult->execution_error ?? 'Approval status was not approved.'));
@@ -63,6 +66,7 @@ final class ApprovalWorkflowReplayTest extends TestCase
             'employee_number' => 'APPROVAL-EMP-001',
             'first_name' => 'Pending',
             'last_name' => 'Employee',
+            'user_id' => null,
         ]);
 
         $this->assertDatabaseHas('approval_requests', [
@@ -83,6 +87,7 @@ final class ApprovalWorkflowReplayTest extends TestCase
                 'employee_number' => 'APPROVAL-SELF-001',
                 'first_name' => 'Self',
                 'last_name' => 'Review',
+                'department' => 'Human Resources',
                 'base_salary' => 1000,
                 'pay_frequency' => 'monthly',
                 'tax_residency' => 'resident',
@@ -168,6 +173,17 @@ final class ApprovalWorkflowReplayTest extends TestCase
         $approved = DB::table('approval_requests')->where('id', $approval->id)->firstOrFail();
         self::assertSame('approved', $approved->status);
         self::assertTrue((bool) $approved->reversal_available);
+        $this->assertDatabaseHas('products', [
+            'id' => $productId,
+            'name' => 'Changed product name',
+            'standard_cost' => '12.50',
+            'selling_price' => '18.00',
+        ]);
+        $this->assertDatabaseMissing('company_product_change_requests', [
+            'company_id' => $company->id,
+            'product_id' => $productId,
+            'status' => 'pending',
+        ]);
         self::assertSame('guarded_inventory_update', json_decode(
             \Illuminate\Support\Facades\Crypt::decryptString($approved->after_snapshot_encrypted),
             true,
@@ -241,6 +257,13 @@ final class ApprovalWorkflowReplayTest extends TestCase
             ->assertRedirect()
             ->assertSessionHasNoErrors();
 
+        $this->assertDatabaseHas('products', [
+            'id' => $productId,
+            'name' => 'Approved product name',
+            'standard_cost' => '11.00',
+            'selling_price' => '16.00',
+        ]);
+
         DB::table('products')->where('id', $productId)->update([
             'name' => 'Later legitimate edit',
             'updated_at' => now()->addSecond(),
@@ -286,6 +309,7 @@ final class ApprovalWorkflowReplayTest extends TestCase
                 'employee_number' => 'APPROVAL-MULTI-001',
                 'first_name' => 'Sequential',
                 'last_name' => 'Employee',
+                'department' => 'Human Resources',
                 'base_salary' => 1800,
                 'pay_frequency' => 'fortnightly',
                 'tax_residency' => 'resident',
@@ -366,6 +390,83 @@ final class ApprovalWorkflowReplayTest extends TestCase
             'employee_number' => 'APPROVAL-MULTI-001',
             'first_name' => 'Sequential',
             'last_name' => 'Employee',
+        ]);
+    }
+
+    public function test_repeated_approval_stages_require_different_hod_users(): void
+    {
+        $company = Company::create(['name' => 'Distinct Stage Reviewers Co', 'is_active' => true]);
+        $manager = $this->member($company, 'hr_manager', 'distinct-stage-manager');
+        $firstHod = $this->member($company, 'hr_hod', 'distinct-stage-first-hod');
+        $secondHod = $this->member($company, 'hr_hod', 'distinct-stage-second-hod');
+
+        app(\App\Services\CompanyApprovalPolicyService::class)
+            ->policyFor((int) $company->id, 'hr', 'people', 'create');
+        DB::table('company_approval_policies')
+            ->where('company_id', $company->id)
+            ->where('module_key', 'hr')
+            ->where('submodule_key', 'people')
+            ->where('action_key', 'create')
+            ->update([
+                'approval_required' => false,
+                'approval_stage_role_codes' => json_encode(['hr_hod', 'hr_hod'], JSON_THROW_ON_ERROR),
+            ]);
+
+        $this->actingAs($manager)
+            ->withSession($this->sessionData($company, $manager))
+            ->post(route('hr.employees.store'), [
+                'employee_number' => 'APPROVAL-DISTINCT-001',
+                'first_name' => 'Distinct',
+                'last_name' => 'Reviewers',
+                'department' => 'Human Resources',
+                'base_salary' => 1100,
+                'pay_frequency' => 'monthly',
+                'tax_residency' => 'resident',
+            ])
+            ->assertRedirect(route('approvals.index'));
+
+        $approval = DB::table('approval_requests')
+            ->where('company_id', $company->id)
+            ->where('initiator_user_id', $manager->id)
+            ->where('module_key', 'hr')
+            ->where('submodule_key', 'people')
+            ->where('action_key', 'create')
+            ->firstOrFail();
+
+        $this->actingAs($firstHod)
+            ->withSession($this->sessionData($company, $firstHod))
+            ->post(route('approvals.approve', $approval->id))
+            ->assertRedirect(route('approvals.show', $approval->id));
+
+        $this->actingAs($firstHod)
+            ->withSession($this->sessionData($company, $firstHod))
+            ->post(route('approvals.approve', $approval->id))
+            ->assertForbidden();
+
+        $this->assertDatabaseHas('approval_requests', [
+            'id' => $approval->id,
+            'status' => 'pending',
+            'approval_stage_index' => 1,
+        ]);
+        $this->assertDatabaseMissing('employees', [
+            'company_id' => $company->id,
+            'employee_number' => 'APPROVAL-DISTINCT-001',
+        ]);
+
+        $this->actingAs($secondHod)
+            ->withSession($this->sessionData($company, $secondHod))
+            ->post(route('approvals.approve', $approval->id))
+            ->assertRedirect(route('approvals.show', $approval->id))
+            ->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('approval_requests', [
+            'id' => $approval->id,
+            'status' => 'approved',
+            'approval_stage_index' => 1,
+        ]);
+        $this->assertDatabaseHas('employees', [
+            'company_id' => $company->id,
+            'employee_number' => 'APPROVAL-DISTINCT-001',
         ]);
     }
 

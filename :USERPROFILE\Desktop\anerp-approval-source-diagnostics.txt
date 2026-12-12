@@ -1,0 +1,493 @@
+========== APPROVAL CONTROLLER ==========
+                abort_unless(Schema::hasColumn($table, $column), 409, 'The inventory reversal references a column that no longer exists.');
+                abort_unless(!(is_string($value) && in_array($value, ['[REDACTED]', '[MAX_DEPTH]', '[OBJECT]', '[UNSUPPORTED]'], true)), 409,
+                    'A redacted field prevents a complete and safe reversal.');
+            }
+            $restore['updated_at'] = now();
+            DB::table($table)
+                ->where('company_id', $row->company_id)
+                ->where('id', $after['id'])
+                ->update($restore);
+
+            DB::table('approval_requests')->where('id', $row->id)->update([
+                'status' => 'reversed',
+                'reversed_by' => $request->user()->id,
+                'reversed_at' => now(),
+                'updated_at' => now(),
+            ]);
+            DB::table('audit_events')->insert([
+                'company_id' => $row->company_id,
+                'user_id' => $request->user()->id,
+                'event' => 'APPROVED INVENTORY MASTER UPDATE REVERSED',
+                'auditable_type' => 'approval_requests',
+                'auditable_id' => $row->id,
+                'module_key' => 'inventory',
+                'submodule_key' => $row->submodule_key,
+                'action_key' => 'reverse',
+                'outcome' => 'completed',
+                'http_method' => 'POST',
+                'route_name' => 'approvals.reverse',
+                'actor_role_code' => $this->currentRole($request),
+                'ip_address' => $request->ip(),
+                'created_at' => now(),
+            ]);
+        }, 1);
+    }
+
+    public function approve(Request $request, int $approval, CompanyNotificationService $notifications)
+    {
+        $note = $request->validate(['decision_note' => ['nullable', 'string', 'max:2000']]);
+        $row = $this->row($request, $approval);
+        abort_unless($this->canReview($request, $row), 403, 'Your role cannot approve this department or you cannot approve your own request.');
+        $reviewer = $request->user();
+        $approvalResult = null;
+
+        try {
+            DB::transaction(function () use ($request, $approval, $reviewer, $note, &$approvalResult): void {
+                $row = $this->row($request, $approval, true);
+                abort_unless(in_array($row->status, ['pending', 'execution_failed'], true), 409, 'This request is no longer awaiting approval.');
+                abort_unless($this->canReview($request, $row), 403, 'Your role cannot approve this request.');
+
+                $stageRoles = $this->jsonArray($row->approval_stage_role_codes ?? null);
+                $stageIndex = max(0, (int) ($row->approval_stage_index ?? 0));
+                if ($stageRoles !== [] && $stageIndex < count($stageRoles) - 1) {
+                    $history = $this->jsonArray($row->approval_history ?? null);
+                    $history[] = [
+                        'stage' => $stageIndex + 1,
+                        'total_stages' => count($stageRoles),
+                        'required_role_code' => $stageRoles[$stageIndex],
+                        'reviewer_role_code' => $this->currentRole($request),
+                        'reviewer_user_id' => (int) $reviewer->id,
+                        'decision' => 'approved',
+                        'decision_note' => $note['decision_note'] ?? null,
+                        'decided_at' => now()->toIso8601String(),
+                    ];
+                    $nextIndex = $stageIndex + 1;
+                    DB::table('approval_requests')->where('id', $row->id)->update([
+                        'approval_history' => json_encode($history, JSON_THROW_ON_ERROR),
+                        'approval_stage_index' => $nextIndex,
+                        'reviewed_by' => $reviewer->id,
+                        'decision_note' => $note['decision_note'] ?? null,
+                        'updated_at' => now(),
+                    ]);
+                    DB::table('audit_events')->insert([
+                        'company_id' => $row->company_id,
+                        'user_id' => $reviewer->id,
+                        'event' => 'APPROVAL STAGE APPROVED - NEXT STAGE PENDING',
+                        'auditable_type' => 'approval_requests',
+                        'auditable_id' => $row->id,
+                        'module_key' => $row->module_key,
+                        'submodule_key' => $row->submodule_key,
+                        'action_key' => 'approve_stage',
+                        'outcome' => 'stage_approved',
+                        'http_method' => 'POST',
+                        'route_name' => 'approvals.approve',
+                        'actor_role_code' => $this->currentRole($request),
+                        'ip_address' => $request->ip(),
+                        'after_data' => json_encode([
+                            'approval_stage_index' => $nextIndex,
+                            'total_stages' => count($stageRoles),
+                            'next_required_role' => $stageRoles[$nextIndex],
+                        ], JSON_THROW_ON_ERROR),
+                        'created_at' => now(),
+                    ]);
+                    $approvalResult = [
+                        'id' => (int) $row->id,
+                        'stage_advanced' => true,
+                        'stage_number' => $nextIndex + 1,
+                        'total_stages' => count($stageRoles),
+                        'next_role' => $stageRoles[$nextIndex],
+                    ];
+                    return;
+                }
+
+                $payload = json_decode(Crypt::decryptString((string) $row->payload_encrypted), true, 64, JSON_THROW_ON_ERROR);
+                abort_unless(is_array($payload), 422, 'The stored approval request payload is invalid.');
+                $targetId = $row->target_id ? (string) $row->target_id : null;
+                $before = $this->captureEmployeeBefore($row, $targetId);
+                $actor = User::query()->findOrFail($row->initiator_user_id);
+                if ($actor->mfa_enabled_at && empty($row->initiator_mfa_verified_at)) {
+                    throw new \RuntimeException(
+                        'The initiator had not completed MFA when this request was submitted. The change cannot be replayed; ask the employee to submit it again after verifying MFA.'
+                    );
+                }
+                $fields = $payload;
+                $fields['_token'] = $request->session()->token();
+
+                $uri = (string) $row->request_uri;
+                $method = strtoupper((string) $row->request_method);
+                $temporaryPaths = [];
+                $executionStartedAt = now()->subSeconds(2);
+
+                try {
+                    $files = $this->restoreStagedFiles($this->jsonArray($row->attachments ?? null), $temporaryPaths);
+                    $replay = Request::create($uri, $method, $fields, $request->cookies->all(), $files, $request->server->all());
+                    // Do not mutate the HOD's live session. Replay with an
+                    // isolated session snapshot proving the initiator had
+                    // completed MFA when the approval request was submitted.
+                    $replaySession = clone $request->session();
+                    if (!empty($row->initiator_mfa_verified_at)) {
+                        $replaySession->put('mfa_verified_user_id', (int) $actor->id);
+                    } else {
+                        $replaySession->forget('mfa_verified_user_id');
+                    }
+                    $replay->setLaravelSession($replaySession);
+                    $replay->attributes->set('approval_replay', true);
+                    if (!empty($row->initiator_mfa_verified_at)) {
+                        // Server-only attribute; never accepted from form/query input.
+                        $replay->attributes->set('approval_replay_mfa_verified_user_id', (int) $actor->id);
+                    }
+                    $replay->setUserResolver(static fn () => $actor);
+                    $replay->headers->set('Accept', 'application/json');
+                    $replay->headers->set('X-Requested-With', 'XMLHttpRequest');
+
+                    $guard = Auth::guard();
+                    $originalUser = $guard->user();
+                    $originalRequest = $request;
+                    $guard->setUser($actor);
+                    if (method_exists($guard, 'setRequest')) $guard->setRequest($replay);
+
+                    try {
+                        $kernel = app(HttpKernel::class);
+                        $response = $kernel->handle($replay);
+                    } finally {
+                        $guard->setUser($originalUser);
+                        if (method_exists($guard, 'setRequest')) $guard->setRequest($originalRequest);
+                        app()->instance('request', $originalRequest);
+                    }
+                } finally {
+                    $this->deleteTemporaryFiles($temporaryPaths);
+                }
+
+                $statusCode = $response->getStatusCode();
+                $redirectPath = '';
+                if ($statusCode >= 300 && $statusCode < 400) {
+                    $location = (string) $response->headers->get('Location', '');
+                    $redirectPath = (string) (parse_url($location, PHP_URL_PATH) ?: '');
+                }
+                $authenticationRedirect = in_array($redirectPath, [
+                    '/login', '/mfa/challenge', '/mfa/settings', '/license/renewal', '/help',
+                ], true);
+
+                // Browser controllers may redirect after a valid write. A
+                // redirect to login/MFA/licence renewal is never a success.
+                if ($statusCode >= 400 || $authenticationRedirect) {
+                    throw new \RuntimeException(
+                        'Approved action did not execute successfully. HTTP ' . $statusCode
+                        . ($redirectPath !== '' ? ' redirect=' . $redirectPath : '')
+                        . ': ' . substr((string) $response->getContent(), 0, 1500)
+                    );
+                }
+
+                [$targetId, $after] = $this->captureEmployeeAfter($row, $payload, $targetId);
+                $beforeToStore = $before;
+                $afterToStore = $after;
+                $reversible = $row->module_key === 'hr' && $row->submodule_key === 'people' && $after !== null;
+
+                $genericReversal = $this->guardedInventoryUpdateSnapshot(
+                    $row,
+                    (int) $actor->id,
+                    $executionStartedAt
+                );
+                if ($genericReversal !== null) {
+
+========== PRODUCT CONTROLLER ==========
+    'barcode_type'=>$code===$primary?'primary':(ctype_digit($code) && in_array(strlen($code),[8,12,13,14],true)?'gtin':'alias'),
+    'created_at'=>now(),'updated_at'=>now(),
+   ]);
+  });
+  return redirect()->route('inventory.products.index')->with('status','Product created with '.count($codes).' barcode identifier(s).');
+ }
+ public function update(Request $request, Product $product, CompanyNotificationService $notifications) {
+  CompanyAuthorizer::requirePermission($request,'inventory.manage');
+  $companyId=CompanyAuthorizer::activeCompanyId($request);
+  abort_unless((int)$product->company_id===$companyId,404);
+
+  $data=$request->validate([
+   'sku'=>['required','string','max:80',Rule::unique('products')->where(fn($q)=>$q->where('company_id',$companyId))->ignore($product->id)],
+   'name'=>['required','string','max:255'],
+   'unit'=>['required','string','max:30'],
+   'standard_cost'=>['required','numeric','min:0'],
+   'selling_price'=>['required','numeric','min:0'],
+   'fee'=>['nullable','numeric','min:0'],
+   'weight_kg'=>['nullable','numeric','gt:0'],
+   'volume_m3'=>['nullable','numeric','gt:0'],
+   'track_stock'=>['sometimes','boolean'],
+   'is_active'=>['sometimes','boolean'],
+  ]);
+  $data['track_stock']=$request->boolean('track_stock');
+  $data['is_active']=$request->boolean('is_active');
+  $pricingChanged = (string) $data['sku'] !== (string) $product->sku
+      || (float) $data['selling_price'] !== (float) $product->selling_price
+      || (array_key_exists('fee', $data) && (float) $data['fee'] !== (float) ($product->fee ?? 0));
+  if ($pricingChanged) {
+      abort_unless(CompanyAuthorizer::hasPermission($request, 'sales.pricing.manage')
+          || CompanyAuthorizer::hasPermission($request, 'merchandising.manage'), 403,
+          'Your role does not have permission to change SKU, price or fee.');
+  }
+  $request->merge([
+      'sku' => $data['sku'],
+      'selling_price' => $data['selling_price'],
+      'fee' => $data['fee'] ?? ($product->fee ?? 0),
+  ]);
+  unset($data['sku'], $data['selling_price'], $data['fee']);
+  $product->fill($data)->save();
+
+  if ($pricingChanged) {
+      return app(CompanyGovernanceController::class)->requestProductChange($request, (int) $product->id, $notifications);
+  }
+
+  return redirect()->route('inventory.products.index')->with('status','Product details updated. SKU, price and fee are changed only after HOD approval.');
+ }
+
+ public function generateBarcode(Request $request, Product $product) {
+  CompanyAuthorizer::requirePermission($request,'inventory.barcode.manage');
+  $companyId=CompanyAuthorizer::activeCompanyId($request);
+  abort_unless((int)$product->company_id===$companyId,404);
+  $barcode='ANERP-'.$companyId.'-'.$product->id.'-'.strtoupper(Str::random(6));
+  DB::transaction(function() use($companyId,$product,$barcode) {
+   DB::table('product_barcodes')->insert([
+    'company_id'=>$companyId,'product_id'=>$product->id,'barcode'=>$barcode,'barcode_type'=>'alias',
+
+========== APPROVAL TEST PAYLOADS ==========
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Company;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Tests\TestCase;
+
+final class ApprovalWorkflowReplayTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_hr_manager_employee_create_is_staged_then_executed_only_after_hod_approval(): void
+    {
+        $company = Company::create(['name' => 'Approval Replay Co', 'is_active' => true]);
+        $manager = $this->member($company, 'hr_manager', 'approval-hr-manager');
+        $hod = $this->member($company, 'hr_hod', 'approval-hr-hod');
+
+        $payload = [
+            'employee_number' => 'APPROVAL-EMP-001',
+            'first_name' => 'Pending',
+            'last_name' => 'Employee',
+            'base_salary' => 1500,
+            'pay_frequency' => 'fortnightly',
+            'tax_residency' => 'resident',
+        ];
+
+        $this->actingAs($manager)
+            ->withSession($this->sessionData($company, $manager))
+            ->post(route('hr.employees.store'), $payload)
+            ->assertRedirect(route('approvals.index'));
+
+        $request = DB::table('approval_requests')
+            ->where('company_id', $company->id)
+            ->where('initiator_user_id', $manager->id)
+            ->where('module_key', 'hr')
+            ->where('submodule_key', 'people')
+            ->where('action_key', 'create')
+            ->first();
+
+        self::assertNotNull($request);
+        self::assertSame('pending', $request->status);
+        self::assertNotNull($request->initiator_mfa_verified_at);
+        $this->assertDatabaseMissing('employees', [
+            'company_id' => $company->id,
+            'employee_number' => 'APPROVAL-EMP-001',
+        ]);
+
+        $this->actingAs($hod)
+            ->withSession($this->sessionData($company, $hod))
+            ->post(route('approvals.approve', $request->id))
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $approvalResult = DB::table('approval_requests')->where('id', $request->id)->first();
+        self::assertSame('approved', $approvalResult->status, (string) ($approvalResult->execution_error ?? 'Approval status was not approved.'));
+        self::assertNull($approvalResult->execution_error);
+
+        $this->assertDatabaseHas('employees', [
+            'company_id' => $company->id,
+            'employee_number' => 'APPROVAL-EMP-001',
+            'first_name' => 'Pending',
+            'last_name' => 'Employee',
+        ]);
+
+        $this->assertDatabaseHas('approval_requests', [
+            'id' => $request->id,
+            'status' => 'approved',
+            'reviewed_by' => $hod->id,
+        ]);
+    }
+
+    public function test_hr_manager_cannot_approve_their_own_employee_change(): void
+    {
+        $company = Company::create(['name' => 'Approval Self Review Co', 'is_active' => true]);
+        $manager = $this->member($company, 'hr_manager', 'approval-self-manager');
+
+        $this->actingAs($manager)
+            ->withSession($this->sessionData($company, $manager))
+            ->post(route('hr.employees.store'), [
+                'employee_number' => 'APPROVAL-SELF-001',
+                'first_name' => 'Self',
+                'last_name' => 'Review',
+                'base_salary' => 1000,
+                'pay_frequency' => 'monthly',
+                'tax_residency' => 'resident',
+            ])
+            ->assertRedirect(route('approvals.index'));
+
+        // The request payload is encrypted; identify it by the HR people create.
+        $request = DB::table('approval_requests')
+            ->where('company_id', $company->id)
+            ->where('initiator_user_id', $manager->id)
+            ->where('module_key', 'hr')
+            ->where('submodule_key', 'people')
+            ->where('action_key', 'create')
+            ->first();
+
+
+========== INVENTORY TEST PAYLOADS ==========
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $this->actingAs($manager)
+            ->withSession($this->sessionData($company, $manager))
+            ->patch(route('inventory.products.update', $productId), [
+                'sku' => 'REV-001',
+                'name' => 'Changed product name',
+                'unit' => 'each',
+                'standard_cost' => 12.50,
+                'selling_price' => 18.00,
+                'track_stock' => 1,
+                'is_active' => 1,
+            ])
+            ->assertRedirect(route('approvals.index'));
+
+        $approval = DB::table('approval_requests')
+            ->where('company_id', $company->id)
+            ->where('module_key', 'inventory')
+            ->where('submodule_key', 'products')
+            ->where('action_key', 'update')
+            ->where('initiator_user_id', $manager->id)
+            ->firstOrFail();
+
+        self::assertSame('pending', $approval->status);
+        $this->assertDatabaseHas('products', [
+            'id' => $productId,
+            'name' => 'Original product name',
+            'standard_cost' => '10.00',
+        ]);
+
+        $this->actingAs($hod)
+            ->withSession($this->sessionData($company, $hod))
+            ->post(route('approvals.approve', $approval->id))
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $approved = DB::table('approval_requests')->where('id', $approval->id)->firstOrFail();
+        self::assertSame('approved', $approved->status);
+        self::assertTrue((bool) $approved->reversal_available);
+        self::assertSame('guarded_inventory_update', json_decode(
+            \Illuminate\Support\Facades\Crypt::decryptString($approved->after_snapshot_encrypted),
+            true,
+            64,
+            JSON_THROW_ON_ERROR
+        )['strategy']);
+
+        $this->actingAs($hod)
+            ->withSession($this->sessionData($company, $hod))
+            ->post(route('approvals.reverse', $approval->id))
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('products', [
+            'id' => $productId,
+            'name' => 'Original product name',
+            'description' => 'Original description',
+            'standard_cost' => '10.00',
+            'selling_price' => '15.00',
+        ]);
+        $this->assertDatabaseHas('approval_requests', [
+            'id' => $approval->id,
+            'status' => 'reversed',
+        ]);
+    }
+
+    public function test_inventory_approval_reversal_refuses_a_record_changed_after_approval(): void
+    {
+        $company = Company::create(['name' => 'Inventory Reversal Conflict Co', 'is_active' => true]);
+        $manager = $this->member($company, 'inventory_manager', 'inventory-conflict-manager');
+        $hod = $this->member($company, 'warehouse_hod', 'inventory-conflict-hod');
+
+        $productId = DB::table('products')->insertGetId([
+            'company_id' => $company->id,
+            'sku' => 'REV-002',
+            'name' => 'Original product name',
+            'description' => 'Original description',
+            'unit' => 'each',
+            'standard_cost' => 10.00,
+            'selling_price' => 15.00,
+            'track_stock' => true,
+            'is_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $this->actingAs($manager)
+            ->withSession($this->sessionData($company, $manager))
+            ->patch(route('inventory.products.update', $productId), [
+                'sku' => 'REV-002',
+                'name' => 'Approved product name',
+                'unit' => 'each',
+                'standard_cost' => 11.00,
+                'selling_price' => 16.00,
+                'track_stock' => 1,
+                'is_active' => 1,
+            ])
+            ->assertRedirect(route('approvals.index'));
+
+        $approval = DB::table('approval_requests')
+            ->where('company_id', $company->id)
+            ->where('module_key', 'inventory')
+            ->where('submodule_key', 'products')
+            ->where('action_key', 'update')
+            ->where('initiator_user_id', $manager->id)
+            ->firstOrFail();
+
+        $this->actingAs($hod)
+            ->withSession($this->sessionData($company, $hod))
+            ->post(route('approvals.approve', $approval->id))
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        DB::table('products')->where('id', $productId)->update([
+            'name' => 'Later legitimate edit',
+            'updated_at' => now()->addSecond(),
+        ]);
+
+        $this->actingAs($hod)
+            ->withSession($this->sessionData($company, $hod))
+            ->post(route('approvals.reverse', $approval->id))
+            ->assertStatus(409);
+
+        $this->assertDatabaseHas('products', [
+            'id' => $productId,
+            'name' => 'Later legitimate edit',
+        ]);
+        $this->assertDatabaseHas('approval_requests', [
+            'id' => $approval->id,
+            'status' => 'approved',
+
+========== APPROVAL REPLAY REFERENCES ==========
+app/Http/Middleware/EnsureMfaVerified.php:30:        $approvalReplayVerifiedUserId = (int) $request->attributes->get('approval_replay_mfa_verified_user_id', 0);
+app/Http/Middleware/EnsureMfaVerified.php:34:            && $approvalReplayVerifiedUserId !== (int) $user->id) {
+app/Http/Middleware/ApprovalWorkflowMiddleware.php:119:        if ($request->attributes->get('approval_replay') === true) return $next($request);
+app/Http/Controllers/ApprovalController.php:583:                    $replay->attributes->set('approval_replay', true);
+app/Http/Controllers/ApprovalController.php:586:                        $replay->attributes->set('approval_replay_mfa_verified_user_id', (int) $actor->id);
+app/Http/Controllers/ApprovalController.php:624:                        'Approved action did not execute successfully. HTTP ' . $statusCode

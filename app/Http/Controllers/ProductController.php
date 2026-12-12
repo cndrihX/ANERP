@@ -70,11 +70,33 @@ class ProductController extends Controller {
   $pricingChanged = (string) $data['sku'] !== (string) $product->sku
       || (float) $data['selling_price'] !== (float) $product->selling_price
       || (array_key_exists('fee', $data) && (float) $data['fee'] !== (float) ($product->fee ?? 0));
-  if ($pricingChanged) {
+
+  // ApprovalController marks replay requests with a server-side request
+  // attribute only after the pending request has passed the configured HOD
+  // approval stages. The original requester is replayed to preserve the
+  // original audit attribution, so their normal pricing grant must not be
+  // re-evaluated here: the approval is the authorization for this exact write.
+  // User input cannot set Request attributes, so this does not create a
+  // client-controlled permission bypass.
+  $approvalReplay = $request->attributes->get('approval_replay') === true;
+
+  if ($pricingChanged && !$approvalReplay) {
       abort_unless(CompanyAuthorizer::hasPermission($request, 'sales.pricing.manage')
           || CompanyAuthorizer::hasPermission($request, 'merchandising.manage'), 403,
           'Your role does not have permission to change SKU, price or fee.');
   }
+
+  if ($approvalReplay) {
+      // Do not enqueue the native product-change approval a second time.
+      // This request is already being executed from an approved generic
+      // inventory/products update, and must apply the full validated payload
+      // so the approval snapshot and guarded reversal reflect the real write.
+      $product->fill($data)->save();
+
+      return redirect()->route('inventory.products.index')
+          ->with('status', 'Product details updated after approval.');
+  }
+
   $request->merge([
       'sku' => $data['sku'],
       'selling_price' => $data['selling_price'],

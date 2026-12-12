@@ -227,7 +227,7 @@ final class CompanyRoleService
             'owner' => 'Full company ownership and administration. Keep at least one active owner.',
             'admin' => 'Company-wide administration delegated by a company owner.',
             'company_admin' => 'Company administration with access limited to the registered module, CRUD, approval and system permissions assigned to this role.',
-            'it_manager' => 'Company-wide IT administration, user and role management, security settings and scoped system audit visibility.',
+            'it_manager' => 'Company-wide IT administration, user management, technical settings and scoped system audit visibility. Company-role administration remains restricted to the Company System Administrator.',
             'audit_hod' => 'Read-only access to all configured departmental audit investigations.',
             'audit_manager' => 'Read-only access to assigned operational departmental audit investigations.',
             'audit_staff' => 'Read-only access to the limited audit departments granted by the company.',

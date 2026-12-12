@@ -51,8 +51,13 @@ class HumanResourcesController extends Controller
 
     public function index(Request $request, string $section = 'people')
     {
-        CompanyAuthorizer::requirePermission($request, 'hr.view');
         $section = in_array($section, ['people', 'leave', 'attendance'], true) ? $section : 'people';
+        $viewPermission = match ($section) {
+            'leave' => 'hr.leave.view',
+            'attendance' => 'hr.attendance.view',
+            default => 'hr.people.view',
+        };
+        CompanyAuthorizer::requirePermission($request, $viewPermission);
         $showPeople = $section === 'people';
         $showLeave = $section === 'leave';
         $showAttendance = $section === 'attendance';
@@ -130,12 +135,13 @@ class HumanResourcesController extends Controller
             'canViewPeople' => CompanyAuthorizer::hasPermission($request, 'hr.people.view'),
             'canViewLeave' => CompanyAuthorizer::hasPermission($request, 'hr.leave.view'),
             'canViewAttendance' => CompanyAuthorizer::hasPermission($request, 'hr.attendance.view'),
-            'canCreateEmployee' => CompanyAuthorizer::hasPermission($request, 'crud.hr.people.create') && in_array($request->user()->companies()->where('companies.id', $companyId)->wherePivot('is_active', true)->first()?->pivot?->role_code, ['hr_hod', 'hr_manager'], true),
+            'canCreateEmployee' => CompanyAuthorizer::hasPermission($request, 'crud.hr.people.create'),
             'canUpdateEmployee' => CompanyAuthorizer::hasPermission($request, 'crud.hr.people.update'),
             'canDeleteEmployee' => CompanyAuthorizer::hasPermission($request, 'crud.hr.people.delete'),
             'canExportRecords' => CompanyAuthorizer::hasPermission($request, 'reports.export'),
             'canUploadEmployeeAttachments' => in_array($request->user()->companies()->where('companies.id', $companyId)->wherePivot('is_active', true)->first()?->pivot?->role_code, ['hr_hod', 'hr_manager', 'hr_staff'], true),
-            'canRequestEmployeeDeletion' => $request->user()->companies()->where('companies.id', $companyId)->wherePivot('is_active', true)->first()?->pivot?->role_code === 'hr_hod',
+            'canRequestEmployeeDeletion' => CompanyAuthorizer::hasPermission($request, 'crud.hr.people.delete')
+                && $request->user()->companies()->where('companies.id', $companyId)->wherePivot('is_active', true)->first()?->pivot?->role_code === 'hr_hod',
             'canCreateLeave' => CompanyAuthorizer::hasPermission($request, 'crud.hr.leave.create'),
             'canManageLeaveTypes' => CompanyAuthorizer::hasPermission($request, 'crud.hr.leave.create'),
             'canDecideLeave' => CompanyAuthorizer::hasPermission($request, 'hr.leave.approve') && CompanyAuthorizer::hasPermission($request, 'crud.hr.leave.update'),
@@ -146,11 +152,7 @@ class HumanResourcesController extends Controller
 
     public function storeEmployee(Request $request)
     {
-        CompanyAuthorizer::requirePermission($request, 'hr.manage');
-        $activeCompanyId = CompanyAuthorizer::activeCompanyId($request);
-        $membership = $request->user()->companies()->where('companies.id', $activeCompanyId)->wherePivot('is_active', true)->first();
-        abort_unless(in_array($membership?->pivot?->role_code, ['hr_hod', 'hr_manager'], true), 403,
-            'Only HR Managers and the HR HOD can create employee records. Company role administration is separate.');
+        CompanyAuthorizer::requirePermission($request, 'crud.hr.people.create');
         $companyId = CompanyAuthorizer::activeCompanyId($request);
         $branchId = CompanyAuthorizer::activeBranchId($request);
 
@@ -208,11 +210,7 @@ class HumanResourcesController extends Controller
 
     public function updateEmployee(Request $request, int $employee)
     {
-        CompanyAuthorizer::requirePermission($request, 'hr.manage');
-        $activeCompanyId = CompanyAuthorizer::activeCompanyId($request);
-        $membership = $request->user()->companies()->where('companies.id', $activeCompanyId)->wherePivot('is_active', true)->first();
-        abort_unless(in_array($membership?->pivot?->role_code, ['hr_hod', 'hr_manager'], true), 403,
-            'Only HR Managers and the HR HOD can update employee records.');
+        CompanyAuthorizer::requirePermission($request, 'crud.hr.people.update');
         $companyId = CompanyAuthorizer::activeCompanyId($request);
         $branchId = CompanyAuthorizer::activeBranchId($request);
 
@@ -226,6 +224,12 @@ class HumanResourcesController extends Controller
             'last_name' => 'sometimes|required|string|max:100',
             'email' => 'sometimes|nullable|email|max:255',
             'phone' => 'sometimes|nullable|string|max:50',
+            'user_id' => [
+                'sometimes', 'nullable', 'integer',
+                Rule::exists('company_user', 'user_id')->where(fn ($q) => $q->where('company_id', $companyId)
+                    ->where('is_active', true)->when($branchId !== null, fn ($b) => $b->where('branch_id', $branchId))),
+                Rule::unique('employees', 'user_id')->where(fn ($q) => $q->where('company_id', $companyId))->ignore($record->id),
+            ],
             'department' => 'sometimes|required|string|max:120',
             'job_title' => 'sometimes|nullable|string|max:120',
             'employment_type' => 'sometimes|nullable|string|max:40',
@@ -268,7 +272,7 @@ class HumanResourcesController extends Controller
      */
     public function deactivateEmployee(Request $request, int $employee)
     {
-        CompanyAuthorizer::requirePermission($request, 'hr.manage');
+        CompanyAuthorizer::requirePermission($request, 'crud.hr.people.delete');
         $companyId = CompanyAuthorizer::activeCompanyId($request);
         $branchId = CompanyAuthorizer::activeBranchId($request);
 
@@ -300,7 +304,7 @@ class HumanResourcesController extends Controller
 
     public function storeLeaveType(Request $request)
     {
-        CompanyAuthorizer::requirePermission($request, 'hr.manage');
+        CompanyAuthorizer::requirePermission($request, 'crud.hr.leave.create');
         CompanyAuthorizer::requireCompanyWideAccess($request);
         $companyId = CompanyAuthorizer::activeCompanyId($request);
         $data = $request->validate([
@@ -324,7 +328,7 @@ class HumanResourcesController extends Controller
         abort_unless($membership, 403, 'Active company membership is required.');
         $isEmployee = $membership->pivot->role_code === 'employee';
 
-        CompanyAuthorizer::requirePermission($request, $isEmployee ? 'hr.leave.submit' : 'hr.manage');
+        CompanyAuthorizer::requirePermission($request, $isEmployee ? 'hr.leave.submit' : 'crud.hr.leave.create');
         $branchId = CompanyAuthorizer::activeBranchId($request);
 
         $data = $request->validate([
@@ -383,7 +387,8 @@ class HumanResourcesController extends Controller
 
     public function decideLeave(Request $request, LeaveApplication $leave)
     {
-        CompanyAuthorizer::requirePermission($request, 'hr.manage');
+        CompanyAuthorizer::requirePermission($request, 'hr.leave.approve');
+        CompanyAuthorizer::requirePermission($request, 'crud.hr.leave.update');
         $companyId = CompanyAuthorizer::activeCompanyId($request);
         $branchId = CompanyAuthorizer::activeBranchId($request);
         $data = $request->validate([
@@ -425,7 +430,7 @@ class HumanResourcesController extends Controller
 
     public function storeAttendance(Request $request)
     {
-        CompanyAuthorizer::requirePermission($request, 'hr.manage');
+        CompanyAuthorizer::requirePermission($request, 'crud.hr.attendance.create');
         $companyId = CompanyAuthorizer::activeCompanyId($request);
         $branchId = CompanyAuthorizer::activeBranchId($request);
         $data = $request->validate([

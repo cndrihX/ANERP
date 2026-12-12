@@ -16,6 +16,25 @@ class EnsureCompanyPermission
         $method = strtoupper($request->method());
         $routeName = (string) ($request->route()?->getName() ?? '');
         if (str_starts_with($routeName, 'mfa.')) return null;
+        if (CompanyModuleCatalog::usesDedicatedControllerGuard($routeName)) return null;
+
+        // Employee offboarding is governed by the HR HOD + dedicated delete
+        // grant in CompanyGovernanceController, not by company-wide settings.
+        if (preg_match('~^/company/governance/employees/[0-9]+/deletion-request$~', $path) === 1) {
+            return null;
+        }
+
+        // Leave types are a normal Leave submodule create operation. Leave
+        // applications retain their separate employee submit permission.
+        if ($path === '/hr/leave-types' && $method !== 'GET') {
+            return null;
+        }
+        if ($path === '/hr/leave' && $method === 'POST') {
+            // Employee self-service submissions use hr.leave.submit, while
+            // HR staff use crud.hr.leave.create. The controller resolves the
+            // active role and enforces the correct grant for each actor.
+            return null;
+        }
         // Let the tenant-scoped controller look up sensitive resources first;
         // foreign IDs must return 404 before a role denial can reveal existence.
         $viewPermissions = CompanyModuleCatalog::viewPermissionsForRequest($request);
@@ -122,6 +141,13 @@ class EnsureCompanyPermission
 
     private function requireSubmodulePermissions(Request $request): void
     {
+        if ($request->isMethod('POST') && $request->path() === 'hr/leave') {
+            // Leave submission has two legitimate authorisation paths; do not
+            // impose a blanket CRUD-create requirement before the controller
+            // can distinguish linked employees from HR staff.
+            return;
+        }
+
         foreach (CompanyModuleCatalog::viewPermissionsForRequest($request) as $viewPermission) {
             CompanyAuthorizer::requirePermission($request, $viewPermission);
         }

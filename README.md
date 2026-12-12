@@ -1,206 +1,61 @@
-# ANERP — On-Premises ERP and VMware ESXi OVA
+<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
 
-ANERP is a multi-company enterprise resource planning system designed for Papua New Guinea businesses. This repository contains the **production Laravel ERP application, local database schema, company and branch access controls, licensing client, container runtime, installer, upgrade/backup tooling and VMware ESXi OVA export workflow**.
+<p align="center">
+<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
+<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
+<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
+<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
+</p>
 
-- **Repository:** [cndrihX/ANERP](https://github.com/cndrihX/ANERP), branch `main`
-- **Online account/licensing platform:** [cndrihX/ANERP-WEB](https://github.com/cndrihX/ANERP-WEB)
-- **Public website and client portal:** https://anerp-preview.vercel.app
-- **Deployment model:** one customer-owned, on-premises VMware ESXi appliance per licensed installation.
-- **PNG defaults:** PGK, Papua New Guinea (`PG`), `Pacific/Port_Moresby`.
+## About Laravel
 
-> **Product boundary:** ANERP currently ships as an on-premises OVA. The online platform is for onboarding, company-wide licensing, payments, support and synthetic read-only evaluation. It is not the customer's production ERP database. A hosted/cloud ERP edition is a future product direction, not the present deployment.
+Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
 
-## 1. System architecture and data plane
+- [Simple, fast routing engine](https://laravel.com/docs/routing).
+- [Powerful dependency injection container](https://laravel.com/docs/container).
+- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
+- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
+- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
+- [Robust background job processing](https://laravel.com/docs/queues).
+- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
 
-~~~mermaid
-flowchart TB
-  subgraph Online["ANERP Web Platform - Vercel"]
-    Public["Public product site"]
-    Staff["Platform super-admin and support team"]
-    Buyer["Company buyer/client portal"]
-    Demo["Synthetic read-only evaluation"]
-    Central[("Central platform PostgreSQL")]
-    Public --> Central
-    Staff --> Central
-    Buyer --> Central
-    Demo --> Central
-  end
-  subgraph Customer["Customer-owned VMware ESXi"]
-    VM["ANERP OVA - Ubuntu Server and Docker"]
-    Nginx["Nginx reverse proxy"]
-    Laravel["Laravel ERP application"]
-    Local[("Customer-local PostgreSQL")]
-    Redis[("Redis service/cache")]
-    VM --> Nginx --> Laravel
-    Laravel --> Local
-    Laravel --> Redis
-    Local --> Records["Finance, inventory, procurement, sales/POS, HR, payroll and operational data"]
-  end
-  Central -. "Company activation and signed entitlement validation" .-> Laravel
-~~~
+Laravel is accessible, powerful, and provides tools required for large, robust applications.
 
-### This repository: on-premises OVA
+## Learning Laravel
 
-- Laravel business application and Blade-based ERP interface.
-- Customer-local PostgreSQL database and Redis-backed services.
-- Company membership, operating branches, role/permission map and company audit trail.
-- Local finance/accounting, inventory/valuation, procurement, sales/POS, warehouse, HR, payroll and reporting records.
-- Central licence client, installation/VM fingerprint binding and local entitlement enforcement.
-- Docker Compose runtime, Nginx/PHP configuration and first-install/upgrade scripts.
-- VMware ESXi OVF/OVA export and checksum workflow, plus deployment, operations and recovery documentation.
+Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
 
-### Separate repository: online Web Platform
+In addition, [Laracasts](https://laracasts.com) contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
 
-The Web repository owns the public website, platform staff identities, company/buyer portal accounts, company onboarding metadata, TIN and document-verification metadata, subscriptions, payments/receipts, support tickets and notifications, plus the synthetic evaluation environment.
+You can also watch bite-sized lessons with real-world projects on [Laravel Learn](https://laravel.com/learn), where you will be guided through building a Laravel application from scratch while learning PHP fundamentals.
 
-The Web database does **not** store the customer's production general ledger, stock ledger, purchase orders, sales/POS, employees or payroll. Those records remain in this OVA's local database. The demo dashboard is a read-only product preview, not a hosted trial ERP.
+## Agentic Development
 
-References: [Product and deployment boundaries](docs/PRODUCT_DEPLOYMENT_BOUNDARIES.md), [ESXi deployment](docs/ESXI_DEPLOYMENT.md), [backup and restore](docs/OPERATIONS_BACKUP_RESTORE.md), [external acceptance and release runbook](docs/EXTERNAL_ACCEPTANCE_AND_RELEASE_RUNBOOK.md), and the Web repository's [platform architecture](https://github.com/cndrihX/ANERP-WEB/blob/main/docs/WEB_PLATFORM.md).
+Laravel's predictable structure and conventions make it ideal for AI coding agents like Claude Code, Cursor, and GitHub Copilot. Install [Laravel Boost](https://laravel.com/docs/ai) to supercharge your AI workflow:
 
-## 2. Subscription and licence lifecycle
+```bash
+composer require laravel/boost --dev
 
-Each company purchases **one company-wide subscription and receives one company entitlement**. That subscription covers all of the company's registered operating locations, branches, departments and warehouses within the licensed installation. Branches remain internal ERP organisation/security scopes; they are not separately priced or separately activated. Historic branch-scoped entitlements, if present, remain restricted to their original registered branch until expiry; new purchases and renewals are company-wide.
-
-| Plan | Entitlement term |
-|---|---:|
-| ANERP OVA Quarterly | 3 months |
-| ANERP OVA Half-Year | 6 months |
-| ANERP OVA Annual | 12 months |
-
-The normal first-install sequence is:
-
-1. The operator provisions the Ubuntu Server VM and prepares networking and Docker.
-2. `deploy/bootstrap.sh` creates/preserves a protected `.env`, prepares the application image and checks the current central legal documents.
-3. The operator accepts the required legal terms and the OVA activation client validates the company-wide subscription.
-4. Bootstrap stops before starting the application/database stack if the licence, terms or central activation check is rejected, expired or unreachable.
-5. After successful activation and container startup, migrations are applied.
-6. The installer creates the licensed company, initial operating location and first local Company Admin.
-7. The customer operator stores the credentials securely and completes operational hardening, monitoring and backup setup.
-
-The platform signs entitlements with RS256. The OVA verifies signatures with the public key in `deploy/license-public-key.pem`. Entitlement claims bind company, plan, operating locations, installation ID, VM fingerprint and expiry. The platform private signing key must remain in the Web platform's server-side secret store and must never be copied into this repository. The documented signed offline validation window is limited to up to 72 hours; licence status and guard behavior must still be tested against the current implementation before each release.
-
-## 3. ERP functional hierarchy and navigation tree
-
-The hierarchy below describes the **implemented on-premises ERP business functions**. It is distinct from the source-code directory tree later in this README. Names and grouping are aligned with the executable catalogue in `app/Support/CompanyModuleCatalog.php`; the catalogue and registered Laravel routes remain the source of truth for available pages and permissions.
-
-```text
-ANERP — Customer-owned OVA
-└── Company workspace
-    ├── Company Administration
-    │   ├── Users & memberships
-    │   ├── Roles & CRUD permissions
-    │   ├── System & appliance settings
-    │   └── Approval workflows
-    ├── Inventory & Warehousing
-    │   ├── Products & catalogue
-    │   ├── Warehouses
-    │   ├── Stock movements
-    │   ├── Stock counts & adjustments
-    │   ├── Replenishment
-    │   ├── Warehouse bins & quarantine
-    │   └── Transfer reconciliation
-    ├── Procurement & Suppliers
-    │   ├── Suppliers
-    │   ├── Purchase orders
-    │   ├── Supplier invoice matching
-    │   ├── Import assessments
-    │   └── Supplier stock returns
-    ├── Finance & Accounting
-    │   ├── Finance overview
-    │   ├── General ledger journals
-    │   ├── Supplier bills
-    │   ├── Customer invoices
-    │   ├── Supplier payments
-    │   ├── Customer receipts
-    │   ├── Customer statements & reminders
-    │   ├── Credit, debit notes & refunds
-    │   ├── Supplier credit notes
-    │   ├── Banking & reconciliation
-    │   ├── Foreign exchange rates
-    │   ├── GST summary and returns
-    │   ├── GST withholding certificates
-    │   └── Section 65A withholding
-    ├── Sales & Point of Sale
-    │   ├── Sales orders
-    │   ├── Customer price lists
-    │   ├── Point of Sale
-    │   ├── Customer sales returns
-    │   └── Delivery runs
-    ├── Human Resources
-    │   ├── Employee records
-    │   ├── Leave management
-    │   └── Attendance
-    ├── Payroll
-    │   ├── Payroll runs
-    │   └── Payslips
-    ├── Reporting & Analytics
-    │   └── Reports
-    ├── Audit & Investigations (read-only, scoped)
-    │   ├── Finance audit
-    │   ├── HR audit
-    │   ├── Payroll audit
-    │   ├── Sales & POS audit
-    │   ├── Inventory & warehouse audit
-    │   ├── Procurement audit
-    │   ├── Users & memberships audit
-    │   ├── System & security audit
-    │   └── Reporting & export audit
-    └── Integrations
-        └── EFTPOS provider connections
+php artisan boost:install
 ```
 
-### How the business areas connect
+Boost provides your agent 15+ tools and skills that help agents build Laravel applications while following best practices.
 
-```mermaid
-flowchart LR
-    P[Procurement] --> R[Goods receipt]
-    R --> I[Inventory / warehouse]
-    I --> S[Sales / POS]
-    S --> D[Dispatch / delivery]
-    D --> AR[Customer receipts / AR]
-    P --> AP[Supplier bills / AP]
-    AP --> B[Banking / reconciliation]
-    AR --> B
-    AP --> GL[General ledger]
-    AR --> GL
-    I --> GL
-    HR[HR / attendance / leave] --> PR[Payroll]
-    PR --> GL
-    GL --> T[GST / statutory schedules]
-    GL --> RP[Reports]
-    T --> RP
-    P -.-> AU[Audit / approvals]
-    I -.-> AU
-    S -.-> AU
-    GL -.-> AU
-    PR -.-> AU
-```
+## Contributing
 
-**Navigation and access rules**
-- The dashboard shows only submodules that the current company role can read. The help page uses the same permission catalogue to display the relevant module tree and guides.
-- Some Finance functions (journals, supplier bills and customer invoices) are panels inside the shared Finance workspace rather than independent dashboard shortcuts. This is intentional; it avoids duplicate links to the same Finance page.
-- Company membership, company role and optional branch assignment govern access. Department/job-title text in HR records does not grant access.
-- Audit is read-only and separately scoped by department. Integrations and EFTPOS setup do not imply that an external provider has completed live certification.
-- The Web repository's synthetic evaluation is a separate read-only preview. It is not the live OVA and does not contain customer transaction data.
+Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
 
-### In-product help and user documentation
+## Code of Conduct
 
-Authenticated users can open **Guides & Help** from the ERP dashboard or navigate to `/help`. The help centre is role-aware and includes the available module tree, task guides, purchase-to-pay, order-to-cash, inventory control, finance close, HR/payroll, permissions, approvals, audit and appliance operations.
+In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
 
-The maintained documentation set is:
+## Security Vulnerabilities
 
-| Guide | Purpose |
-|---|---|
-| [ERP User Guide](docs/ERP_USER_GUIDE.md) | Navigation, module tree, user roles, end-to-end business workflows, common questions and product boundaries. |
-| [Company Admin and Approval Operations](docs/COMPANY_ADMIN_AND_APPROVALS.md) | Company memberships, roles, CRUD permissions, approval policies, audit and admin safeguards. |
-| [Employee Governance and Company Controls](docs/EMPLOYEE_GOVERNANCE_AND_COMPANY_CONTROLS.md) | HR employee controls, approved custom fields, attachments, pricing, printers, session policy, offboarding and known integration limits. |
-| [Operations Backup and Restore](docs/OPERATIONS_BACKUP_RESTORE.md) | Database and file protection, backup verification, isolated restore, scheduler and recovery evidence. |
-| [ESXi Deployment](docs/ESXI_DEPLOYMENT.md) | VM preparation, OVA deployment and appliance operations. |
-| [PNG Localisation](docs/PNG_LOCALISATION.md), [PNG Payroll Statutory Rules](docs/PNG_PAYROLL_STATUTORY_RULES.md), [Section 65A](docs/PNG_SECTION_65A.md) | PNG implementation notes and statutory review boundaries. |
-| [Release Acceptance Checklist](docs/RELEASE_ACCEPTANCE_CHECKLIST.md) | Exact-commit CI and required external release evidence. |
+If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
 
-The in-product help is a user-facing operating aid; the technical runbooks remain the operator/maintainer references. Statutory examples must be checked against current official requirements by a qualified PNG reviewer. A draft return, entered filing reference, local sandbox or mock hypervisor test is not proof of external acceptance.
+## License
 
+<<<<<<< HEAD
 ## 4. Local company roles and permission model
 
 The OVA's company roles are defined in `app/Support/CompanyPermissionMap.php`. Membership is attached to a company; the selected company is validated by `EnsureCompanyAccess`. A user's operating-location assignment further scopes records where a branch/location restriction applies. Company-wide administration is distinct from branch-scoped operating access.
@@ -1405,3 +1260,6 @@ Read this README before every OVA work session. Update this ledger in the same c
 - Scanner migration/controller/routes and scanner-specific Laravel feature tests are committed. The CI workflow provisions an ephemeral PostgreSQL 17 test database and runs the Laravel migrations before tests, but the latest run never reached those steps. No successful test-database migration or appliance acceptance is claimed.
 - Previous ESXi mock checks do not satisfy real hypervisor export/import/boot and recovery acceptance.
 - External statutory, payment-provider, messaging, penetration-test and customer sign-off gates remain open until evidence is attached.
+=======
+The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+>>>>>>> 3c2b10b (Fix remaining test suite issues and database/session/scanner bugs)

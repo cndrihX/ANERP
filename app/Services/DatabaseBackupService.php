@@ -7,7 +7,7 @@ use RuntimeException;
 use Symfony\Component\Process\Process;
 use Throwable;
 
-final class DatabaseBackupService
+class DatabaseBackupService
 {
     public function directory(): string
     {
