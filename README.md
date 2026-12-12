@@ -193,6 +193,7 @@ The maintained documentation set is:
 |---|---|
 | [ERP User Guide](docs/ERP_USER_GUIDE.md) | Navigation, module tree, user roles, end-to-end business workflows, common questions and product boundaries. |
 | [Company Admin and Approval Operations](docs/COMPANY_ADMIN_AND_APPROVALS.md) | Company memberships, roles, CRUD permissions, approval policies, audit and admin safeguards. |
+| [Employee Governance and Company Controls](docs/EMPLOYEE_GOVERNANCE_AND_COMPANY_CONTROLS.md) | HR employee controls, approved custom fields, attachments, pricing, printers, session policy, offboarding and known integration limits. |
 | [Operations Backup and Restore](docs/OPERATIONS_BACKUP_RESTORE.md) | Database and file protection, backup verification, isolated restore, scheduler and recovery evidence. |
 | [ESXi Deployment](docs/ESXI_DEPLOYMENT.md) | VM preparation, OVA deployment and appliance operations. |
 | [PNG Localisation](docs/PNG_LOCALISATION.md), [PNG Payroll Statutory Rules](docs/PNG_PAYROLL_STATUTORY_RULES.md), [Section 65A](docs/PNG_SECTION_65A.md) | PNG implementation notes and statutory review boundaries. |
