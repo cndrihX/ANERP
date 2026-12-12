@@ -44,6 +44,8 @@ final class BranchAccessIsolationTest extends TestCase
                 'employee_number' => 'EMP-FORCED-A',
                 'first_name' => 'Branch',
                 'last_name' => 'NewHire',
+                'department_code' => 'hr',
+                'company_role_code' => 'hr_staff',
                 'branch_id' => $branchB->id,
                 'base_salary' => 1200,
                 'pay_frequency' => 'monthly',
