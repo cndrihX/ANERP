@@ -80,7 +80,7 @@ final class CompanyPermissionMap
         'owner' => self::ALL,
         'admin' => self::ALL,
         'company_admin' => ['users.manage', 'roles.manage', 'company.settings.manage', 'approval.policies.manage', 'system.backup.run', 'system.database.restore', 'system.database.repair', 'system.cache.clear', 'system.network.diagnostics', 'system.network.configure', 'system.license.revalidate', 'system.logs.view', 'system.scheduler.view', 'system.users.delete', 'audit.view.system', 'audit.view.users'],
-        'it_manager' => ['company.settings.manage', 'users.manage', 'roles.manage', 'system.license.revalidate', 'system.network.configure', 'system.network.diagnostics', 'system.logs.view', 'system.scheduler.view', 'audit.view', 'audit.view.system', 'audit.view.users', 'reports.view', 'reports.export'],
+        'it_manager' => ['company.settings.manage', 'users.manage', 'system.license.revalidate', 'system.network.configure', 'system.network.diagnostics', 'system.logs.view', 'system.scheduler.view', 'audit.view', 'audit.view.system', 'audit.view.users', 'reports.view', 'reports.export'],
         'audit_hod' => ['audit.view.finance', 'audit.view.hr', 'audit.view.payroll', 'audit.view.sales', 'audit.view.inventory', 'audit.view.procurement', 'audit.view.users', 'audit.view.system', 'audit.view.reports', 'audit.view.merchandising', 'reports.view'],
         'audit_manager' => ['audit.view.finance', 'audit.view.hr', 'audit.view.payroll', 'audit.view.inventory', 'audit.view.procurement', 'audit.view.sales', 'audit.view.merchandising', 'reports.view'],
         'audit_staff' => ['audit.view.inventory', 'audit.view.sales', 'audit.view.users'],
