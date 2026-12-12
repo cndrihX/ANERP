@@ -1,16 +1,16 @@
 <?php
 
-namespace App\\Http\\Controllers;
+namespace App\Http\Controllers;
 
-use App\\Services\\CompanyNotificationService;
-use App\\Services\\DatabaseBackupService;
-use App\\Support\\CompanyAuthorizer;
-use Illuminate\\Http\\Request;
-use Illuminate\\Support\\Facades\\DB;
-use Illuminate\\Support\\Facades\\Storage;
-use Illuminate\\Validation\\Rule;
-use Illuminate\\Validation\\ValidationException;
-use Illuminate\\Support\\Str;
+use App\Services\CompanyNotificationService;
+use App\Services\DatabaseBackupService;
+use App\Support\CompanyAuthorizer;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+use Illuminate\Support\Str;
 
 final class CompanyGovernanceController extends Controller
 {
