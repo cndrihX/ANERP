@@ -115,7 +115,7 @@ final class CompanyApprovalPolicyController extends Controller
                             $stageUserIds = array_values(array_unique(array_filter(array_map('intval', $userList), static fn (int $id): bool => $id > 0)));
                             $hasStage = $stageRole !== '' || $stageUserIds !== [];
                             if (!$hasStage) {
-                                if ($stageStarted) $stageGapFound = true;
+                                $stageGapFound = true;
                                 continue;
                             }
                             if ($stageGapFound) {
