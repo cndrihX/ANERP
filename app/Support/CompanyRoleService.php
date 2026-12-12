@@ -18,6 +18,7 @@ final class CompanyRoleService
             DB::table('company_roles')->insertOrIgnore([
                 'company_id' => $companyId,
                 'role_code' => $code,
+                'department_code' => CompanyDepartmentCatalog::departmentForRole($code),
                 'name' => self::defaultName($code),
                 'description' => self::defaultDescription($code),
                 'permissions' => json_encode(array_values($permissions)),
@@ -28,9 +29,13 @@ final class CompanyRoleService
             ]);
         }
 
-        // Upgrade each existing tenant role once without replacing any grant.
-        // Legacy module permissions are mapped to conservative CRUD defaults.
+        // Backfill department ownership once for existing built-in roles without
+        // changing any tenant-specific permission grants.
         foreach (DB::table('company_roles')->where('company_id', $companyId)->get() as $row) {
+            $departmentCode = CompanyDepartmentCatalog::departmentForRole((string) $row->role_code);
+            if ($departmentCode !== null && empty($row->department_code)) {
+                DB::table('company_roles')->where('id', $row->id)->update(['department_code' => $departmentCode, 'updated_at' => $now]);
+            }
             $permissions = is_array($row->permissions) ? $row->permissions : (json_decode((string) $row->permissions, true) ?: []);
             if (in_array('*', $permissions, true) || in_array('crud.configured', $permissions, true)) continue;
             $permissions = array_values(array_unique(array_merge($permissions, CompanyModuleCatalog::defaultCrudPermissions($permissions), ['crud.configured'])));
@@ -57,6 +62,8 @@ final class CompanyRoleService
                 return [
                     'id' => (int) $row->id,
                     'code' => (string) $row->role_code,
+                    'department_code' => (string) ($row->department_code ?? ''),
+                    'department_name' => CompanyDepartmentCatalog::label((string) ($row->department_code ?? '')),
                     'name' => (string) $row->name,
                     'description' => (string) ($row->description ?? ''),
                     'permissions' => array_values(array_unique(array_filter($permissions, static fn (string $permission): bool => $permission !== 'crud.configured'))),
@@ -164,7 +171,9 @@ final class CompanyRoleService
             'owner' => 'Company Owner',
             'admin' => 'Company Administrator',
             'company_admin' => 'Scoped Company Administrator',
+            'it_hod' => 'IT HOD',
             'it_manager' => 'IT Manager',
+            'it_staff' => 'IT Staff',
             'audit_hod' => 'Audit HOD',
             'audit_manager' => 'Audit Manager',
             'audit_staff' => 'Audit Staff',
@@ -184,14 +193,24 @@ final class CompanyRoleService
             'procurement_manager' => 'Procurement Manager',
             'procurement_approver' => 'Procurement Approver',
             'purchasing_staff' => 'Purchasing Staff',
-            'merchandising_hod' => 'Merchandising HOD',
+            'marketing_hod' => 'Marketing HOD',
+            'marketing_manager' => 'Marketing Manager',
+            'marketing_staff' => 'Marketing Staff',
+            'merchandising_hod' => 'Marketing HOD / Merchandising HOD',
             'merchandising_manager' => 'Merchandising Manager',
             'merchandising_staff' => 'Merchandising Staff',
-            'sales_rsm' => 'Sales Regional Manager',
+            'sales_hod' => 'Sales HOD',
+            'sales_rsm' => 'Sales HOD / Regional Sales Manager',
+            'retail_hod' => 'Retail HOD',
+            'retail_manager' => 'Retail Manager',
+            'retail_staff' => 'Retail Staff',
             'sales_manager' => 'Sales Manager',
             'sales_staff' => 'Sales Staff',
             'sales_cashier' => 'Sales Cashier',
             'sales_approver' => 'Sales Approver',
+            'logistics_hod' => 'Logistics & Warehouse HOD',
+            'logistics_manager' => 'Logistics & Warehouse Manager',
+            'logistics_staff' => 'Logistics & Warehouse Staff',
             'warehouse_hod' => 'Warehouse HOD',
             'warehouse_manager' => 'Warehouse Manager',
             'warehouse_staff' => 'Warehouse Staff',
@@ -214,7 +233,18 @@ final class CompanyRoleService
             'owner' => 'Full company ownership and administration. Keep at least one active owner.',
             'admin' => 'Company-wide administration delegated by a company owner.',
             'company_admin' => 'Company administration with access limited to the registered module, CRUD, approval and system permissions assigned to this role.',
+            'it_hod' => 'IT leadership, company account security and authorised system administration.',
             'it_manager' => 'Company-wide IT administration, user and role management, security settings and scoped system audit visibility.',
+            'it_staff' => 'Limited IT operational visibility without company role or security administration rights.',
+            'marketing_hod' => 'Marketing and merchandising leadership with campaign approval authority.',
+            'marketing_manager' => 'Marketing and merchandising campaign operations.',
+            'marketing_staff' => 'Marketing and merchandising campaign entry.',
+            'retail_hod' => 'Retail operations leadership and authorised sales approvals.',
+            'retail_manager' => 'Retail sales, pricing and fulfilment operations.',
+            'retail_staff' => 'Retail sales entry and fulfilment.',
+            'logistics_hod' => 'Logistics and warehouse leadership, stock control and authorised inventory approvals.',
+            'logistics_manager' => 'Logistics, warehouse, receiving and dispatch operations.',
+            'logistics_staff' => 'Limited warehouse and logistics receiving operations.',
             'audit_hod' => 'Read-only access to all configured departmental audit investigations.',
             'audit_manager' => 'Read-only access to assigned operational departmental audit investigations.',
             'audit_staff' => 'Read-only access to the limited audit departments granted by the company.',
