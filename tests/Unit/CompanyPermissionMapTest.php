@@ -83,4 +83,25 @@ final class CompanyPermissionMapTest extends TestCase
         self::assertFalse(CompanyPermissionMap::allows('owner', ''));
         self::assertFalse(CompanyPermissionMap::allows('owner', 'not.registered'));
     }
+
+    public function test_retail_and_pos_profiles_keep_store_and_cashier_approval_boundaries(): void
+    {
+        self::assertTrue(CompanyPermissionMap::allows('retail_hod', 'sales.approve'));
+        self::assertTrue(CompanyPermissionMap::allows('retail_hod', 'inventory.barcode.manage'));
+        self::assertTrue(CompanyPermissionMap::allows('retail_manager', 'merchandising.manage'));
+        self::assertTrue(CompanyPermissionMap::allows('retail_stock_controller', 'inventory.barcode.manage'));
+        self::assertTrue(CompanyPermissionMap::allows('retail_stock_controller', 'inventory.transfer'));
+        self::assertFalse(CompanyPermissionMap::allows('retail_staff', 'inventory.manage'));
+        self::assertFalse(CompanyPermissionMap::allows('retail_staff', 'sales.approve'));
+        self::assertFalse(CompanyPermissionMap::allows('retail_returns_officer', 'sales.approve'));
+
+        self::assertTrue(CompanyPermissionMap::allows('pos_manager', 'sales.approve'));
+        self::assertTrue(CompanyPermissionMap::allows('pos_cashier', 'sales.pos.view'));
+        self::assertTrue(CompanyPermissionMap::allows('pos_cashier', 'sales.create'));
+        self::assertFalse(CompanyPermissionMap::allows('pos_cashier', 'sales.approve'));
+        self::assertFalse(CompanyPermissionMap::allows('pos_cashier', 'sales.pricing.manage'));
+        self::assertTrue(CompanyPermissionMap::allows('pos_auditor', 'audit.view.sales'));
+        self::assertFalse(CompanyPermissionMap::allows('pos_auditor', 'sales.create'));
+    }
+
 }
