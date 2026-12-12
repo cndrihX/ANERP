@@ -483,6 +483,10 @@ final class CompanyGovernanceController extends Controller
             ? DB::table('company_user')->where('company_id', $companyId)->where('user_id', $row->target_user_id)
                 ->where('is_active', true)->value('role_code')
             : null;
+        abort_if(in_array($responsibilityRole, ['owner', 'admin', 'company_admin'], true), 409,
+            'A Company System Administrator account cannot be removed through the employee offboarding workflow.');
+        abort_if((int) ($data['reassigned_to'] ?? 0) === (int) ($row->target_user_id ?? -1), 422,
+            'The replacement approver must be a different employee.');
         $pendingApprovals = $row->target_user_id && DB::table('approval_requests')->where('company_id', $companyId)
             ->where('initiator_user_id', $row->target_user_id)->where('status', 'pending')->exists();
         $pendingRoleApprovals = $responsibilityRole && DB::table('approval_requests')->where('company_id', $companyId)
@@ -510,6 +514,10 @@ final class CompanyGovernanceController extends Controller
             DB::table('employees')->where('id', $employee->id)->where('company_id', $companyId)->update([
                 'status' => 'inactive', 'termination_date' => now()->toDateString(), 'updated_at' => now(),
             ]);
+            if ($row->target_user_id) {
+                DB::table('company_user')->where('company_id', $companyId)->where('user_id', $row->target_user_id)
+                    ->update(['is_active' => false, 'updated_at' => now()]);
+            }
             DB::table('company_employee_deletion_requests')->where('id', $deletion)->update([
                 'status' => 'executed', 'approved_by' => $request->user()->id,
                 'reassigned_to' => $data['reassigned_to'] ?? null,
