@@ -28,8 +28,7 @@ class ProductController extends Controller {
       && !CompanyAuthorizer::hasPermission($request,'inventory.barcode.manage')) {
    abort(403,'Your role does not grant barcode creation or management.');
   }
-  $aliases=preg_split('/[\r
-,;]+/',(string)($data['barcode_aliases']??''),-1,PREG_SPLIT_NO_EMPTY);
+  $aliases=preg_split('/[\r\n,;]+/',(string)($data['barcode_aliases']??''),-1,PREG_SPLIT_NO_EMPTY);
   $codes=array_values(array_filter(array_map('trim',array_merge($primary!==''?[$primary]:[],$aliases))));
   if(count($codes)>21) throw ValidationException::withMessages(['barcode_aliases'=>'A product can have one primary barcode and up to 20 additional aliases.']);
   if(count($codes)!==count(array_unique($codes))) throw ValidationException::withMessages(['barcode_aliases'=>'The same barcode was entered more than once for this product.']);
