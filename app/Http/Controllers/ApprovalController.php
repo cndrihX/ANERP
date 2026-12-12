@@ -89,7 +89,8 @@ final class ApprovalController extends Controller
         )));
         return ($stageRoles !== [] && in_array($role, $stageRoles, true)
                 && CompanyAuthorizer::hasPermission($request, 'approval.manage.' . $row->module_key))
-            || in_array((int) $request->user()->id, $namedUsers, true)
+            || (in_array((int) $request->user()->id, $namedUsers, true)
+                && CompanyAuthorizer::hasPermission($request, 'approval.manage.' . $row->module_key))
             || $this->canReview($request, $row);
     }
 
