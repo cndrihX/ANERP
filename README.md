@@ -1346,3 +1346,17 @@ Staff identity and HR employment data are intentionally separate:
 The Company Administration role designer controls grants from the registered module/submodule permission catalogue. Custom OVA roles remain tenant-local. A new software module or route still requires implementation and registration in the OVA codebase before it can be granted.
 
 The web test dashboard is a separate, **read-only** synthetic environment. It displays the baseline role hierarchy and route availability for its demo session; it cannot create staff, assign roles, access customer OVA memberships or synchronise tenant-specific custom roles.
+
+
+## Mobile barcode scanner API (OVA)
+
+The OVA exposes a device-oriented scanner API for the future Android stocktake application. A Company Administrator with the `inventory.barcode.manage` permission issues a device credential for a named device and a specific warehouse. The plain token is returned once; only its SHA-256 hash is stored. Tokens expire after 90 days, can be revoked, and every request rechecks the user's active company membership, current role permission, membership expiry and branch scope.
+
+- `POST /api/v1/scanner/devices` (authenticated company user): issue a device token. JSON body: `{"name":"Lae Stocktake Tablet 01","warehouse_id":1}`.
+- `DELETE /api/v1/scanner/devices/{device}` (authenticated company user): revoke a device token.
+- `GET /api/v1/scanner/barcodes/{barcode}` (Bearer token): look up a company-owned active product barcode.
+- `POST /api/v1/scanner/stock-counts/{stockCount}/scans` (Bearer token): record a barcode quantity against a draft stock count in the device's assigned warehouse. Supply `barcode`, `quantity` and a client-generated `idempotency_key`.
+
+Scan events are retained with device, user, product, count, barcode, quantity and timestamp references. The scan updates the draft stock-count line only; it does not post inventory adjustments. Existing stock-count submission and independent approval/posting remain mandatory. A device cannot scan into another company or warehouse. Apply migration `2026_12_12_000092_create_scanner_device_tokens_and_scan_events.php` before issuing device tokens.
+
+The Android client is not yet implemented. Before field rollout, add device enrolment UX, secure token storage/rotation, offline queue encryption and retry, explicit stocktake start/close workflows, device loss handling, integration tests on the OVA database, and a real-device barcode scanning/recovery acceptance test. The ANERP-WEB scanner endpoint is a separate synthetic test sandbox and never calls this OVA API.
