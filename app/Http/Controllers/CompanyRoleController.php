@@ -19,6 +19,11 @@ final class CompanyRoleController extends Controller
         if ($manage) {
             CompanyAuthorizer::requirePermission($request, 'users.manage');
             CompanyAuthorizer::requirePermission($request, 'roles.manage');
+            $membership = $request->user()->companies()
+                ->where('companies.id', CompanyAuthorizer::activeCompanyId($request))
+                ->wherePivot('is_active', true)->first();
+            abort_unless(in_array($membership?->pivot?->role_code, ['owner', 'admin', 'company_admin'], true),
+                403, 'Only the Company System Administrator can create or customise company roles.');
         } else {
             CompanyAuthorizer::requirePermission($request, 'crud.company.roles.read');
         }
