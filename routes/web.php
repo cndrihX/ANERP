@@ -141,6 +141,7 @@ Route::middleware(['auth', EnsureCompanyAccess::class, EnforceCompanySessionLimi
     Route::post('/company/governance/employees/{employee}/deletion-request', [CompanyGovernanceController::class, 'requestEmployeeDeletion'])->whereNumber('employee')->name('company.governance.employees.deletion.request');
     Route::post('/company/governance/employees/deletions/{deletion}/decision', [CompanyGovernanceController::class, 'decideEmployeeDeletion'])->whereNumber('deletion')->name('company.governance.employees.deletion.decide');
     Route::post('/hr/employees/{employee}/attachments', [CompanyGovernanceController::class, 'uploadEmployeeAttachment'])->whereNumber('employee')->name('hr.employees.attachments.store');
+    Route::post('/records/{entityType}/{entityId}/attachments', [CompanyGovernanceController::class, 'uploadEntityAttachment'])->where('entityType', 'product|supplier|purchase-order|customer-invoice')->whereNumber('entityId')->name('records.attachments.store');
     Route::get('/hr/employee-attachments/{attachment}', [CompanyGovernanceController::class, 'downloadAttachment'])->whereNumber('attachment')->name('hr.employees.attachments.download');
     Route::post('/company/approval-policies', [CompanyApprovalPolicyController::class, 'update'])->name('company.approval-policies.update');
 
