@@ -64,6 +64,10 @@ final class BarcodeScannerApiController extends Controller
             ->where('t.expires_at', '>', now())
             ->where('c.is_active', true)
             ->where('cu.is_active', true)
+            ->where(function ($query) {
+                $query->whereNull('cu.access_expires_at')->orWhere('cu.access_expires_at', '>', now());
+            })
+            ->whereRaw('(cu.branch_id IS NULL OR cu.branch_id = t.branch_id)')
             ->select('t.*', 'cu.role_code')
             ->first();
 
