@@ -124,6 +124,8 @@ final class CompanyRoleManagementTest extends TestCase
                 'employee_number' => 'HR-' . uniqid(),
                 'first_name' => 'Test',
                 'last_name' => 'HR Staff',
+                'department' => 'Human Resources',
+                'job_title' => 'HR Officer',
                 'user_id' => $staff->id,
                 'branch_id' => $branch->id,
                 'base_salary' => '500.00',
