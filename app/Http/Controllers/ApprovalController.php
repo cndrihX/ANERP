@@ -35,18 +35,35 @@ final class ApprovalController extends Controller
         $role = (string) ($membership?->pivot?->role_code ?? '');
         if ($role === '' || (int) $row->initiator_user_id === (int) $request->user()->id) return false;
 
-        // Ordered-stage policies are strict: even Owner/Admin cannot bypass a
-        // configured approver in the queue. Add an administrator as a stage
-        // explicitly when that is the intended control design.
+        // Named identities are snapshots on the request. A specific-person
+        // assignment takes precedence over the role selector for that stage.
+        // No Owner/Admin shortcut bypasses a named approver or ordered stage.
         $stageRoles = $this->jsonArray($row->approval_stage_role_codes ?? null);
-        if ($stageRoles !== []) {
-            $stageIndex = max(0, (int) ($row->approval_stage_index ?? 0));
+        $stageUsers = $this->jsonArray($row->approval_stage_user_ids ?? null);
+        $stageIndex = max(0, (int) ($row->approval_stage_index ?? 0));
+        $assignedStageUsers = array_values(array_unique(array_filter(
+            array_map('intval', is_array($stageUsers[$stageIndex] ?? null) ? $stageUsers[$stageIndex] : []),
+            static fn (int $id): bool => $id > 0
+        )));
+        if ($stageRoles !== [] || $stageUsers !== []) {
+            if ($assignedStageUsers !== []) {
+                return in_array((int) $request->user()->id, $assignedStageUsers, true)
+                    && CompanyAuthorizer::hasPermission($request, 'approval.manage.' . $row->module_key);
+            }
             $requiredRole = $stageRoles[$stageIndex] ?? null;
-            return is_string($requiredRole)
+            return is_string($requiredRole) && $requiredRole !== ''
                 && $role === $requiredRole
                 && CompanyAuthorizer::hasPermission($request, 'approval.manage.' . $row->module_key);
         }
 
+        $allowedUsers = array_values(array_unique(array_filter(
+            array_map('intval', $this->jsonArray($row->approver_user_ids ?? null)),
+            static fn (int $id): bool => $id > 0
+        )));
+        if ($allowedUsers !== []) {
+            return in_array((int) $request->user()->id, $allowedUsers, true)
+                && CompanyAuthorizer::hasPermission($request, 'approval.manage.' . $row->module_key);
+        }
         if (in_array($role, ['owner', 'admin'], true)) return true;
 
         $allowedRoles = $this->jsonArray($row->approver_role_codes);
@@ -62,8 +79,17 @@ final class ApprovalController extends Controller
         if (in_array($role, ['owner', 'admin'], true)) return true;
 
         $stageRoles = $this->jsonArray($row->approval_stage_role_codes ?? null);
+        $stageUsers = $this->jsonArray($row->approval_stage_user_ids ?? null);
+        $namedUsers = array_values(array_unique(array_filter(
+            array_map('intval', array_merge(
+                $this->jsonArray($row->approver_user_ids ?? null),
+                ...array_map(static fn ($ids): array => is_array($ids) ? $ids : [], $stageUsers)
+            )),
+            static fn (int $id): bool => $id > 0
+        )));
         return ($stageRoles !== [] && in_array($role, $stageRoles, true)
                 && CompanyAuthorizer::hasPermission($request, 'approval.manage.' . $row->module_key))
+            || in_array((int) $request->user()->id, $namedUsers, true)
             || $this->canReview($request, $row);
     }
 
@@ -497,13 +523,16 @@ final class ApprovalController extends Controller
                 abort_unless($this->canReview($request, $row), 403, 'Your role cannot approve this request.');
 
                 $stageRoles = $this->jsonArray($row->approval_stage_role_codes ?? null);
+                $stageUsers = $this->jsonArray($row->approval_stage_user_ids ?? null);
+                $totalStages = max(count($stageRoles), count($stageUsers));
                 $stageIndex = max(0, (int) ($row->approval_stage_index ?? 0));
-                if ($stageRoles !== [] && $stageIndex < count($stageRoles) - 1) {
+                if ($totalStages > 0 && $stageIndex < $totalStages - 1) {
                     $history = $this->jsonArray($row->approval_history ?? null);
                     $history[] = [
                         'stage' => $stageIndex + 1,
-                        'total_stages' => count($stageRoles),
-                        'required_role_code' => $stageRoles[$stageIndex],
+                        'total_stages' => $totalStages,
+                        'required_role_code' => $stageRoles[$stageIndex] ?? null,
+                        'required_user_ids' => $stageUsers[$stageIndex] ?? [],
                         'reviewer_role_code' => $this->currentRole($request),
                         'reviewer_user_id' => (int) $reviewer->id,
                         'decision' => 'approved',
@@ -534,8 +563,9 @@ final class ApprovalController extends Controller
                         'ip_address' => $request->ip(),
                         'after_data' => json_encode([
                             'approval_stage_index' => $nextIndex,
-                            'total_stages' => count($stageRoles),
-                            'next_required_role' => $stageRoles[$nextIndex],
+                            'total_stages' => $totalStages,
+                            'next_required_role' => $stageRoles[$nextIndex] ?? '',
+                            'next_required_user_ids' => $stageUsers[$nextIndex] ?? [],
                         ], JSON_THROW_ON_ERROR),
                         'created_at' => now(),
                     ]);
@@ -543,8 +573,9 @@ final class ApprovalController extends Controller
                         'id' => (int) $row->id,
                         'stage_advanced' => true,
                         'stage_number' => $nextIndex + 1,
-                        'total_stages' => count($stageRoles),
-                        'next_role' => $stageRoles[$nextIndex],
+                        'total_stages' => $totalStages,
+                        'next_role' => $stageRoles[$nextIndex] ?? '',
+                        'next_user_ids' => $stageUsers[$nextIndex] ?? [],
                     ];
                     return;
                 }
@@ -645,11 +676,14 @@ final class ApprovalController extends Controller
                 }
 
                 $approvalHistory = $this->jsonArray($row->approval_history ?? null);
-                if ($stageRoles !== []) {
+                $stageUsers = $this->jsonArray($row->approval_stage_user_ids ?? null);
+                $totalStages = max(count($stageRoles), count($stageUsers));
+                if ($totalStages > 0) {
                     $approvalHistory[] = [
                         'stage' => $stageIndex + 1,
-                        'total_stages' => count($stageRoles),
+                        'total_stages' => $totalStages,
                         'required_role_code' => $stageRoles[$stageIndex] ?? null,
+                        'required_user_ids' => $stageUsers[$stageIndex] ?? [],
                         'reviewer_role_code' => $this->currentRole($request),
                         'reviewer_user_id' => (int) $reviewer->id,
                         'decision' => 'approved',
@@ -669,7 +703,7 @@ final class ApprovalController extends Controller
                     'approved_at' => now(),
                     'executed_at' => now(),
                     'execution_error' => null,
-                    'approval_history' => $stageRoles === [] ? ($row->approval_history ?? null) : json_encode($approvalHistory, JSON_THROW_ON_ERROR),
+                    'approval_history' => $totalStages === 0 ? ($row->approval_history ?? null) : json_encode($approvalHistory, JSON_THROW_ON_ERROR),
                     'updated_at' => now(),
                 ]);
 
@@ -720,17 +754,24 @@ final class ApprovalController extends Controller
         }
 
         if (!empty($approvalResult['stage_advanced'])) {
-            $nextRole = (string) $approvalResult['next_role'];
-            $nextRoleName = ucwords(str_replace('_', ' ', $nextRole));
-            $notifications->notifyRole(
-                $this->companyId($request),
-                [$nextRole],
-                'approval_required',
-                'Approval stage ' . $approvalResult['stage_number'] . ' required',
-                'The previous stage approved this ' . $row->module_key . ' / ' . $row->submodule_key
-                    . ' ' . $row->action_key . ' request. It is now awaiting ' . $nextRoleName . '. The business change has not yet been executed.',
-                ['approval_request_id' => $approval, 'url' => route('approvals.show', $approval)]
-            );
+            $nextRole = (string) ($approvalResult['next_role'] ?? '');
+            $nextUserIds = array_values(array_unique(array_filter(array_map('intval', $approvalResult['next_user_ids'] ?? []), static fn (int $id): bool => $id > 0)));
+            $nextRoleName = $nextUserIds !== [] ? 'the named department approver(s)' : ucwords(str_replace('_', ' ', $nextRole));
+            $noticeTitle = 'Approval stage ' . $approvalResult['stage_number'] . ' required';
+            $noticeMessage = 'The previous stage approved this ' . $row->module_key . ' / ' . $row->submodule_key
+                . ' ' . $row->action_key . ' request. It is now awaiting ' . $nextRoleName . '. The business change has not yet been executed.';
+            $noticeData = ['approval_request_id' => $approval, 'url' => route('approvals.show', $approval)];
+            if ($nextUserIds !== []) {
+                $recipients = DB::table('company_user')->join('users','users.id','=','company_user.user_id')
+                    ->where('company_user.company_id',$this->companyId($request))
+                    ->where('company_user.is_active',true)->where('users.is_active',true)
+                    ->whereIn('company_user.user_id',$nextUserIds)->get(['users.id','users.email']);
+                foreach ($recipients as $recipient) {
+                    $notifications->notifyUser($this->companyId($request),(int)$recipient->id,(string)$recipient->email,'approval_required',$noticeTitle,$noticeMessage,$noticeData);
+                }
+            } elseif ($nextRole !== '') {
+                $notifications->notifyRole($this->companyId($request),[$nextRole],'approval_required',$noticeTitle,$noticeMessage,$noticeData);
+            }
 
             return redirect()->route('approvals.show', $approval)->with(
                 'status',
