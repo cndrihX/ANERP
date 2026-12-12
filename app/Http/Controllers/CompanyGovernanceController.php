@@ -410,11 +410,23 @@ final class CompanyGovernanceController extends Controller
 
         $employee = DB::table('employees')->where('company_id', $companyId)->where('id', $row->employee_id)->first();
         abort_unless($employee, 404);
-        if ($row->target_user_id) {
-            $pendingApprovals = DB::table('approval_requests')->where('company_id', $companyId)
-                ->where('initiator_user_id', $row->target_user_id)->where('status', 'pending')->exists();
-            abort_if($pendingApprovals && empty($data['reassigned_to']), 409,
-                'This employee has pending approval workflow responsibilities. Assign another active employee before proceeding.');
+        $responsibilityRole = $row->target_user_id
+            ? DB::table('company_user')->where('company_id', $companyId)->where('user_id', $row->target_user_id)
+                ->where('is_active', true)->value('role_code')
+            : null;
+        $pendingApprovals = $row->target_user_id && DB::table('approval_requests')->where('company_id', $companyId)
+            ->where('initiator_user_id', $row->target_user_id)->where('status', 'pending')->exists();
+        $pendingRoleApprovals = $responsibilityRole && DB::table('approval_requests')->where('company_id', $companyId)
+            ->where('status', 'pending')
+            ->whereRaw('approver_role_codes @> ?::jsonb', [json_encode([$responsibilityRole])])->exists();
+        $needsReassignment = (bool) ($pendingApprovals || $pendingRoleApprovals);
+        abort_if($needsReassignment && empty($data['reassigned_to']), 409,
+            'This employee has pending approval responsibilities. Assign another active employee before proceeding.');
+        if ($needsReassignment) {
+            $replacementRole = DB::table('company_user')->where('company_id', $companyId)
+                ->where('user_id', $data['reassigned_to'])->where('is_active', true)->value('role_code');
+            abort_unless($replacementRole === $responsibilityRole, 422,
+                'The replacement employee must hold the same approval role so pending approvals remain actionable.');
         }
 
         // The verified full-database snapshot protects payroll, audit, ledger,
@@ -433,7 +445,7 @@ final class CompanyGovernanceController extends Controller
                 'status' => 'executed', 'approved_by' => $request->user()->id,
                 'reassigned_to' => $data['reassigned_to'] ?? null,
                 'backup_filename' => $backup['filename'], 'backup_sha256' => hash_file('sha256', $backup['path']),
-                'backup_record_counts' => json_encode(['full_database_backup' => true]),
+                'backup_record_counts' => json_encode(['full_database_backup' => true, 'approval_responsibility_role' => $responsibilityRole]),
                 'decision_note' => $data['decision_note'] ?? 'Approved; employee deactivated and historical records retained.',
                 'approved_at' => now(), 'executed_at' => now(), 'updated_at' => now(),
             ]);
