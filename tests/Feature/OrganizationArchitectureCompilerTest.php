@@ -89,6 +89,7 @@ final class OrganizationArchitectureCompilerTest extends TestCase
             'edges'=>[['source'=>'company','target'=>'warehouse','type'=>'CONTAINS']],
         ];
         $graph = $this->withCompanyHeadquarters($graph);
+        $graph = $this->withCompanyHeadquarters($graph);
         $this->expectException(\Illuminate\Validation\ValidationException::class);
         $service->publish((int)$company->id,(int)$owner->id,(int)$state['revision'],$graph);
     }
@@ -162,6 +163,7 @@ final class OrganizationArchitectureCompilerTest extends TestCase
             'edges'=>[],
         ];
         try {
+            $graph = $this->withCompanyHeadquarters($graph);
             $service->publish((int)$company->id,(int)$owner->id,(int)$state['revision'],$graph);
             self::fail('Expected protected permission override to be rejected.');
         } catch (\Illuminate\Validation\ValidationException) {
