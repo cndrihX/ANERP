@@ -156,6 +156,20 @@ final class CompanyRoleService
     }
 
     /**
+     * A user with concurrent company roles may delegate a target profile only
+     * when its complete permission set is covered by the union of their active
+     * role permissions. The caller must supply already scope-filtered roles.
+     */
+    public static function canDelegateRoleForRoles(int $companyId, array $actorRoleCodes, string $targetRoleCode): bool
+    {
+        $actor = self::effectivePermissionsForRoles($companyId, $actorRoleCodes);
+        if (in_array('*', $actor, true)) return true;
+
+        $target = self::effectivePermissions($companyId, $targetRoleCode);
+        return array_diff($target, $actor) === [];
+    }
+
+    /**
      * A manager may only assign a role whose entire permission set is a subset
      * of their own. Owners/admins inherit '*' and can delegate every profile.
      */
