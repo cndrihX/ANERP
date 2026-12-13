@@ -140,7 +140,7 @@ final class OrgGraphValidator
                 if (!in_array(($source['type'] ?? ''), $allowed, true) || !in_array(($target['type'] ?? ''), $allowed, true)) {
                     $errors[] = ['code'=>'ESCALATION_ENDPOINT','path'=>"edges.$index",'message'=>'ESCALATES_TO must connect a role, department, employee or user node.'];
                 }
-                if (isset($edgeData['after_minutes']) && (!is_numeric($edge['data']['after_minutes']) || (int) $edge['data']['after_minutes'] < 0)) {
+                if (isset($edgeData['after_minutes']) && (!is_numeric($edgeData['after_minutes']) || (int) $edgeData['after_minutes'] < 0)) {
                     $errors[] = ['code'=>'ESCALATION_DELAY','path'=>"edges.$index",'message'=>'Escalation delay must be a non-negative number of minutes.'];
                 }
                 $escalations[$edge['source']][] = $edge['target'];
@@ -155,7 +155,7 @@ final class OrgGraphValidator
                     && (int) $source['entity_id'] === (int) $target['entity_id']) {
                     $errors[] = ['code'=>'TRANSFER_ROUTE_SELF','path'=>"edges.$index",'message'=>'A warehouse cannot transfer stock to itself.'];
                 }
-                if (isset($edgeData['estimated_days']) && (!is_numeric($edge['data']['estimated_days']) || (int) $edge['data']['estimated_days'] < 0)) {
+                if (isset($edgeData['estimated_days']) && (!is_numeric($edgeData['estimated_days']) || (int) $edgeData['estimated_days'] < 0)) {
                     $errors[] = ['code'=>'TRANSFER_ROUTE_DAYS','path'=>"edges.$index",'message'=>'Estimated transfer days must be a non-negative number.'];
                 }
             }
@@ -285,7 +285,7 @@ final class OrgGraphValidator
                 if (($target['type'] ?? '') === 'role') {
                     $roleCode = strtolower(trim((string) ($targetData['role_code'] ?? $targetData['code'] ?? '')));
                     if ($roleCode !== '') $desiredRoles[] = $roleCode;
-                    if ((bool) ($edge['data']['is_primary'] ?? false)) $primaryRoleCount++;
+                    if ((bool) ($edgeData['is_primary'] ?? false)) $primaryRoleCount++;
                 } elseif (in_array(($target['type'] ?? ''), ['department', 'sub_department'], true)) {
                     $departmentCode = strtoupper(trim((string) ($targetData['code'] ?? $target['code'] ?? '')));
                     $departmentId = $target['entity_id'] ?? null;
@@ -388,10 +388,11 @@ final class OrgGraphValidator
             if (($node['type'] ?? '') === 'employee' && empty($node['entity_id'])) {
                 $warnings[] = ['code'=>'UNLINKED_EMPLOYEE','node'=>$node['id'],'message'=>'Employee node must be linked to an existing HR employee before publishing.'];
             }
-            if (in_array(($node['type'] ?? ''), ['department','sub_department'], true) && empty($node['data']['code'] ?? $node['code'] ?? null)) {
+            $nodeData = is_array($node['data'] ?? null) ? $node['data'] : [];
+            if (in_array(($node['type'] ?? ''), ['department','sub_department'], true) && empty($nodeData['code'] ?? $node['code'] ?? null)) {
                 $errors[] = ['code'=>'DEPARTMENT_CODE','node'=>$node['id'] ?? null,'message'=>'Department nodes require a stable code.'];
             }
-            if (($node['type'] ?? '') === 'cost_center' && empty($node['data']['code'] ?? $node['code'] ?? null)) {
+            if (($node['type'] ?? '') === 'cost_center' && empty($nodeData['code'] ?? $node['code'] ?? null)) {
                 $errors[] = ['code'=>'COST_CENTER_CODE','node'=>$node['id'] ?? null,'message'=>'Cost centre nodes require a stable code.'];
             }
         }
