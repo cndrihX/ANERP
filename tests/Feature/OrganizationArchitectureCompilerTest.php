@@ -238,8 +238,35 @@ final class OrganizationArchitectureCompilerTest extends TestCase
         $diff = $service->reverseDiff((int) $company->id, (int) $v1['version_id'], (int) $v2['version_id']);
         self::assertSame((int) $v1['version_id'], $diff['to_version_id']);
 
-        $restored = $service->restoreVersion((int) $company->id, (int) $owner->id, (int) $v1['version_id']);
+        $restorePreview = $service->previewRestore((int) $company->id, (int) $v1['version_id']);
+        $removedOnRestore = $restorePreview['plan']['nodes']['removed'] ?? [];
+        self::assertCount(1, $removedOnRestore);
+        self::assertSame('dept_fin', $removedOnRestore[0]['node_id']);
+        self::assertContains('deactivate', $removedOnRestore[0]['available_actions']);
+
+        try {
+            $service->restoreVersion((int) $company->id, (int) $owner->id, (int) $v1['version_id']);
+            self::fail('Snapshot restore must require an explicit decision for records absent from the restored graph.');
+        } catch (\\Illuminate\\Validation\\ValidationException $exception) {
+            self::assertArrayHasKey('removal_decisions', $exception->errors());
+        }
+
+        $restored = $service->restoreVersion(
+            (int) $company->id,
+            (int) $owner->id,
+            (int) $v1['version_id'],
+            [['node_id' => 'dept_fin', 'action' => 'deactivate']]
+        );
         self::assertGreaterThan((int) $v2['version_number'], (int) $restored['version_number']);
+        $this->assertDatabaseHas('company_departments', [
+            'company_id' => $company->id,
+            'code' => 'FIN',
+            'is_active' => false,
+        ]);
+        $this->assertDatabaseHas('company_departments', [
+            'id' => DB::table('company_departments')->where('company_id', $company->id)->where('code', 'FIN')->value('id'),
+            'is_active' => false,
+        ]);
         $this->assertDatabaseHas('company_org_architecture_versions', [
             'id' => $v1['version_id'],
             'version_number' => $v1['version_number'],
