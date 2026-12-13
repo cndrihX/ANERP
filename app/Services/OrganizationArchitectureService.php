@@ -569,13 +569,62 @@ final class OrganizationArchitectureService
 
     private function starterGraph(int $companyId): array
     {
-        $company=DB::table('companies')->where('id',$companyId)->first();
-        $nodes=[['id'=>'company-'.$companyId,'type'=>'company','label'=>$company?->name ?? 'Company','position'=>['x'=>360,'y'=>60],'data'=>[]]];
-        foreach(DB::table('branches')->where('company_id',$companyId)->where('is_active',true)->get() as $i=>$branch) {
-            $nodes[]=['id'=>'branch-'.$branch->id,'type'=>'branch','entity_id'=>$branch->id,'label'=>$branch->name,'position'=>['x'=>100+($i*300),'y'=>230],'data'=>['code'=>$branch->code]];
+        $company = DB::table('companies')->where('id', $companyId)->first();
+        $rootId = 'company-' . $companyId;
+        $nodes = [[
+            'id' => $rootId,
+            'type' => 'company',
+            'label' => $company?->name ?? 'Company',
+            'position' => ['x' => 520, 'y' => 55],
+            'data' => [],
+        ]];
+
+        $sites = DB::table('branches')
+            ->where('company_id', $companyId)
+            ->where('is_active', true)
+            ->orderBy('site_type')
+            ->orderBy('name')
+            ->get();
+        $hasHeadquarters = false;
+        foreach ($sites as $index => $site) {
+            $type = match ((string) ($site->site_type ?? 'branch')) {
+                'headquarters' => 'headquarters',
+                'retail_store' => 'retail_store',
+                default => 'branch',
+            };
+            if ($type === 'headquarters') $hasHeadquarters = true;
+            $nodes[] = [
+                'id' => 'site-' . $site->id,
+                'type' => $type,
+                'entity_id' => (int) $site->id,
+                'label' => (string) $site->name,
+                'position' => ['x' => 150 + (($index % 4) * 280), 'y' => 230 + (intdiv($index, 4) * 170)],
+                'data' => ['code' => (string) $site->code, 'name' => (string) $site->name],
+            ];
         }
-        $edges=[];
-        foreach($nodes as $node) if($node['type']==='branch') $edges[]=['id'=>'edge-'.$node['id'],'source'=>'company-'.$companyId,'target'=>$node['id'],'type'=>'CONTAINS'];
-        return ['schema_version'=>1,'nodes'=>$nodes,'edges'=>$edges];
+
+        if (!$hasHeadquarters) {
+            $nodes[] = [
+                'id' => 'headquarters-' . $companyId,
+                'type' => 'headquarters',
+                'label' => 'Headquarters',
+                'position' => ['x' => 520, 'y' => 230],
+                'data' => ['code' => 'HQ', 'name' => 'Headquarters'],
+            ];
+        }
+
+        $edges = [];
+        foreach ($nodes as $node) {
+            if (in_array($node['type'], ['headquarters', 'branch', 'retail_store'], true)) {
+                $edges[] = [
+                    'id' => 'edge-' . $node['id'],
+                    'source' => $rootId,
+                    'target' => $node['id'],
+                    'type' => 'CONTAINS',
+                ];
+            }
+        }
+
+        return ['schema_version' => 1, 'nodes' => $nodes, 'edges' => $edges];
     }
 }
