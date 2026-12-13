@@ -223,6 +223,7 @@ final class OrganizationArchitecturePlanService
         return [
             'type' => $type,
             'table' => $table,
+            'company_id' => $companyId,
             'id' => $recordId,
             'code' => (string) ($row->code ?? $row->role_code ?? $recordId),
             'name' => $userName,
