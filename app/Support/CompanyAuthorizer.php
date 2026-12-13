@@ -124,6 +124,12 @@ class CompanyAuthorizer
         return in_array($roleCode, self::activeRoleCodes($request), true);
     }
 
+    /** @param list<string> $roleCodes */
+    public static function hasAnyRole(Request $request, array $roleCodes): bool
+    {
+        return array_intersect(self::activeRoleCodes($request), $roleCodes) !== [];
+    }
+
     public static function hasPermission(Request $request, string $permission): bool
     {
         $user = $request->user();
