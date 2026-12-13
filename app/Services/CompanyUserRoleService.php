@@ -128,6 +128,7 @@ final class CompanyUserRoleService
             'branch_id' => $branchId,
             'is_primary' => $makePrimary,
             'is_active' => true,
+            'org_graph_managed' => true,
             'assigned_by' => $actorUserId,
             'updated_at' => now(),
         ];
