@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Supplies transaction/session-local tenant context to PostgreSQL RLS policies.
+ * Supplies authenticated user and selected tenant context to PostgreSQL RLS.
  * Laravel authorization remains authoritative; non-PostgreSQL drivers are no-op.
  */
 final class CompanyRlsContext
@@ -16,47 +16,93 @@ final class CompanyRlsContext
     public function handle(Request $request, Closure $next): Response
     {
         $connection = DB::connection();
-        if ($connection->getDriverName() !== 'pgsql' || !$request->user()) {
+        $user = $request->user();
+
+        if ($connection->getDriverName() !== 'pgsql' || !$user) {
             return $next($request);
         }
 
-        // company_user and companies are intentionally outside RLS so this
-        // bootstrap lookup can establish the tenant before scoped queries run.
-        $memberships = DB::table('company_user')
-            ->join('companies', 'companies.id', '=', 'company_user.company_id')
-            ->where('company_user.user_id', $request->user()->id)
-            ->where('company_user.is_active', true)
-            ->where('companies.is_active', true)
-            ->get([
-                'company_user.company_id',
-                'company_user.branch_id',
-            ]);
-
-        $selectedCompanyId = (int) $request->session()->get('active_company_id', 0);
-        $membership = $selectedCompanyId > 0
-            ? $memberships->firstWhere('company_id', $selectedCompanyId)
-            : ($memberships->count() === 1 ? $memberships->first() : null);
-
-        if (!$membership) {
-            return $next($request);
-        }
-
-        $connection->selectOne(
-            "SELECT set_config('anerp.company_id', ?, false)",
-            [(string) $membership->company_id]
-        );
-        $connection->selectOne(
-            "SELECT set_config('anerp.branch_id', ?, false)",
-            [$membership->branch_id === null ? '' : (string) $membership->branch_id]
-        );
-
+        $this->setContext((int) $user->id, null, null);
         try {
+            // The user-scoped company_user policy permits the authenticated
+            // account to discover its own active company memberships. Once a
+            // company is selected, the active company/branch policy applies.
+            $memberships = DB::table('company_user')
+                ->join('companies', 'companies.id', '=', 'company_user.company_id')
+                ->where('company_user.user_id', $user->id)
+                ->where('company_user.is_active', true)
+                ->where('companies.is_active', true)
+                ->get([
+                    'company_user.company_id',
+                    'company_user.branch_id',
+                ]);
+
+            $selectedCompanyId = (int) $request->session()->get('active_company_id', 0);
+            $membership = $selectedCompanyId > 0
+                ? $memberships->firstWhere('company_id', $selectedCompanyId)
+                : ($memberships->count() === 1 ? $memberships->first() : null);
+
+            if ($membership) {
+                $this->setContext(
+                    (int) $user->id,
+                    (int) $membership->company_id,
+                    $membership->branch_id === null ? null : (int) $membership->branch_id
+                );
+            }
+
             return $next($request);
         } finally {
-            // A pooled/reused connection must never inherit the prior request's
-            // tenant. Empty GUCs make every company policy fail closed.
-            $connection->selectOne("SELECT set_config('anerp.company_id', '', false)");
-            $connection->selectOne("SELECT set_config('anerp.branch_id', '', false)");
+            $this->clearContext();
         }
+    }
+
+    /**
+     * Run tenant-aware work from a queue/console process on the current DB
+     * connection. Call this around a single tenant's unit of work; do not
+     * reuse the connection between tenants without clearing context.
+     */
+    public function runForCompany(
+        int $companyId,
+        ?int $branchId,
+        callable $callback,
+        ?int $userId = null
+    ): mixed {
+        $connection = DB::connection();
+        if ($connection->getDriverName() !== 'pgsql') {
+            return $callback();
+        }
+
+        $this->setContext($userId, $companyId, $branchId);
+        try {
+            return $callback();
+        } finally {
+            $this->clearContext();
+        }
+    }
+
+    private function setContext(?int $userId, ?int $companyId, ?int $branchId): void
+    {
+        $connection = DB::connection();
+        if ($connection->getDriverName() !== 'pgsql') return;
+
+        $connection->selectOne("SELECT set_config('anerp.user_id', ?, false)", [
+            $userId === null ? '' : (string) $userId,
+        ]);
+        $connection->selectOne("SELECT set_config('anerp.company_id', ?, false)", [
+            $companyId === null ? '' : (string) $companyId,
+        ]);
+        $connection->selectOne("SELECT set_config('anerp.branch_id', ?, false)", [
+            $branchId === null ? '' : (string) $branchId,
+        ]);
+    }
+
+    private function clearContext(): void
+    {
+        $connection = DB::connection();
+        if ($connection->getDriverName() !== 'pgsql') return;
+
+        $connection->selectOne("SELECT set_config('anerp.user_id', '', false)");
+        $connection->selectOne("SELECT set_config('anerp.company_id', '', false)");
+        $connection->selectOne("SELECT set_config('anerp.branch_id', '', false)");
     }
 }
