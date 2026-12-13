@@ -15,6 +15,7 @@ final class OrganizationWorkflowCompilerTest extends TestCase
     public function test_reporting_escalation_transfer_and_ordered_approval_edges_compile_to_live_records(): void
     {
         $company = Company::create(['name' => 'Workflow Compiler Company', 'is_active' => true]);
+        $actor = User::create(['name' => 'Publisher', 'email' => 'publisher-' . uniqid() . '@example.test', 'password' => 'test-password']);
         $branchId = (int) DB::table('branches')->insertGetId([
             'company_id' => $company->id,
             'code' => 'HQ',
@@ -84,7 +85,7 @@ final class OrganizationWorkflowCompilerTest extends TestCase
             ],
         ];
 
-        $result = app(OrganizationWorkflowCompiler::class)->compile((int) $company->id, 1, $graph);
+        $result = app(OrganizationWorkflowCompiler::class)->compile((int) $company->id, (int) $actor->id, $graph);
 
         self::assertSame(1, $result['reporting_lines']);
         self::assertSame(1, $result['escalation_routes']);
@@ -125,6 +126,7 @@ final class OrganizationWorkflowCompilerTest extends TestCase
     public function test_transfer_compiler_rejects_cross_company_or_non_warehouse_endpoints(): void
     {
         $company = Company::create(['name' => 'Transfer Safety Company', 'is_active' => true]);
+        $actor = User::create(['name' => 'Publisher', 'email' => 'publisher-' . uniqid() . '@example.test', 'password' => 'test-password']);
         $other = Company::create(['name' => 'Other Company', 'is_active' => true]);
         $foreignWarehouse = (int) DB::table('warehouses')->insertGetId([
             'company_id' => $other->id, 'code' => 'FOREIGN-WH', 'name' => 'Foreign Warehouse',
@@ -143,7 +145,7 @@ final class OrganizationWorkflowCompilerTest extends TestCase
         ];
 
         try {
-            app(OrganizationWorkflowCompiler::class)->compile((int) $company->id, 1, $graph);
+            app(OrganizationWorkflowCompiler::class)->compile((int) $company->id, (int) $actor->id, $graph);
             self::fail('Expected a cross-company warehouse route to be rejected.');
         } catch (\Illuminate\Validation\ValidationException) {
             self::assertDatabaseMissing('company_branch_transfer_routes', [
