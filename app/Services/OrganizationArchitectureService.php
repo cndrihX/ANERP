@@ -13,17 +13,118 @@ final class OrganizationArchitectureService
 
     public function load(int $companyId): array
     {
-        $row = DB::table('company_org_architectures')->where('company_id',$companyId)->first();
+        $row = DB::table('company_org_architectures')->where('company_id', $companyId)->first();
         if (!$row) {
             $graph = $this->starterGraph($companyId);
             DB::table('company_org_architectures')->insert([
-                'company_id'=>$companyId,'draft_graph'=>json_encode($graph,JSON_THROW_ON_ERROR),
-                'revision'=>1,'created_at'=>now(),'updated_at'=>now(),
+                'company_id' => $companyId,
+                'draft_graph' => json_encode($graph, JSON_THROW_ON_ERROR),
+                'revision' => 1,
+                'created_at' => now(),
+                'updated_at' => now(),
             ]);
-            return ['graph'=>$graph,'revision'=>1,'published_version_id'=>null];
+            return ['graph' => $graph, 'revision' => 1, 'published_version_id' => null];
         }
-        return ['graph'=>is_array($row->draft_graph) ? $row->draft_graph : (json_decode((string)$row->draft_graph,true) ?: []),
-            'revision'=>(int)$row->revision,'published_version_id'=>$row->published_version_id];
+
+        $graph = is_array($row->draft_graph)
+            ? $row->draft_graph
+            : (json_decode((string) $row->draft_graph, true) ?: []);
+        $graph = $this->upgradeLegacyGraph($companyId, $graph);
+        $revision = (int) $row->revision;
+        if ($graph !== (is_array($row->draft_graph) ? $row->draft_graph : (json_decode((string) $row->draft_graph, true) ?: []))) {
+            $revision++;
+            DB::table('company_org_architectures')->where('id', $row->id)->update([
+                'draft_graph' => json_encode($graph, JSON_THROW_ON_ERROR),
+                'revision' => $revision,
+                'updated_at' => now(),
+            ]);
+        }
+
+        return [
+            'graph' => $graph,
+            'revision' => $revision,
+            'published_version_id' => $row->published_version_id,
+        ];
+    }
+
+    private function upgradeLegacyGraph(int $companyId, array $graph): array
+    {
+        $graph['schema_version'] = (int) ($graph['schema_version'] ?? 1);
+        $graph['nodes'] = is_array($graph['nodes'] ?? null) ? $graph['nodes'] : [];
+        $graph['edges'] = is_array($graph['edges'] ?? null) ? $graph['edges'] : [];
+
+        $company = DB::table('companies')->where('id', $companyId)->first();
+        $root = null;
+        foreach ($graph['nodes'] as $node) {
+            if (($node['type'] ?? '') === 'company') {
+                $root = $node;
+                break;
+            }
+        }
+        if (!$root) {
+            $root = [
+                'id' => 'company-' . $companyId,
+                'type' => 'company',
+                'label' => $company?->name ?? 'Company',
+                'position' => ['x' => 520, 'y' => 55],
+                'data' => [],
+            ];
+            $graph['nodes'][] = $root;
+        }
+
+        $headquarters = null;
+        foreach ($graph['nodes'] as &$node) {
+            if (($node['type'] ?? '') === 'headquarters') {
+                $headquarters = $node;
+                break;
+            }
+            if (($node['type'] ?? '') === 'branch'
+                && strtoupper((string) ($node['data']['code'] ?? $node['code'] ?? '')) === 'HQ') {
+                $node['type'] = 'headquarters';
+                $headquarters = $node;
+                break;
+            }
+        }
+        unset($node);
+
+        if (!$headquarters) {
+            $usedCodes = [];
+            foreach ($graph['nodes'] as $node) {
+                $code = strtoupper((string) ($node['data']['code'] ?? $node['code'] ?? ''));
+                if ($code !== '') $usedCodes[] = $code;
+            }
+            $hqCode = in_array('HQ', $usedCodes, true) ? 'HEADQUARTERS' : 'HQ';
+            $headquarters = [
+                'id' => 'headquarters-' . $companyId,
+                'type' => 'headquarters',
+                'label' => 'Headquarters',
+                'position' => ['x' => 520, 'y' => 230],
+                'data' => ['code' => $hqCode, 'name' => 'Headquarters'],
+            ];
+            $graph['nodes'][] = $headquarters;
+        }
+
+        $rootId = (string) $root['id'];
+        $headquartersId = (string) $headquarters['id'];
+        $hasHeadquartersEdge = false;
+        foreach ($graph['edges'] as $edge) {
+            if (($edge['type'] ?? '') === 'CONTAINS'
+                && (string) ($edge['source'] ?? '') === $rootId
+                && (string) ($edge['target'] ?? '') === $headquartersId) {
+                $hasHeadquartersEdge = true;
+                break;
+            }
+        }
+        if (!$hasHeadquartersEdge) {
+            $graph['edges'][] = [
+                'id' => 'edge-' . $headquartersId,
+                'source' => $rootId,
+                'target' => $headquartersId,
+                'type' => 'CONTAINS',
+            ];
+        }
+
+        return $graph;
     }
 
     public function saveDraft(int $companyId, int $userId, int $revision, array $graph): array
@@ -606,7 +707,7 @@ final class OrganizationArchitectureService
             $type = match ((string) ($site->site_type ?? 'branch')) {
                 'headquarters' => 'headquarters',
                 'retail_store' => 'retail_store',
-                default => 'branch',
+                default => strtoupper((string) $site->code) === 'HQ' ? 'headquarters' : 'branch',
             };
             if ($type === 'headquarters') $hasHeadquarters = true;
             $nodes[] = [
@@ -620,12 +721,13 @@ final class OrganizationArchitectureService
         }
 
         if (!$hasHeadquarters) {
+            $usedCodes = $sites->pluck('code')->map(static fn ($code): string => strtoupper((string) $code))->all();
             $nodes[] = [
                 'id' => 'headquarters-' . $companyId,
                 'type' => 'headquarters',
                 'label' => 'Headquarters',
                 'position' => ['x' => 520, 'y' => 230],
-                'data' => ['code' => 'HQ', 'name' => 'Headquarters'],
+                'data' => ['code' => in_array('HQ', $usedCodes, true) ? 'HEADQUARTERS' : 'HQ', 'name' => 'Headquarters'],
             ];
         }
 
