@@ -13,11 +13,15 @@ $industries = [
     'blank_canvas' => ['Blank Canvas', ['company', 'headquarters'], [], []],
 ];
 
-$sizes = ['small' => 'Small', 'medium' => 'Medium', 'large' => 'Large'];
+$sizes = [
+    'small' => ['label' => 'Small', 'min' => 1, 'max' => 14],
+    'medium' => ['label' => 'Medium', 'min' => 15, 'max' => 150],
+    'large' => ['label' => 'Large', 'min' => 151, 'max' => null],
+];
 $catalogue = [];
 
 foreach ($industries as $industry => [$label, $nodeTypes, $departments, $modules]) {
-    foreach ($sizes as $size => $sizeLabel) {
+    foreach ($sizes as $size => $sizeDefinition) {\n        $sizeLabel = $sizeDefinition['label'];
         $code = strtoupper($industry . '_' . $size);
         $nodes = [
             ['id' => 'company', 'type' => 'company', 'label' => 'Company', 'data' => []],
