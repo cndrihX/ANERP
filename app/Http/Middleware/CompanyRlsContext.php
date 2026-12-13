@@ -24,9 +24,14 @@ final class CompanyRlsContext
 
         $this->setContext((int) $user->id, null, null);
         try {
-            // The user-scoped company_user policy permits the authenticated
-            // account to discover its own active company memberships. Once a
-            // company is selected, the active company/branch policy applies.
+            // companies and company_user are deliberate bootstrap-table
+            // exemptions from RLS: an authenticated user must discover active
+            // memberships before a company GUC is available, and the company
+            // directory is needed to resolve tenant selection/invitations.
+            // This lookup is still constrained to this user, active membership
+            // and active company. EnsureCompanyAccess and CompanyAuthorizer
+            // remain authoritative; tenant RLS scopes ERP tables after this
+            // selected company/branch context has been installed.
             $memberships = DB::table('company_user')
                 ->join('companies', 'companies.id', '=', 'company_user.company_id')
                 ->where('company_user.user_id', $user->id)
