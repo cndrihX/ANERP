@@ -26,6 +26,14 @@ if (app) {
         );
     };
 
+    function invalidatePreview() {
+        lastPreview = null;
+        removalDecisions = new Map();
+        const publish = el('publishGraph');
+        publish.disabled = true;
+        publish.classList.add('opacity-50');
+    }
+
     async function post(url, payload) {
         const response = await fetch(url, {
             method: 'POST',
@@ -223,12 +231,6 @@ if (app) {
     function openScope(nodeId) {
         const node = byId(nodeId);
         if (!node) return;
-        const childIds = outgoingContains(nodeId);
-        const assigned = graph.edges.some((edge) => edge.type === 'ASSIGNED_TO' && edge.target === nodeId);
-        if (childIds.length === 0 && !assigned) {
-            status('This node has no nested structure yet. Add child nodes or connect employees and roles.');
-            return;
-        }
         scopeStack.push(currentScopeId);
         currentScopeId = nodeId;
         selected = [];
@@ -279,6 +281,7 @@ if (app) {
         el('branchScope').value = node ? String(dataOf(node).branch_id ?? '') : '';
         el('nodeInspector').classList.toggle('opacity-50', !node);
         el('nodeInspector').querySelectorAll('input,textarea,button').forEach((control) => { control.disabled = !node; });
+        el('deleteNode').disabled = !node;
     }
 
     function applyInspector() {
@@ -306,6 +309,7 @@ if (app) {
         }
         if (el('approvalLimit').value !== '') data.amount_limit = Number(el('approvalLimit').value);
         else delete data.amount_limit;
+        invalidatePreview();
         renderCanvas();
         status('Node details updated in the draft. Save the draft to persist these changes.');
     }
@@ -365,6 +369,7 @@ if (app) {
             if (entityId && /^\d+$/.test(entityId)) node.entity_id = Number(entityId);
         }
         graph.nodes.push(node);
+        invalidatePreview();
         if (parent && ['headquarters', 'branch', 'retail_store', 'warehouse', 'department', 'sub_department', 'cost_center', 'role'].includes(type)) {
             graph.edges.push({ id: idFor('edge'), source: parent.id, target: node.id, type: 'CONTAINS' });
         } else if (parent && type === 'employee' && ['department', 'sub_department'].includes(parent.type)) {
@@ -403,6 +408,7 @@ if (app) {
             data.after_minutes = Number(el('escalationDelay').value || 0);
         }
         graph.edges.push({ id: idFor('edge'), source: source.id, target: target.id, type, data });
+        invalidatePreview();
         selectNode(target.id);
         status(type.replaceAll('_', ' ') + ' relationship added to the draft.');
     }
@@ -416,7 +422,7 @@ if (app) {
             scopeStack = [];
         }
         selected = [];
-        lastPreview = null;
+        invalidatePreview();
         syncInspector();
         renderCanvas();
         status('Node removed from the draft only. Existing ERP records are not deleted; preview their dependency and deactivation/reassignment proposal before publishing.');
@@ -431,6 +437,7 @@ if (app) {
         const target = userNode ?? { id: idFor('user'), type: 'user', entity_id: Number(id), label: 'User ' + id, data: { user_id: Number(id) } };
         if (!userNode) graph.nodes.push(target);
         graph.edges.push({ id: idFor('edge'), source: employee.id, target: target.id, type: 'ASSIGNED_TO' });
+        invalidatePreview();
         renderCanvas();
         status('Employee-to-user link added. The user must already belong to the active company.');
     }
@@ -444,6 +451,7 @@ if (app) {
             const permissions = JSON.parse(raw);
             if (!Array.isArray(permissions) || !permissions.every((item) => typeof item === 'string')) throw new Error();
             dataOf(node).permissions = permissions;
+            invalidatePreview();
             syncInspector();
             status('Permission list updated in the draft. The compiler will reject unknown or protected grants.');
         } catch {
@@ -462,6 +470,7 @@ if (app) {
             return;
         }
         dataOf(node).amount_limit = amount;
+        invalidatePreview();
         syncInspector();
         status('Approval limit stored on the node. Connect it with an APPROVAL_ROUTE to select its module/action scope.');
     }
@@ -561,7 +570,9 @@ if (app) {
                     });
                     action.addEventListener('change', () => {
                         const decision = { node_id: item.node_id, action: action.value };
-                        if (action.value === 'reassign') {
+                        if (!action.value) {
+                            removalDecisions.delete(item.node_id);
+                        } else if (action.value === 'reassign') {
                             targetSelect.classList.remove('hidden');
                         } else {
                             targetSelect.classList.add('hidden');
@@ -574,7 +585,7 @@ if (app) {
                     targetPlaceholder.value = '';
                     targetPlaceholder.textContent = 'Select replacement node';
                     targetSelect.appendChild(targetPlaceholder);
-                    const matching = (plan._next_nodes ?? []).filter((node) => {
+                    const matching = (plan.reassignable_targets ?? []).filter((node) => {
                         const sourceNodeType = item.type;
                         const sourceFamily = ['branch', 'headquarters', 'retail_store'].includes(sourceNodeType) ? 'branches' : sourceNodeType === 'sub_department' ? 'company_departments' : sourceNodeType;
                         const targetFamily = ['branch', 'headquarters', 'retail_store'].includes(node.type) ? 'branches' : node.type === 'sub_department' ? 'company_departments' : node.type;
@@ -625,7 +636,7 @@ if (app) {
     }
 
     async function publishGraph() {
-        if (!lastPreview) {
+        if (!lastPreview || !lastPreview.validation?.valid) {
             const preview = await previewGraph();
             if (!preview || !preview.validation?.valid) return;
         }
@@ -684,6 +695,7 @@ if (app) {
             data: { estimated_days: Math.max(0, Number(el('transferDays').value || 0)) },
         });
         el('transferDialog').close();
+        invalidatePreview();
         renderCanvas();
         status('Warehouse transfer route added. The branch-to-branch shortcut explicitly selected both warehouses.');
     }
