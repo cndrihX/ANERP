@@ -41,6 +41,7 @@ final class OrganizationArchitecturePlanService
                 'label' => $node['label'] ?? $record['name'],
                 'record_id' => $record['id'],
                 'record_code' => $record['code'],
+                '_table' => $record['table'],
                 'dependencies' => $dependencies,
                 'available_actions' => $actions,
                 'decision_required' => true,
@@ -60,6 +61,7 @@ final class OrganizationArchitecturePlanService
             'requires_explicit_removal_decisions' => $removed !== [],
             'historical_records_preserved' => true,
             '_next_nodes' => array_values($nextNodes),
+            'reassignable_targets' => array_values(array_filter($nextNodes, fn (array $node): bool => $this->resolveRecord($companyId, $node) !== null)),
         ];
     }
 
@@ -207,6 +209,7 @@ final class OrganizationArchitecturePlanService
             if ($code === '') return null;
             $query->where($table === 'company_roles' ? 'role_code' : 'code', $table === 'company_roles' ? strtolower($code) : strtoupper($code));
         }
+        if (Schema::hasColumn($table, 'is_active')) $query->where('is_active', true);
         $row = $query->first();
         if (!$row) return null;
         return [
