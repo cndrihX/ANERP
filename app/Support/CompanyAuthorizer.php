@@ -110,7 +110,12 @@ class CompanyAuthorizer
 
         $fallback = (string) ($membership->pivot->role_code ?? '');
         $codes = app(\App\Services\CompanyUserRoleService::class)
-            ->roleCodes($companyId, (int) $request->user()->id, $fallback);
+            ->roleCodes(
+                $companyId,
+                (int) $request->user()->id,
+                $fallback,
+                $membership->pivot->branch_id === null ? null : (int) $membership->pivot->branch_id
+            );
 
         // Owner/Admin elevation is only available through the legacy primary
         // role. A secondary assignment can never grant global administration.
