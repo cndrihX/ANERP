@@ -234,7 +234,7 @@ class PayrollController extends Controller
                 'pay_frequency' => $data['pay_frequency'],
                 'run_type' => $runType,
                 'regular_period_key' => $runType === 'regular' ? 'regular' : null,
-                'statutory_rule_version => PngPayrollCalculator::VERSION,
+                'statutory_rule_version' => PngPayrollCalculator::VERSION,
             ]);
 
             foreach ($employees as $employee) {
