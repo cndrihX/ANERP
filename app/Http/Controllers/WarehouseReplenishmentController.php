@@ -128,7 +128,7 @@ class WarehouseReplenishmentController extends Controller
                 $incoming = (float) DB::table('purchase_order_lines')->join('purchase_orders', 'purchase_orders.id', '=', 'purchase_order_lines.purchase_order_id')
                     ->where('purchase_orders.company_id', $companyId)->where('purchase_orders.warehouse_id', $warehouse->id)
                     ->where('purchase_order_lines.product_id', $product->id)->whereIn('purchase_orders.status', ['submitted', 'approved', 'partially_received'])
-                    ->selectRaw('COALESCE(SUM(GREATEST(quantity_ordered - quantity_received, 0)), 0) as outstanding')->value('outstanding');
+                    ->selectRaw('COALESCE(SUM(CASE WHEN quantity_ordered > quantity_received THEN quantity_ordered - quantity_received ELSE 0 END), 0) as outstanding')->value('outstanding');
                 $projected = round($onHand - $reserved + $incoming, 3);
                 $suggested = $projected <= (float) $level->reorder_point
                     ? max(0, round((float) $level->maximum_stock - $projected, 3))
@@ -217,7 +217,7 @@ class WarehouseReplenishmentController extends Controller
                     ->where('purchase_orders.warehouse_id', $destination->id)
                     ->where('purchase_order_lines.product_id', $product->id)
                     ->whereIn('purchase_orders.status', ['submitted', 'approved', 'partially_received'])
-                    ->selectRaw('COALESCE(SUM(GREATEST(quantity_ordered - quantity_received, 0)), 0) as outstanding')
+                    ->selectRaw('COALESCE(SUM(CASE WHEN quantity_ordered > quantity_received THEN quantity_ordered - quantity_received ELSE 0 END), 0) as outstanding')
                     ->value('outstanding');
                 $projected = round($targetOnHand - $reserved + $incoming, 3);
                 $suggested = $projected <= (float) $level->reorder_point
