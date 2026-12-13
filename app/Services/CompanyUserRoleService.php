@@ -101,6 +101,16 @@ final class CompanyUserRoleService
             throw ValidationException::withMessages(['graph' => 'Changing or widening an existing membership branch scope requires Owner or Administrator authority.']);
         }
 
+        if (!Schema::hasTable('company_user_roles')) {
+            // Safe compatibility path for a legacy schema before migration.
+            DB::table('company_user')->where('company_id', $companyId)->where('user_id', $userId)->update([
+                'role_code' => $roleCode,
+                'branch_id' => $branchId,
+                'updated_at' => now(),
+            ]);
+            return;
+        }
+
         // A membership created after the migration may not yet have its
         // legacy primary role mirrored into the multi-role table. Backfill it
         // before adding a secondary assignment so the compatibility role is
@@ -131,16 +141,6 @@ final class CompanyUserRoleService
                     'updated_at' => now(),
                 ]);
             }
-        }
-
-        if (!Schema::hasTable('company_user_roles')) {
-            // Safe compatibility path for a legacy schema before migration.
-            DB::table('company_user')->where('company_id', $companyId)->where('user_id', $userId)->update([
-                'role_code' => $roleCode,
-                'branch_id' => $branchId,
-                'updated_at' => now(),
-            ]);
-            return;
         }
 
         if ($makePrimary) {
