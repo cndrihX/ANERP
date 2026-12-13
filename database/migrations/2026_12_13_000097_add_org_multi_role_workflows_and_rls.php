@@ -17,6 +17,7 @@ return new class extends Migration {
                 $table->foreignId('branch_id')->nullable()->constrained('branches')->nullOnDelete();
                 $table->boolean('is_primary')->default(false);
                 $table->boolean('is_active')->default(true);
+                $table->boolean('org_graph_managed')->default(false);
                 $table->foreignId('assigned_by')->nullable()->constrained('users')->nullOnDelete();
                 $table->timestamps();
                 $table->unique(['company_id', 'user_id', 'role_code'], 'company_user_roles_membership_role_uq');
@@ -40,6 +41,32 @@ return new class extends Migration {
                     'updated_at' => $membership->updated_at ?? now(),
                 ]);
             }
+        }
+
+        if (Schema::hasTable('company_user_roles') && !Schema::hasColumn('company_user_roles', 'org_graph_managed')) {
+            Schema::table('company_user_roles', function (Blueprint $table): void {
+                $table->boolean('org_graph_managed')->default(false);
+            });
+        }
+
+        if (Schema::hasTable('employee_org_assignments') && !Schema::hasColumn('employee_org_assignments', 'org_graph_managed')) {
+            Schema::table('employee_org_assignments', function (Blueprint $table): void {
+                $table->boolean('org_graph_managed')->default(false);
+            });
+            DB::table('employee_org_assignments')->update(['org_graph_managed' => true]);
+        }
+
+        if (Schema::hasTable('company_user_permissions') && !Schema::hasColumn('company_user_permissions', 'org_graph_managed')) {
+            Schema::table('company_user_permissions', function (Blueprint $table): void {
+                $table->boolean('org_graph_managed')->default(false);
+            });
+        }
+
+        if (Schema::hasTable('company_org_approval_limits') && !Schema::hasColumn('company_org_approval_limits', 'org_graph_managed')) {
+            Schema::table('company_org_approval_limits', function (Blueprint $table): void {
+                $table->boolean('org_graph_managed')->default(false);
+            });
+            DB::table('company_org_approval_limits')->update(['org_graph_managed' => true]);
         }
 
         if (!Schema::hasTable('company_org_escalation_routes')) {
@@ -136,6 +163,19 @@ return new class extends Migration {
             Schema::table('company_approval_policies', function (Blueprint $table): void {
                 $table->dropColumn('org_graph_managed');
             });
+        }
+
+        foreach ([
+            ['company_user_roles', 'org_graph_managed'],
+            ['employee_org_assignments', 'org_graph_managed'],
+            ['company_user_permissions', 'org_graph_managed'],
+            ['company_org_approval_limits', 'org_graph_managed'],
+        ] as [$tableName, $columnName]) {
+            if (Schema::hasTable($tableName) && Schema::hasColumn($tableName, $columnName)) {
+                Schema::table($tableName, function (Blueprint $table) use ($columnName): void {
+                    $table->dropColumn($columnName);
+                });
+            }
         }
 
         Schema::dropIfExists('company_org_escalation_routes');
