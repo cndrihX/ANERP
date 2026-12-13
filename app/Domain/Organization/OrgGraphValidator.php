@@ -21,6 +21,14 @@ final class OrgGraphValidator
             return ['valid'=>false,'errors'=>[['code'=>'GRAPH_SHAPE','message'=>'Graph must contain nodes and edges arrays.']],'warnings'=>[]];
         }
 
+        $companyRoots = array_values(array_filter(
+            $nodes,
+            static fn ($node): bool => is_array($node) && ($node['type'] ?? '') === 'company'
+        ));
+        if (count($companyRoots) !== 1) {
+            $errors[] = ['code'=>'COMPANY_ROOT_COUNT','message'=>'The organization graph must contain exactly one Company root node.'];
+        }
+
         $byId = [];
         foreach ($nodes as $index => $node) {
             if (!is_array($node) || !is_string($node['id'] ?? null) || !is_string($node['type'] ?? null)) {
@@ -31,6 +39,10 @@ final class OrgGraphValidator
             if (!in_array($node['type'], self::NODE_TYPES, true)) $errors[] = ['code'=>'NODE_TYPE','node'=>$node['id'],'message'=>'Unsupported node type.'];
             $byId[$node['id']] = $node;
             $data = $node['data'] ?? [];
+            if (!is_array($data)) {
+                $errors[] = ['code'=>'NODE_DATA','path'=>"nodes.$index.data",'message'=>'Node data must be an object/map.'];
+                $data = [];
+            }
             if (in_array($node['type'], ['warehouse','department','sub_department','cost_center'], true)) {
                 $branchId = $data['branch_id'] ?? $node['branch_id'] ?? null;
                 if ($branchId !== null && !DB::table('branches')->where('company_id',$companyId)->where('id',$branchId)->exists()) {
@@ -81,6 +93,11 @@ final class OrgGraphValidator
                 $errors[] = ['code'=>'EDGE_TYPE','path'=>"edges.$index",'message'=>'Unsupported edge type.'];
                 continue;
             }
+            $edgeData = $edge['data'] ?? [];
+            if (!is_array($edgeData)) {
+                $errors[] = ['code'=>'EDGE_DATA','path'=>"edges.$index.data",'message'=>'Edge data must be an object/map.'];
+                $edgeData = [];
+            }
             if ($edge['source'] === $edge['target']) $errors[] = ['code'=>'SELF_EDGE','path'=>"edges.$index",'message'=>'A node cannot connect to itself.'];
             if ($edge['type'] === 'ASSIGNED_TO') {
                 $source = $byId[$edge['source']];
@@ -88,7 +105,7 @@ final class OrgGraphValidator
                 if (($source['type'] ?? '') !== 'employee' || !in_array(($target['type'] ?? ''), ['department','sub_department','role','user'], true)) {
                     $errors[] = ['code'=>'ASSIGNMENT_EDGE','path'=>"edges.$index",'message'=>'ASSIGNED_TO must connect an employee to a department, role or linked user.'];
                 }
-                $branchId = $edge['data']['branch_id'] ?? null;
+                $branchId = $edgeData['branch_id'] ?? null;
                 if ($branchId !== null && !DB::table('branches')->where('company_id',$companyId)->where('id',$branchId)->exists()) {
                     $errors[] = ['code'=>'CROSS_COMPANY_ASSIGNMENT_BRANCH','path'=>"edges.$index",'message'=>'Assignment branch scope must belong to the active company.'];
                 }
@@ -102,7 +119,7 @@ final class OrgGraphValidator
                     if (in_array($roleCode, ['owner', 'admin'], true)) {
                         $errors[] = ['code'=>'PROTECTED_PRIMARY_ROLE','path'=>"edges.$index",'message'=>'Owner and Administrator cannot be assigned as secondary employee roles.'];
                     }
-                    if ((bool) ($edge['data']['is_primary'] ?? false)) {
+                    if ((bool) ($edgeData['is_primary'] ?? false)) {
                         $primaryRoleAssignments[$edge['source']][] = $index;
                     }
                 }
@@ -123,7 +140,7 @@ final class OrgGraphValidator
                 if (!in_array(($source['type'] ?? ''), $allowed, true) || !in_array(($target['type'] ?? ''), $allowed, true)) {
                     $errors[] = ['code'=>'ESCALATION_ENDPOINT','path'=>"edges.$index",'message'=>'ESCALATES_TO must connect a role, department, employee or user node.'];
                 }
-                if (isset($edge['data']['after_minutes']) && (!is_numeric($edge['data']['after_minutes']) || (int) $edge['data']['after_minutes'] < 0)) {
+                if (isset($edgeData['after_minutes']) && (!is_numeric($edge['data']['after_minutes']) || (int) $edge['data']['after_minutes'] < 0)) {
                     $errors[] = ['code'=>'ESCALATION_DELAY','path'=>"edges.$index",'message'=>'Escalation delay must be a non-negative number of minutes.'];
                 }
                 $escalations[$edge['source']][] = $edge['target'];
@@ -138,7 +155,7 @@ final class OrgGraphValidator
                     && (int) $source['entity_id'] === (int) $target['entity_id']) {
                     $errors[] = ['code'=>'TRANSFER_ROUTE_SELF','path'=>"edges.$index",'message'=>'A warehouse cannot transfer stock to itself.'];
                 }
-                if (isset($edge['data']['estimated_days']) && (!is_numeric($edge['data']['estimated_days']) || (int) $edge['data']['estimated_days'] < 0)) {
+                if (isset($edgeData['estimated_days']) && (!is_numeric($edge['data']['estimated_days']) || (int) $edge['data']['estimated_days'] < 0)) {
                     $errors[] = ['code'=>'TRANSFER_ROUTE_DAYS','path'=>"edges.$index",'message'=>'Estimated transfer days must be a non-negative number.'];
                 }
             }
@@ -173,7 +190,6 @@ final class OrgGraphValidator
             }
             if ($edge['type'] === 'CONTAINS') $contains[$edge['source']][] = $edge['target'];
 
-            $edgeData = is_array($edge['data'] ?? null) ? $edge['data'] : [];
             $this->validateFinanceAndLimitFields($companyId, "edges.$index", (string) ($edge['id'] ?? "edges.$index"), $edgeData, $errors);
         }
 
@@ -187,7 +203,7 @@ final class OrgGraphValidator
             }
         }
 
-        $headquartersNodes = array_values(array_filter($nodes, static fn (array $node): bool => ($node['type'] ?? '') === 'headquarters'));
+        $headquartersNodes = array_values(array_filter($nodes, static fn ($node): bool => is_array($node) && ($node['type'] ?? '') === 'headquarters'));
         $companyRootIds = array_map(
             static fn (array $node): string => (string) $node['id'],
             $companyRoots
@@ -212,10 +228,15 @@ final class OrgGraphValidator
 
         foreach ($nodes as $node) {
             if (($node['type'] ?? '') === 'user') {
-                $userId = (int) ($node['entity_id'] ?? $node['data']['user_id'] ?? 0);
+                $nodeData = is_array($node['data'] ?? null) ? $node['data'] : [];
+                $userId = (int) ($node['entity_id'] ?? $nodeData['user_id'] ?? 0);
                 if ($userId > 0 && Schema::hasTable('company_user_permissions')) {
-                    $requested = array_values(array_unique($node['data']['permissions'] ?? []));
-                    $removals = array_values(array_unique($node['data']['permission_removals'] ?? []));
+                    $requestedRaw = $nodeData['permissions'] ?? [];
+                    $removalsRaw = $nodeData['permission_removals'] ?? [];
+                    if (!is_array($requestedRaw)) $errors[] = ['code'=>'INVALID_USER_PERMISSIONS','node'=>$node['id'],'message'=>'permissions must be an array of permission codes.'];
+                    if (!is_array($removalsRaw)) $errors[] = ['code'=>'INVALID_USER_PERMISSION_REMOVALS','node'=>$node['id'],'message'=>'permission_removals must be an array of permission codes.'];
+                    $requested = array_values(array_unique(is_array($requestedRaw) ? $requestedRaw : []));
+                    $removals = array_values(array_unique(is_array($removalsRaw) ? $removalsRaw : []));
                     $existingAllows = DB::table('company_user_permissions')
                         ->where('company_id', $companyId)
                         ->where('user_id', $userId)
@@ -361,11 +382,6 @@ final class OrgGraphValidator
             if ($numbers !== range(1, count($numbers))) {
                 $errors[] = ['code'=>'APPROVAL_STAGE_SEQUENCE','route'=>$key,'message'=>'Approval stages must be contiguous and start at 1.'];
             }
-        }
-
-        $companyRoots = array_values(array_filter($nodes, static fn (array $node): bool => ($node['type'] ?? '') === 'company'));
-        if (count($companyRoots) !== 1) {
-            $errors[] = ['code'=>'COMPANY_ROOT_COUNT','message'=>'The organization graph must contain exactly one Company root node.'];
         }
 
         foreach ($nodes as $node) {
