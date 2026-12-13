@@ -19,7 +19,7 @@ final class SandboxProvisioningService
         $portalSubject = trim($portalSubject); $portalCompanyRef = trim($portalCompanyRef);
         if ($portalSubject === '' || $portalCompanyRef === '') throw ValidationException::withMessages(['owner' => 'Validated portal identity references are required.']);
         return DB::transaction(function () use ($input, $portalSubject, $portalCompanyRef): array {
-            DB::table('companies')->where('portal_owner_company_ref', $portalCompanyRef)->lockForUpdate()->get(['id']);
+            if (DB::connection()->getDriverName() === 'pgsql') { DB::select('SELECT pg_advisory_xact_lock(hashtext(?))', ['sandbox-owner:' . $portalCompanyRef]); DB::select('SELECT pg_advisory_xact_lock(hashtext(?))', ['sandbox-domain-allocation']); }\n            DB::table('companies')->where('portal_owner_company_ref', $portalCompanyRef)->lockForUpdate()->get(['id']);
             $active = Company::where('is_sandbox', true)->where('portal_owner_subject', $portalSubject)->where('portal_owner_company_ref', $portalCompanyRef)->where('sandbox_status', 'active')->where('is_active', true)->whereNull('promoted_at')->where('sandbox_expires_at', '>', now())->count();
             if ($active >= self::ACTIVE_SANDBOX_LIMIT) throw ValidationException::withMessages(['sandbox' => 'This portal client already has five active sandboxes.']);
             $name = trim((string)($input['name'] ?? ''));
@@ -90,7 +90,7 @@ final class SandboxProvisioningService
     public function validatePreviewSession(string $token): ?array
     {
         if ($token==='' || strlen($token)>2048) return null;
-        try { $payload=Crypt::decryptString($token); } catch (\\Illuminate\\Contracts\\Encryption\\DecryptException) { return null; }
+        try { $payload=Crypt::decryptString($token); } catch (\Illuminate\Contracts\Encryption\DecryptException) { return null; }
         $companyId=(int)strtok($payload,':');
         if ($companyId<1) return null;
         return app(CompanyRlsContext::class)->runForCompany($companyId,null,function () use ($companyId,$token): ?array {
@@ -105,7 +105,7 @@ final class SandboxProvisioningService
     public function revokePreviewSession(string $token): void
     {
         if ($token==='') return;
-        try { $payload=Crypt::decryptString($token); } catch (\\Illuminate\\Contracts\\Encryption\\DecryptException) { return; }
+        try { $payload=Crypt::decryptString($token); } catch (\Illuminate\Contracts\Encryption\DecryptException) { return; }
         $companyId=(int)strtok($payload,':');
         if ($companyId<1) return;
         app(CompanyRlsContext::class)->runForCompany($companyId,null,function () use ($companyId,$token): void {
