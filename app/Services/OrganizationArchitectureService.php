@@ -442,7 +442,7 @@ final class OrganizationArchitectureService
                 $name=trim((string)($data['name'] ?? $node['label'] ?? ''));
                 if ($code === '' || $name === '') continue;
                 $existing=DB::table('branches')->where('company_id',$companyId)->where('code',$code)->first();
-                $values=['name'=>$name,'province'=>$data['province'] ?? null,'district'=>$data['district'] ?? null,
+                $values=['code'=>$code,'name'=>$name,'province'=>$data['province'] ?? null,'district'=>$data['district'] ?? null,
                     'address'=>$data['address'] ?? null,'site_type'=>$type === 'retail_store' ? 'retail_store' : ($type === 'headquarters' ? 'headquarters' : 'branch'),'is_active'=>true,'updated_at'=>now()];
                 if ($existing) {
                     DB::table('branches')->where('id',$existing->id)->update($values);
