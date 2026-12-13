@@ -150,7 +150,7 @@ final class ApprovalWorkflowMiddleware
         }
 
         $nativeWorkflowAction = preg_match(
-            '~/(approve|approval|post|finalise|finalize|authorise|authorize|decision|reject|reverse|void|cancel|reconcile|refund|verify|activate|revoke|dispatch|fulfill|fulfil|receive|submit|match|run|putaway|scan|pod|arrive|fail|close|allocate-advance)(/|$)~i',
+            '~/(approve|approval|post|finalise|finalize|authorise|authorize|decision|reject|reverse|void|cancel|reconcile|refund|verify|activate|revoke|dispatch|fulfill|fulfil|receive|transfer|transfers|submit|match|run|putaway|scan|pod|arrive|fail|close|allocate-advance)(/|$)~i',
             $path
         ) === 1;
         if ($nativeWorkflowAction) return $next($request);
