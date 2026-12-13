@@ -48,6 +48,17 @@ final class CompanyRlsContextTest extends TestCase
         self::assertTrue((bool) $enabled->relrowsecurity);
         self::assertTrue((bool) $enabled->relforcerowsecurity);
 
+        $eventPolicy = DB::selectOne(
+            "SELECT c.relrowsecurity, c.relforcerowsecurity FROM pg_class c WHERE c.oid = 'company_org_escalation_events'::regclass"
+        );
+        self::assertTrue((bool) $eventPolicy->relrowsecurity);
+        self::assertTrue((bool) $eventPolicy->relforcerowsecurity);
+        self::assertSame(1, (int) DB::table('pg_policies')
+            ->where('schemaname', DB::getDatabaseName())
+            ->where('tablename', 'company_org_escalation_events')
+            ->where('policyname', 'anerp_escalation_events_scope')
+            ->count());
+
         $company = \App\Models\Company::create(['name' => 'RLS scoped company', 'is_active' => true]);
         $otherCompany = \App\Models\Company::create(['name' => 'RLS foreign company', 'is_active' => true]);
         $user = \App\Models\User::create([
@@ -124,10 +135,22 @@ final class CompanyRlsContextTest extends TestCase
         self::assertSame('', (string) DB::selectOne("SELECT current_setting('anerp.company_id', true) AS tenant")->tenant);
     }
 
+    public function test_tenant_wrapper_executes_callback_without_pgsql_session_sql_on_sqlite(): void
+    {
+        self::assertSame('sqlite', DB::connection()->getDriverName());
+        $result = app(CompanyRlsContext::class)->runForCompany(
+            999,
+            null,
+            static fn (): string => 'tenant-work-completed'
+        );
+        self::assertSame('tenant-work-completed', $result);
+    }
+
     public function test_multi_role_and_escalation_tables_exist_after_clean_sqlite_migrations(): void
     {
         self::assertTrue(DB::getSchemaBuilder()->hasTable('company_user_roles'));
         self::assertTrue(DB::getSchemaBuilder()->hasTable('company_org_escalation_routes'));
+        self::assertTrue(DB::getSchemaBuilder()->hasTable('company_org_escalation_events'));
         self::assertTrue(DB::getSchemaBuilder()->hasTable('company_org_architecture_versions'));
     }
 }
