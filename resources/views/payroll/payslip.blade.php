@@ -25,9 +25,13 @@
             <p>{{ $line->employee->employee_number }}</p>
         </div>
         <div>
-            <p class="text-slate-500">Pay period</p>
+            <p class="text-slate-500">Pay period · {{ ucfirst($line->run->run_type ?? 'regular') }} run</p>
             <b>{{ $line->run->period_start->format('d M Y') }} – {{ $line->run->period_end->format('d M Y') }}</b>
             <p>Payment date: {{ $line->run->payment_date?->format('d M Y') ?? 'Not set' }}</p>
+            @if($line->withholdingPeriods->isNotEmpty())
+                @php($withholdingPeriod = $line->withholdingPeriods->first())
+                <p>PAYE withholding fortnight: {{ $withholdingPeriod->withholding_period_start->format('d M Y') }} – {{ $withholdingPeriod->withholding_period_end->format('d M Y') }}</p>
+            @endif
         </div>
     </div>
 
@@ -56,7 +60,7 @@
             <b>K {{ number_format((float) $line->taxable_gross, 2) }}</b>
         </div>
         <div class="flex justify-between">
-            <span>Salary and wages tax (PAYE)</span>
+            <span>{{ $line->withholdingPeriods->isNotEmpty() ? 'Salary and wages tax (14-day aggregate)' : 'Salary and wages tax (PAYE)' }}</span>
             <b>K {{ number_format((float) $line->tax_deduction, 2) }}</b>
         </div>
         <div class="flex justify-between">

@@ -25,13 +25,19 @@ The amounts are stored as itemized `payroll_line_taxable_earnings` rows with the
 
 A non-zero amount is accepted only for an active employee in the selected company, operating branch and pay frequency. Negative values and unsupported component keys are rejected. The payslip and payroll run list show the stored earning breakdown.
 
-The existing period treatment remains in place: weekly and fortnightly run lengths are validated, and runs longer than a fortnight use the current calculator's day-based period normalization. Superannuation remains calculated from the configured base-pay amount, not from these additional earning components. The resulting gross, PAYE, superannuation and net amounts flow into the existing branch-attributed payroll accrual journal.
+For weekly and fortnightly payroll, a regular run is assigned to a 14-day withholding period. Both weekly runs in the same fortnight must use the same withholding-period start date. A supplementary run can record taxable amounts within that same period without generating base salary again. It can share dates with regular and other supplementary runs. The withholding service adds current taxable gross to amounts from previously approved runs for the same company, employee and exact 14-day window, unions the covered dates, and calculates only the additional PAYE required to reach the aggregate liability. Approval recalculates the draft against the then-approved runs to handle different approval order safely. In this implementation, approved payroll runs are the operational proxy for prior payments; ANERP payment execution and bank-clearing confirmation are not enabled, so approval alone is not evidence that money was actually paid or that the statutory payment date is verified.
+
+A later payment can reduce the aggregate tax compared with amounts already withheld. In that case, the supplementary line records a negative PAYE adjustment, increases employee net pay, and posts the PAYE adjustment as a debit to the PAYE payable account. The withholding-period table retains each payment's gross, coverage dates, calculated withholding and rule version.
+
+Monthly payroll continues to use the existing Schedule 6 clause 5 day-based allocation within that single monthly run. Monthly payments are not yet linked to separate supplementary runs. Superannuation remains calculated from the configured base-pay amount, not from these additional taxable earning components. The resulting gross, PAYE, superannuation and net amounts flow into the existing branch-attributed payroll accrual journal.
 
 ## Explicit limitations
 
 This change is a first step in closing the earnings omission; it does **not** complete all Schedule 6 cases or certify statutory compliance.
 
-- It aggregates the taxable components entered in one payroll run before calculating that payroll line's PAYE. It does not yet recalculate tax across two separately executed or out-of-cycle payroll runs that contain payments in the same statutory fortnight. Do not use overlapping runs as a substitute for a supported supplementary-payment workflow.
+- Cross-run aggregation currently covers weekly and fortnightly regular runs and supplementary payments that use the exact same selected 14-day withholding-period start and end. Only previously approved runs are treated as prior payments; draft runs are recalculated when approved. Keep the withholding-period dates consistent for every payment in a fortnight.
+- Monthly runs retain the existing clause 5 day-based allocation inside one monthly payroll line. They are not yet linked to separate monthly supplementary payments or divided into persisted per-fortnight components for cross-run aggregation.
+- The app's withholding-period grouping is an engineering implementation of Schedule 6; it still requires external PNG payroll review and official IRC case fixtures before production statutory reliance. Approved-run status is currently used as the prior-payment proxy. Connect actual payment execution and bank/payment confirmation before treating the withholding ledger as proof of tax withheld from sums actually paid.
 - The generic additional-earnings inputs do not classify exempt employer-duty reimbursements. Do not enter an expense reimbursement as an exempt amount here; only a separately documented and approved tax determination can establish the exception.
 - Non-cash benefit valuation (including housing, vehicles and residual benefits), salary packaging and the 40% prescribed-benefit limit are not automated here.
 - Redundancy and qualifying long-service-leave payments require their Schedule 1 concessional rates and eligibility calculations; they are not accepted as ordinary additional earnings.
@@ -40,6 +46,6 @@ This change is a first step in closing the earnings omission; it does **not** co
 
 ## Verification
 
-The feature test `tests/Feature/PayrollAdditionalTaxableEarningsTest.php` checks that itemized components are persisted, combined with base pay before PAYE, and scope-checked against the selected company and pay frequency. The existing payroll access, statutory calculator and ledger posting suites remain relevant regression coverage.
+The feature tests `tests/Feature/PayrollAdditionalTaxableEarningsTest.php` and `tests/Feature/PayrollFortnightWithholdingTest.php` cover itemized earnings, weekly cumulative withholding, supplementary payments without duplicate base salary, multiple supplementary runs in the same period, and balanced ledger treatment for negative PAYE adjustments. The existing payroll access, statutory calculator and ledger posting suites remain relevant regression coverage.
 
 External review, official case fixtures and confirmation of all applicable IRC guidance remain required before ANERP payroll can be represented as fully PNG-statutory compliant.

@@ -51,12 +51,12 @@ class PayrollLedgerPoster
                 $employerSuper = round((float) $branchLines->sum('employer_super'), 2);
                 $net = round((float) $branchLines->sum('net_pay'), 2);
 
-                if ($gross < 0 || $paye < 0 || $employeeSuper < 0 || $employerSuper < 0 || $net < 0) {
+                if ($gross < 0 || $employeeSuper < 0 || $employerSuper < 0 || $net < 0) {
                     throw ValidationException::withMessages(['payroll' => 'Payroll contains a negative amount and cannot be posted.']);
                 }
 
-                $debit = round($gross + $employerSuper, 2);
-                $credit = round($paye + $employeeSuper + $employerSuper + $net, 2);
+                $debit = round($gross + $employerSuper + max(0, -$paye), 2);
+                $credit = round(max(0, $paye) + $employeeSuper + $employerSuper + $net, 2);
                 if (abs($debit - $credit) > 0.009) {
                     throw ValidationException::withMessages([
                         'payroll' => 'Payroll totals do not balance. Review net pay, PAYE and superannuation before approval.',
@@ -79,7 +79,9 @@ class PayrollLedgerPoster
                 $journalLines = [
                     [$accounts['wages_expense']->id, $gross, 0, 'Gross wages expense'],
                     [$accounts['employer_super_expense']->id, $employerSuper, 0, 'Employer superannuation expense'],
-                    [$accounts['paye_payable']->id, 0, $paye, 'PAYE withheld payable to IRC'],
+                    $paye >= 0
+                        ? [$accounts['paye_payable']->id, 0, $paye, 'PAYE withheld payable to IRC']
+                        : [$accounts['paye_payable']->id, abs($paye), 0, 'PAYE overwithholding adjustment / employee refund'],
                     [$accounts['employee_super_payable']->id, 0, $employeeSuper, 'Employee superannuation payable'],
                     [$accounts['employer_super_payable']->id, 0, $employerSuper, 'Employer superannuation payable'],
                     [$accounts['wages_payable']->id, 0, $net, 'Net wages payable to employees'],
