@@ -72,6 +72,7 @@ use App\Http\Controllers\LicenseRenewalController;
 use App\Http\Controllers\CompanyHelpController;
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\SandboxPreviewController;
+use App\Http\Controllers\CommercialSetupController;
 
 // One-time OVA first-boot commercial licence and PNG blueprint setup.
 Route::get('/setup', [CommercialSetupController::class, 'index'])->name('installation.setup');
