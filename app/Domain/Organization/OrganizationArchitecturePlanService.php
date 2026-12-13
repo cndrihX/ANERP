@@ -347,6 +347,10 @@ final class OrganizationArchitecturePlanService
                     ->where('user_id', $assignment->user_id)
                     ->where('role_code', $newCode)
                     ->first();
+                if ($existing && $existing->branch_id !== null && $assignment->branch_id !== null
+                    && (int) $existing->branch_id !== (int) $assignment->branch_id) {
+                    throw ValidationException::withMessages(['removal_decisions' => 'The existing replacement role has a different branch scope. Reconcile the membership scope before reassignment.']);
+                }
                 if ($existing) {
                     DB::table('company_user_roles')->where('id', $existing->id)->update([
                         'branch_id' => $existing->branch_id ?? $assignment->branch_id,
@@ -382,7 +386,7 @@ final class OrganizationArchitecturePlanService
                     ->where('user_id', $assignment->user_id)->where('is_active', true)->first();
                 if ($membership && (string) $membership->role_code === $oldCode) {
                     DB::table('company_user')->where('company_id', $companyId)->where('user_id', $assignment->user_id)
-                        ->update(['role_code' => $newCode, 'updated_at' => now()]);
+                        ->update(['role_code' => $newCode, 'branch_id' => $assignment->branch_id, 'updated_at' => now()]);
                 }
             }
         }
@@ -393,6 +397,9 @@ final class OrganizationArchitecturePlanService
         if (!Schema::hasColumn($source['table'], 'is_active')) {
             throw ValidationException::withMessages(['removal_decisions' => 'This ERP record has no reversible active-state field and cannot be deactivated by the graph.']);
         }
-        DB::table($source['table'])->where('id', $source['id'])->update(['is_active' => false, 'updated_at' => now()]);
+        DB::table($source['table'])
+            ->where('company_id', $source['company_id'])
+            ->where('id', $source['id'])
+            ->update(['is_active' => false, 'updated_at' => now()]);
     }
 }
