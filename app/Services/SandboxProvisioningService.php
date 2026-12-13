@@ -31,7 +31,7 @@ final class SandboxProvisioningService
             $credentials = [];
             $adminPassword = $this->initialPassword();
             $admin = User::create(['name'=>trim((string)($input['admin_name'] ?? 'Sandbox Administrator')),'email'=>'admin@'.$domain,'password'=>$adminPassword]);
-            $admin->forceFill(['must_change_password'=>true,'password_expires_at'=>now()->addDays(7)])->save();
+            $admin->forceFill(['must_change_password'=>true,'password_expires_at'=>now()->addDays(7),'is_sandbox_user'=>true])->save();
             $credentials[] = ['name'=>$admin->name,'email'=>$admin->email,'password'=>$adminPassword];
             $this->membership((int)$company->id,(int)$admin->id,'owner');
             $graph = $input['graph'] ?? ['schema_version'=>1,'nodes'=>[],'edges'=>[]];
@@ -46,7 +46,7 @@ final class SandboxProvisioningService
                 if (!str_ends_with($email, '@'.$domain)) throw ValidationException::withMessages(['graph'=>'Employee emails must use the allocated .test domain.']);
                 $password = $this->initialPassword();
                 $employeeUser = User::create(['name'=>trim($first.' '.$last),'email'=>$email,'password'=>$password]);
-                $employeeUser->forceFill(['must_change_password'=>true,'password_expires_at'=>now()->addDays(7)])->save();
+                $employeeUser->forceFill(['must_change_password'=>true,'password_expires_at'=>now()->addDays(7),'is_sandbox_user'=>true])->save();
                 $this->membership((int)$company->id,(int)$employeeUser->id,'staff');
                 $employee = Employee::create(['company_id'=>$company->id,'user_id'=>$employeeUser->id,'employee_number'=>$number,'first_name'=>$first,'last_name'=>$last,'email'=>$email,'work_email'=>$email,'department'=>$data['department'] ?? null,'job_title'=>$data['job_title'] ?? null,'status'=>'active']);
                 $node['entity_id'] = (int)$employee->id;

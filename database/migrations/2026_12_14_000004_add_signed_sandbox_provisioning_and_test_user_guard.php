@@ -19,6 +19,10 @@ return new class extends Migration {
             $table->timestamps();
         });
 
+        Schema::table('users', function (Blueprint $table): void {
+            $table->boolean('is_sandbox_user')->default(false)->index();
+        });
+
         if (DB::connection()->getDriverName() !== 'pgsql') {
             return;
         }
@@ -32,17 +36,17 @@ LANGUAGE plpgsql
 AS $function$
 DECLARE
     company_is_sandbox boolean;
-    member_email text;
+    member_is_sandbox_user boolean;
 BEGIN
-    SELECT c.is_sandbox, u.email
-      INTO company_is_sandbox, member_email
+    SELECT c.is_sandbox, u.is_sandbox_user
+      INTO company_is_sandbox, member_is_sandbox_user
       FROM public.companies c
       JOIN public.users u ON u.id = NEW.user_id
      WHERE c.id = NEW.company_id;
 
     IF FOUND
        AND COALESCE(company_is_sandbox, false) = false
-       AND lower(split_part(COALESCE(member_email, ''), '@', 2)) LIKE '%.test' THEN
+       AND COALESCE(member_is_sandbox_user, false) = true THEN
         RAISE EXCEPTION 'A .test user cannot be associated with a live company.'
             USING ERRCODE = '23514',
                   CONSTRAINT = 'anerp_test_user_live_company_guard';
@@ -62,7 +66,7 @@ RETURNS trigger
 LANGUAGE plpgsql
 AS $function$
 BEGIN
-    IF lower(split_part(COALESCE(NEW.email, ''), '@', 2)) LIKE '%.test'
+    IF COALESCE(NEW.is_sandbox_user, false)
        AND EXISTS (
            SELECT 1
              FROM public.company_user cu
@@ -96,7 +100,7 @@ BEGIN
              FROM public.company_user cu
              JOIN public.users u ON u.id = cu.user_id
             WHERE cu.company_id = NEW.id
-              AND lower(split_part(COALESCE(u.email, ''), '@', 2)) LIKE '%.test'
+              AND COALESCE(u.is_sandbox_user, false) = true
        ) THEN
         RAISE EXCEPTION 'A company with .test members cannot be promoted to a live company.'
             USING ERRCODE = '23514',
@@ -128,5 +132,10 @@ SQL);
         }
 
         Schema::dropIfExists('portal_provisioning_requests');
+        if (Schema::hasColumn('users', 'is_sandbox_user')) {
+            Schema::table('users', function (Blueprint $table): void {
+                $table->dropColumn('is_sandbox_user');
+            });
+        }
     }
 };

@@ -5,6 +5,8 @@ use App\Models\User;
 use App\Services\SandboxProvisioningService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 final class SandboxProvisioningServiceTest extends TestCase
 {
@@ -38,4 +40,132 @@ final class SandboxProvisioningServiceTest extends TestCase
         $this->expectException(\Illuminate\Validation\ValidationException::class);
         app(SandboxProvisioningService::class)->provision(['name'=>'Test'],'','portal-company-ref');
     }
+
+    public function test_provisioning_publishes_compiled_department_graph_and_issues_one_time_expiring_credentials(): void
+    {
+        $graph = [
+            'schema_version' => 1,
+            'nodes' => [
+                ['id' => 'company', 'type' => 'company', 'label' => 'Compiler Preview'],
+                ['id' => 'hq', 'type' => 'headquarters', 'label' => 'Headquarters', 'data' => ['code' => 'HQ', 'name' => 'Headquarters']],
+                ['id' => 'operations', 'type' => 'department', 'label' => 'Operations', 'data' => ['code' => 'OPS', 'name' => 'Operations']],
+            ],
+            'edges' => [
+                ['source' => 'company', 'target' => 'hq', 'type' => 'CONTAINS'],
+                ['source' => 'company', 'target' => 'operations', 'type' => 'CONTAINS'],
+            ],
+        ];
+
+        $result = app(SandboxProvisioningService::class)->provision(
+            ['name' => 'Compiler Preview', 'graph' => $graph],
+            'portal:compiler-user',
+            'portal-company-compiler'
+        );
+
+        self::assertSame(1, (int) $result['published_version']);
+        $this->assertDatabaseHas('company_departments', [
+            'company_id' => $result['company_id'],
+            'code' => 'OPS',
+            'name' => 'Operations',
+            'is_active' => true,
+        ]);
+
+        $credential = $result['initial_credentials'][0];
+        $admin = User::where('email', $credential['email'])->firstOrFail();
+        self::assertTrue((bool) $admin->must_change_password);
+        self::assertNotNull($admin->password_expires_at);
+        self::assertTrue($admin->password_expires_at->isFuture());
+        self::assertTrue((bool) $admin->is_sandbox_user);
+        self::assertFalse(Hash::check($credential['password'], $admin->getRawOriginal('password')) === false);
+    }
+
+    public function test_initial_credential_can_be_changed_and_clears_the_forced_change_flag(): void
+    {
+        $result = app(SandboxProvisioningService::class)->provision(
+            ['name' => 'Password Change Preview'],
+            'portal:password-user',
+            'portal-company-password'
+        );
+        $credential = $result['initial_credentials'][0];
+        $admin = User::where('email', $credential['email'])->firstOrFail();
+
+        app(SandboxProvisioningService::class)->changeInitialPassword(
+            (int) $admin->id,
+            'A-New-Preview-Password-2026'
+        );
+
+        $admin->refresh();
+        self::assertFalse((bool) $admin->must_change_password);
+        self::assertNull($admin->password_expires_at);
+        self::assertTrue(Hash::check('A-New-Preview-Password-2026', $admin->password));
+        self::assertFalse(Hash::check($credential['password'], $admin->password));
+    }
+
+    public function test_initial_credential_expiry_prevents_password_change(): void
+    {
+        $result = app(SandboxProvisioningService::class)->provision(
+            ['name' => 'Expired Credential Preview'],
+            'portal:expired-user',
+            'portal-company-expired'
+        );
+        $credential = $result['initial_credentials'][0];
+        $admin = User::where('email', $credential['email'])->firstOrFail();
+        $admin->forceFill(['password_expires_at' => now()->subSecond()])->save();
+
+        $this->expectException(ValidationException::class);
+        app(SandboxProvisioningService::class)->changeInitialPassword(
+            (int) $admin->id,
+            'A-New-Preview-Password-2026'
+        );
+    }
+
+    public function test_five_active_sandboxes_are_enforced_for_the_same_portal_owner(): void
+    {
+        for ($i = 1; $i <= 5; $i++) {
+            Company::create([
+                'name' => 'Owner A Sandbox ' . $i,
+                'is_active' => true,
+                'is_sandbox' => true,
+                'sandbox_status' => 'active',
+                'sandbox_expires_at' => now()->addDays(3),
+                'portal_owner_subject' => 'portal:owner-a',
+                'portal_owner_company_ref' => 'portal-company-a',
+                'preview_domain' => 'owner-a-' . $i . '.test',
+            ]);
+        }
+
+        $this->expectException(ValidationException::class);
+        app(SandboxProvisioningService::class)->provision(
+            ['name' => 'Owner A Overflow'],
+            'portal:owner-a',
+            'portal-company-a'
+        );
+    }
+
+    public function test_sandbox_cap_and_company_scope_are_isolated_between_portal_owners(): void
+    {
+        for ($i = 1; $i <= 5; $i++) {
+            Company::create([
+                'name' => 'Owner A Isolated Sandbox ' . $i,
+                'is_active' => true,
+                'is_sandbox' => true,
+                'sandbox_status' => 'active',
+                'sandbox_expires_at' => now()->addDays(3),
+                'portal_owner_subject' => 'portal:owner-a-isolation',
+                'portal_owner_company_ref' => 'portal-company-a-isolation',
+                'preview_domain' => 'owner-a-isolation-' . $i . '.test',
+            ]);
+        }
+
+        $result = app(SandboxProvisioningService::class)->provision(
+            ['name' => 'Owner B Independent Sandbox'],
+            'portal:owner-b',
+            'portal-company-b'
+        );
+
+        $company = Company::findOrFail($result['company_id']);
+        self::assertSame('portal:owner-b', $company->portal_owner_subject);
+        self::assertSame('portal-company-b', $company->portal_owner_company_ref);
+    }
+
 }
