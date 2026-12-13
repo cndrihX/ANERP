@@ -93,3 +93,37 @@ jobs:
 
       - name: Build ANERP image
         run: docker build --file deploy/Dockerfile --tag anerp:ci .
+
+  sqlite-phase-2-compatibility:
+    name: Phase 2 SQLite migrations and workflow tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: mbstring, intl, pdo_sqlite
+          coverage: none
+
+      - name: Bootstrap Laravel SQLite test harness
+        run: |
+          composer create-project laravel/laravel:^13.0 /tmp/anerp-sqlite-test --no-interaction --no-security-blocking
+          cp -a app routes database resources /tmp/anerp-sqlite-test/
+          cp config/anerp.php /tmp/anerp-sqlite-test/config/anerp.php
+          rm -f /tmp/anerp-sqlite-test/tests/Feature/ExampleTest.php /tmp/anerp-sqlite-test/tests/Unit/ExampleTest.php
+          cd /tmp/anerp-sqlite-test
+          touch /tmp/anerp-phase2.sqlite
+          DB_CONNECTION=sqlite DB_DATABASE=/tmp/anerp-phase2.sqlite php artisan migrate:fresh --force
+          cp -a "$GITHUB_WORKSPACE/tests/." /tmp/anerp-sqlite-test/tests/
+
+      - name: Run Phase 2 organization, workflow and tenant-context tests on SQLite
+        working-directory: /tmp/anerp-sqlite-test
+        env:
+          ANERP_SKIP_LICENSE_CHECK_IN_TESTS: 'true'
+          DB_CONNECTION: sqlite
+          DB_DATABASE: /tmp/anerp-phase2.sqlite
+        run: |
+          php artisan test --filter='(CompanyRlsContextTest|OrganizationEscalationRunnerTest|OrganizationTransferRouteEnforcementTest|OrganizationArchitectureCompilerTest|OrganizationWorkflowCompilerTest|OrganizationArchitecturePlanServiceTest|CompanyUserRoleServiceTest|OrgGraphValidatorTest)'
