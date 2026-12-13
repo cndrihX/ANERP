@@ -109,7 +109,7 @@ class CompanyAuthorizer
         abort_unless($membership, 403, 'Active company membership is required.');
 
         $fallback = (string) ($membership->pivot->role_code ?? '');
-        $codes = app(\\App\\Services\\CompanyUserRoleService::class)
+        $codes = app(\App\Services\CompanyUserRoleService::class)
             ->roleCodes($companyId, (int) $request->user()->id, $fallback);
 
         // Owner/Admin elevation is only available through the legacy primary
