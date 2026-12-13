@@ -67,6 +67,53 @@ final class OrganizationArchitectureCompilerTest extends TestCase
         self::assertDatabaseHas('company_user',['company_id'=>$company->id,'user_id'=>$member->id,'role_code'=>'custom_stock_viewer','branch_id'=>$branchId]);
         self::assertDatabaseHas('company_user_permissions',['company_id'=>$company->id,'user_id'=>$member->id,'permission_code'=>'reports.view','effect'=>'allow']);
         self::assertNotEmpty($published['manifest']['updated']);
+
+        // A role removal must deactivate only the graph-managed mapping. The
+        // explicit user grant list is authoritative and stale managed allows
+        // are converted to deny rows rather than deleted.
+        DB::table('company_roles')->updateOrInsert(
+            ['company_id' => $company->id, 'role_code' => 'viewer'],
+            ['name' => 'Viewer', 'permissions' => json_encode(['inventory.view']), 'is_system' => false,
+                'is_active' => true, 'created_at' => now(), 'updated_at' => now()]
+        );
+        DB::table('company_user_roles')->updateOrInsert(
+            ['company_id' => $company->id, 'user_id' => $member->id, 'role_code' => 'viewer'],
+            ['branch_id' => $branchId, 'is_primary' => true, 'is_active' => true,
+                'org_graph_managed' => false, 'assigned_by' => $owner->id,
+                'created_at' => now(), 'updated_at' => now()]
+        );
+        DB::table('company_user_roles')->where('company_id', $company->id)
+            ->where('user_id', $member->id)->where('role_code', 'custom_stock_viewer')
+            ->update(['is_primary' => false]);
+        DB::table('company_user')->where('company_id', $company->id)->where('user_id', $member->id)
+            ->update(['role_code' => 'custom_stock_viewer']);
+
+        $nextState = $service->load((int) $company->id);
+        $nextGraph = $graph;
+        foreach ($nextGraph['nodes'] as &$node) {
+            if (($node['type'] ?? '') === 'employee' && (int) ($node['entity_id'] ?? 0) === $employeeId) {
+                $node['data']['role_removals'] = ['custom_stock_viewer'];
+            }
+            if (($node['type'] ?? '') === 'user' && (int) ($node['entity_id'] ?? 0) === (int) $member->id) {
+                $node['data']['permissions'] = [];
+            }
+        }
+        unset($node);
+        $service->publish((int) $company->id, (int) $owner->id, (int) $nextState['revision'], $nextGraph);
+
+        $this->assertDatabaseHas('company_user_roles', [
+            'company_id' => $company->id,
+            'user_id' => $member->id,
+            'role_code' => 'custom_stock_viewer',
+            'is_active' => false,
+        ]);
+        $this->assertDatabaseHas('company_user_permissions', [
+            'company_id' => $company->id,
+            'user_id' => $member->id,
+            'permission_code' => 'reports.view',
+            'effect' => 'deny',
+            'org_graph_managed' => true,
+        ]);
     }
 
     public function test_compiler_rejects_cross_company_warehouse_and_cost_centre_branch_scopes(): void
