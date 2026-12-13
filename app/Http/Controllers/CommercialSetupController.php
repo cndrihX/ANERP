@@ -47,7 +47,7 @@ final class CommercialSetupController extends Controller
         try {
             $licenseObject = json_decode($data['license_artifact']->getContent(), false, 64, JSON_THROW_ON_ERROR);
             $manifestObject = json_decode($data['blueprint_manifest']->getContent(), false, 64, JSON_THROW_ON_ERROR);
-            if (!$licenseObject instanceof \\stdClass || !$manifestObject instanceof \\stdClass) {
+            if (!$licenseObject instanceof \stdClass || !$manifestObject instanceof \stdClass) {
                 throw new RuntimeException('Upload valid anerp-license.json and anerp-blueprint-manifest.json JSON objects.');
             }
             // Keep nested stdClass values intact until RS256 canonicalization so

@@ -77,7 +77,7 @@ final class SignedCommercialArtifactVerifier
             || ($envelope['kind'] ?? null) !== $expectedKind
             || ($envelope['algorithm'] ?? null) !== 'RS256'
             || ($envelope['keyId'] ?? null) !== 'anerp-license-v1'
-            || (!is_array($envelope['payload'] ?? null) && !($envelope['payload'] ?? null) instanceof stdClass)
+            || (!is_array($envelope['payload'] ?? null) && !(($envelope['payload'] ?? null) instanceof stdClass))
             || !is_string($envelope['signature'] ?? null)) {
             throw new RuntimeException("The {$expectedKind} artifact envelope is invalid or unsupported.");
         }
