@@ -71,7 +71,13 @@ use App\Http\Middleware\ApprovalWorkflowMiddleware;
 use App\Http\Controllers\LicenseRenewalController;
 use App\Http\Controllers\CompanyHelpController;
 use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\SandboxPreviewController;
 
+// Dedicated Laravel-owned sandbox audience; distinct from demo and live-company authentication.
+Route::post('/api/v1/sandbox/session', [SandboxPreviewController::class, 'login'])->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class])->middleware('throttle:5,1')->name('api.sandbox.session.issue');
+Route::get('/api/v1/sandbox/session', [SandboxPreviewController::class, 'introspect'])->middleware('throttle:60,1')->name('api.sandbox.session.introspect');
+Route::delete('/api/v1/sandbox/session', [SandboxPreviewController::class, 'revoke'])->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class])->middleware('throttle:30,1')->name('api.sandbox.session.revoke');
+Route::post('/api/v1/sandbox/password', [SandboxPreviewController::class, 'changePassword'])->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class])->middleware('throttle:5,1')->name('api.sandbox.password.change');
 // Mobile barcode scanner API. Device requests use short-lived, revocable bearer credentials.
 $scannerManagementMiddleware = [
     'auth', EnsureCompanyAccess::class, EnforceCompanySessionLimit::class,
