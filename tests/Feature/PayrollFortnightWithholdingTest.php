@@ -26,7 +26,7 @@ final class PayrollFortnightWithholdingTest extends TestCase
         $calculator = app(PngPayrollCalculator::class);
 
         $firstTax = $calculator->salaryAndWagesTax(1000, 'resident', true, 0, 7);
-        $firstRun = $this->run($company, $user, 'PAY-WEEK-1', '2026-12-01', '2026-12-07', 'weekly');
+        $firstRun = $this->makePayrollRun($company, $user, 'PAY-WEEK-1', '2026-12-01', '2026-12-07', 'weekly');
         $firstLine = $this->line($firstRun, $employee, 1000, $firstTax);
         $firstLine->withholdingPeriods()->create([
             'withholding_period_start' => '2026-12-01',
@@ -65,7 +65,7 @@ final class PayrollFortnightWithholdingTest extends TestCase
         $calculator = app(PngPayrollCalculator::class);
         $priorTax = $calculator->salaryAndWagesTax(3000, 'resident', true, 0, 14);
 
-        $priorRun = $this->run($company, $manager, 'PAY-REGULAR-001', '2026-12-01', '2026-12-14', 'fortnightly');
+        $priorRun = $this->makePayrollRun($company, $manager, 'PAY-REGULAR-001', '2026-12-01', '2026-12-14', 'fortnightly');
         $priorLine = $this->line($priorRun, $employee, 3000, $priorTax);
         $priorLine->withholdingPeriods()->create([
             'withholding_period_start' => '2026-12-01',
@@ -137,7 +137,7 @@ final class PayrollFortnightWithholdingTest extends TestCase
         $company = Company::create(['name' => 'PAYE Refund Ledger Co', 'is_active' => true]);
         $user = $this->user('paye-refund-approver');
         $employee = $this->employee($company, 'EMP-PAYE-REFUND', 'fortnightly');
-        $run = $this->run($company, $user, 'PAY-REFUND-001', '2026-12-01', '2026-12-14', 'fortnightly');
+        $run = $this->makePayrollRun($company, $user, 'PAY-REFUND-001', '2026-12-01', '2026-12-14', 'fortnightly');
         $line = $this->line($run, $employee, 1000, -100);
 
         app(PayrollLedgerPoster::class)->post($run, $user->id);
@@ -207,7 +207,7 @@ final class PayrollFortnightWithholdingTest extends TestCase
         return $user;
     }
 
-    private function run(
+    private function makePayrollRun(
         Company $company,
         User $creator,
         string $number,
