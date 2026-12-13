@@ -66,6 +66,7 @@ final class CommercialSetupController extends Controller
         if ($companyName === '' || $centralCompanyId === '') {
             throw ValidationException::withMessages(['artifacts' => 'The signed commercial artefacts do not identify a company.']);
         }
+        app(\App\Services\LicenseEntitlementGuard::class)->assertCapacity($license['entitlements'] ?? [], 'maxUsers', 1);
 
         $artifactsApplied = false;
         try {
@@ -112,6 +113,7 @@ final class CommercialSetupController extends Controller
                     }
                 }
                 unset($node);
+                app(\App\Services\LicenseEntitlementGuard::class)->assertGraphWithinEntitlements($license['entitlements'] ?? [], $graph);
 
                 app(CompanyRlsContext::class)->runForCompany(
                     (int) $company->id,

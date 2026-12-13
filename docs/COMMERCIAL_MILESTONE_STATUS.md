@@ -1,26 +1,34 @@
-# Commercial milestone implementation status
+# Commercial milestone — ANERP OVA runtime status
 
-This branch is the coordinated implementation stream for ANERP and ANERP-WEB. ANERP remains the source of truth for organization graphs, validation, tenant provisioning, proposals, licenses and entitlements.
+This document covers only the client OVA runtime in this repository.
 
-## Implemented in the current increment
+## Repository responsibility split
 
-- Packaged PNG industry blueprints for technology, mining, healthcare, retail, distribution, manufacturing, media, law, government/statutory and blank canvas.
-- Small, medium and large employee bands (1–14, 15–150, 151+; the boundary is made disjoint by starting Large at 151).
-- Versioned blueprint registry schema, packaged defaults, idempotent publication seeder and graph-contract validator.
-- Read-only catalogue/detail API for the ANERP-WEB portal.
-- Sandbox lifecycle metadata and commercial schema for proposals, entitlements, invoices, line items, EFT receipt metadata, payment events and pricing.
-- Tenant RLS policies for proposal/license/invoice/receipt/payment-event rows and invoice-line scoping.
-- Daily sandbox expiry command that revokes membership/session/invitation access, protects paid sandboxes and preserves proposal snapshots.
-- ANERP-WEB server-only API client and authenticated blueprint browse/detail pages.
+- ANERP-WEB owns the client portal, preview and Super Admin dashboards, commercial proposal submission/review, PGK pricing, checkout, bank remittance proof handling, Stripe webhook processing, and delivery of signed licence/blueprint files.
+- ANERP owns the client OVA installation runtime: local signature verification, offline entitlement enforcement, first-boot setup, tenant initialization, organization graph compilation, and operational ERP module enforcement.
 
-## Not yet complete
+The Vercel platform database and client OVA database remain separate. Demo evaluation users are synthetic and scoped to the kumul-trade-demo evaluation tenant; isolated sandbox credentials are not demo-company memberships.
 
-The current increment does not claim sandbox creation, employee credential generation, proposal state transitions, Super Admin approval UI, checkout/payment processing, signed offline license files, OVA fulfillment, /setup import, entitlement middleware, or sandbox promotion are complete. Those are the next implementation milestones.
+## OVA implementation on this branch
 
-## Verification
+- Packaged PNG industry blueprints and the versioned blueprint validator/registry.
+- Read-only catalogue API used by the Web portal.
+- RS256 verification of anerp-license.json and anerp-blueprint-manifest.json as a matched pair, including issuer/audience, company and proposal identity, expiry, entitlement parity, blueprint validation, and statutory baseline checks.
+- The OVA installs the public verification key inside the image. The private signing key remains on the Web platform and is never shipped in the OVA.
+- Verified commercial artefacts are encrypted at rest locally and bound to an installation fingerprint. Subsequent commercial licence status checks re-verify the local artefact pair without contacting the Web platform.
+- The one-time /setup wizard imports both signed files, confirms IRC SWT, superannuation, 10% GST and audit-retention settings, creates a live tenant (is_sandbox = false), initializes the owner membership, and compiles/publishes the organization graph with OrganizationArchitectureService.
+- The commercial runtime guard rejects routes for modules not present in signed enabledModules, enforces maxUsers on membership creation/reactivation and archive restoration, enforces maxWarehouses on warehouse creation, and enforces maxBranches/maxWarehouses during graph publish and restore.
+- Legacy centrally validated licences retain their prior authorization behavior; strict module and quantity checks apply to signed commercial artefact licences.
 
-- Laravel tests: php artisan test
-- Blueprint publication: php artisan db:seed --class="Database\\Seeders\\IndustryBlueprintSeeder"
-- Sandbox cleanup is not a dry-run. Execute it only after reviewing sandbox records: php artisan anerp:sandboxes-cleanup --limit=100
-- PostgreSQL RLS must be exercised using a non-superuser role without BYPASSRLS; a superuser test pass does not prove tenant isolation.
-- OVA boot, offline signature verification and ESXi deployment require release-environment validation and are not covered by web CI alone.
+## Web platform implementation location
+
+Commercial proposal editing, Super Admin review and PGK quote calculation (10% GST), PNG EFT evidence/verification, Stripe Checkout/webhook confirmation, and signed artefact delivery are implemented in the corresponding ANERP-WEB feature branch. They do not run as commercial-payment services inside the client OVA.
+
+## Verification and release gates
+
+- Backend GitHub CI, Security Checks, Container Build, and Phase 1 Foundation must pass on the feature branch.
+- Web Platform typecheck, demo/OVA parity, commercial pricing checks, and production build must pass on its feature branch.
+- PostgreSQL RLS must be verified with a non-superuser, non-BYPASSRLS role.
+- The signed artefact pair must be exercised on a clean, disconnected OVA after setup to prove the zero-network runtime path.
+- OVA boot, restore, upgrade and rollback must be exercised on the supported ESXi environment.
+- Live customer acceptance, independent security review and final sign-off remain release gates. CI success alone is not a production acceptance statement.
