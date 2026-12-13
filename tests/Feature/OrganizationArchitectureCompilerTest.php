@@ -23,6 +23,7 @@ final class OrganizationArchitectureCompilerTest extends TestCase
         $owner->companies()->attach($company->id,['role_code'=>'owner','branch_id'=>$branchId,'is_active'=>true]);
 
         $member = User::create(['name'=>'Warehouse Employee','email'=>'warehouse-'.uniqid().'@example.test','password'=>'test-password']);
+        $member->companies()->attach($company->id,['role_code'=>'viewer','branch_id'=>$branchId,'is_active'=>true]);
         $employeeId = (int) DB::table('employees')->insertGetId([
             'company_id'=>$company->id,'user_id'=>$member->id,'branch_id'=>$branchId,
             'employee_number'=>'ORG-'.uniqid(),'first_name'=>'Warehouse','last_name'=>'Employee',
