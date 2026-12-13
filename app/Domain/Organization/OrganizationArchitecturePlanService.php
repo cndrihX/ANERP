@@ -59,6 +59,7 @@ final class OrganizationArchitecturePlanService
             'edges' => ['added' => $edgesAdded, 'removed' => $edgesRemoved],
             'requires_explicit_removal_decisions' => $removed !== [],
             'historical_records_preserved' => true,
+            '_next_nodes' => array_values($nextNodes),
         ];
     }
 
@@ -99,14 +100,14 @@ final class OrganizationArchitecturePlanService
                 // The internal plan payload is optional; resolve by caller data in applyDecisions.
                 $targetRecord = $decision['target_record'] ?? null;
                 if (!$targetRecord) {
-                    $targetRecord = $this->resolveTargetFromNodeId($companyId, $targetNodeId, $decision['target_node'] ?? null);
+                    $targetRecord = $this->resolveTargetFromNodeId($companyId, $targetNodeId, $targetNode ?? ($decision['target_node'] ?? null));
                 }
                 if (!$targetRecord || $targetRecord['table'] !== $item['_table'] || (int) $targetRecord['id'] === (int) $item['record_id']) {
                     throw ValidationException::withMessages(['removal_decisions' => "Replacement for {$nodeId} must be a different active record of the same ERP type and company."]);
                 }
-                $normalized[] = $decision + ['_source' => $this->resolveRecordById($companyId, $item), '_target' => $targetRecord];
+                $normalized[] = array_merge($decision, ['_source' => $this->resolveRecordById($companyId, $item), '_target' => $targetRecord]);
             } else {
-                $normalized[] = $decision + ['_source' => $this->resolveRecordById($companyId, $item)];
+                $normalized[] = array_merge($decision, ['_source' => $this->resolveRecordById($companyId, $item)]);
             }
         }
 
