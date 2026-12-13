@@ -284,9 +284,39 @@ final class OrganizationArchitectureService
         ];
     }
 
-    public function restoreVersion(int $companyId, int $userId, int $targetVersionId): array
+    public function previewRestore(int $companyId, int $targetVersionId): array
     {
-        return DB::transaction(function () use ($companyId, $userId, $targetVersionId): array {
+        $targetRow = DB::table('company_org_architecture_versions')
+            ->where('company_id', $companyId)
+            ->where('id', $targetVersionId)
+            ->first();
+        abort_unless($targetRow !== null, 404, 'Target architecture version was not found for this company.');
+
+        $graph = $this->decodeGraph($targetRow->graph_json);
+        $validation = $this->validator->validate($companyId, $graph);
+        if (!$validation['valid']) {
+            throw ValidationException::withMessages(['graph' => $validation['errors'][0]['message']]);
+        }
+
+        $plan = app(\\App\\Domain\\Organization\\OrganizationArchitecturePlanService::class)
+            ->preview($companyId, $graph);
+
+        return [
+            'target_version_id' => (int) $targetRow->id,
+            'target_version_number' => (int) $targetRow->version_number,
+            'validation' => $validation,
+            'plan' => $plan,
+        ];
+    }
+
+    public function restoreVersion(
+        int $companyId,
+        int $userId,
+        int $targetVersionId,
+        array $removalDecisions = []
+    ): array
+    {
+        return DB::transaction(function () use ($companyId, $userId, $targetVersionId, $removalDecisions): array {
             $architecture = DB::table('company_org_architectures')
                 ->where('company_id', $companyId)
                 ->lockForUpdate()
@@ -306,7 +336,14 @@ final class OrganizationArchitectureService
             }
 
             $diff = $this->reverseDiff($companyId, $targetVersionId, $architecture->published_version_id !== null ? (int) $architecture->published_version_id : null);
+            $planner = app(\\App\\Domain\\Organization\\OrganizationArchitecturePlanService::class);
+            // The active published graph is the source of removals. Every ERP
+            // record absent from the restored snapshot must pass the same
+            // retain/reassign/deactivate dependency-aware decision gate as publish.
+            $restorePlan = $planner->preview($companyId, $restoredGraph);
+            $normalizedDecisions = $planner->assertDecisions($companyId, $restorePlan, $removalDecisions);
             $manifest = $this->compileEntities($companyId, $userId, $restoredGraph);
+            $manifest['removed_nodes'] = $planner->applyDecisions($companyId, $userId, $normalizedDecisions);
             $nextVersionNumber = (int) DB::table('company_org_architecture_versions')
                 ->where('company_id', $companyId)
                 ->max('version_number') + 1;
