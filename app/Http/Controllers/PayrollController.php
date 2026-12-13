@@ -196,10 +196,11 @@ class PayrollController extends Controller
                     ->where('component_code', '!=', 'allowance')
                     ->sum('amount'), 2);
 
-                // Clause 4 of Schedule 6 requires multiple employment-income
-                // amounts paid in a fortnight to be withheld on their aggregate.
-                // All supported components are therefore combined with base
-                // pay before the single PAYE calculation for this payroll line.
+                // All earnings entered for this payroll period are combined
+                // with base pay before PAYE is calculated. This keeps the
+                // taxable components of this run from being taxed in isolation.
+                // It does not yet aggregate separate out-of-cycle payroll runs
+                // or payments made under different runs in the same fortnight.
                 $gross = round($base + $allowances + $otherTaxableEarnings, 2);
                 $tax = $calculator->salaryAndWagesTax(
                     $gross,
@@ -237,7 +238,7 @@ class PayrollController extends Controller
                     'employer_super' => $super['employer'],
                     'net_pay' => $net,
                     'tax_rule_version' => PngPayrollCalculator::VERSION,
-                    'calculation_note' => 'PNG Income Tax Act 2025 salary and wages tax (Sections 13 and 19; Schedule 1 and Schedule 6). Base pay and the itemized taxable earnings below are aggregated before the PAYE calculation. These input fields do not classify exempt reimbursements, value non-cash benefits, or calculate redundancy/qualifying long-service-leave concessions. Superannuation is calculated on base pay using the current 6% employee / 8.4% employer implementation; fund remittance and external statutory review remain separate.',
+                    'calculation_note' => 'PNG Income Tax Act 2025 salary and wages tax (Sections 13 and 19; Schedule 1 and Schedule 6). Base pay and the itemized taxable earnings below are aggregated for this payroll period before the PAYE calculation. Separate out-of-cycle payments across multiple payroll runs in one fortnight are not yet aggregated. These input fields do not classify exempt reimbursements, value non-cash benefits, or calculate redundancy/qualifying long-service-leave concessions. Superannuation is calculated on base pay using the current 6% employee / 8.4% employer implementation; fund remittance and external statutory review remain separate.',
                 ]);
 
                 foreach ($employeeEarnings as $earning) {
