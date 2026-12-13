@@ -31,7 +31,7 @@ final class SandboxProvisioningService
             return app(CompanyRlsContext::class)->runForCompany(
                 (int) $company->id,
                 null,
-                function () use ($input, $company, $domain, $expires): array {
+                function () use ($input, $company, $domain, $expires, $name): array {
                     $credentials = [];
                     $adminPassword = $this->initialPassword();
             $admin = User::create(['name'=>trim((string)($input['admin_name'] ?? 'Sandbox Administrator')),'email'=>'admin@'.$domain,'password'=>$adminPassword]);
