@@ -26,3 +26,13 @@ The packaged profile records configurable PNG defaults only. Tax-table versions,
 ## Validation
 
 `IndustryBlueprintValidator` validates contract version, country, industry, size, unique node identifiers, supported graph types, graph references and exactly one company root. Tenant-specific database references and authorization checks remain the responsibility of `OrgGraphValidator` when a blueprint is applied to a company.
+
+## Initial publication
+
+After deploying the registry migration, publish the packaged version-1 catalogue with:
+
+```bash
+php artisan db:seed --class=Database\\Seeders\\IndustryBlueprintSeeder
+```
+
+The seeder is idempotent for each stable blueprint code and version. New versions should be published as new rows; do not overwrite an already-issued proposal's stored blueprint version.
