@@ -165,6 +165,11 @@ final class SignedCommercialArtifactVerifier
         return ['license' => $license, 'manifest' => $manifest];
     }
 
+    public function discard(): void
+    {
+        File::delete($this->statePath());
+    }
+
     private function statePath(): string
     {
         return storage_path('app/private/anerp-commercial-artifacts.json.enc');

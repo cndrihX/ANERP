@@ -67,7 +67,13 @@ final class CommercialSetupController extends Controller
             throw ValidationException::withMessages(['artifacts' => 'The signed commercial artefacts do not identify a company.']);
         }
 
+        $artifactsApplied = false;
         try {
+            // Apply the offline entitlement first so a failed disk write cannot
+            // leave a live company tenant without its verified licence state.
+            $verifier->apply($licenseArtifact, $blueprintManifest);
+            $artifactsApplied = true;
+
             DB::transaction(function () use ($data, $license, $manifest, $companyName, $centralCompanyId): void {
                 if (Company::query()->where('is_sandbox', false)->exists()) {
                     throw ValidationException::withMessages(['installation' => 'A live company has already been initialized on this OVA.']);
@@ -185,8 +191,10 @@ final class CommercialSetupController extends Controller
                 );
             });
 
-            $verifier->apply($licenseArtifact, $blueprintManifest);
         } catch (Throwable $exception) {
+            if ($artifactsApplied) {
+                $verifier->discard();
+            }
             report($exception);
             throw ValidationException::withMessages(['installation' => $exception instanceof ValidationException
                 ? $exception->getMessage()
