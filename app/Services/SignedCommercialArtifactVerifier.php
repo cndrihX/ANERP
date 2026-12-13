@@ -32,7 +32,7 @@ final class SignedCommercialArtifactVerifier
     {
         $path = (string) config('anerp.license_public_key_path');
         if ($path === '' || !is_file($path) || !is_readable($path)) {
-            $fallback = base_path('deploy/license-public-key.pem');
+            $fallback = base_path('config/anerp-license-public-key.pem');
             $path = is_file($fallback) ? $fallback : '';
         }
         if ($path === '') {
