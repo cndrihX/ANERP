@@ -22,6 +22,11 @@ Schedule::command('anerp:notifications-retry --limit=100')
     ->withoutOverlapping(2)
     ->appendOutputTo(storage_path('logs/anerp-notifications.log'));
 
+Schedule::command('anerp:organization-escalations --limit=100')
+    ->everyMinute()
+    ->withoutOverlapping(2)
+    ->appendOutputTo(storage_path('logs/anerp-escalations.log'));
+
 Schedule::command('anerp:database-backup --reason="midnight scheduled backup"')
     ->dailyAt('00:00')
     ->timezone('Pacific/Port_Moresby')
