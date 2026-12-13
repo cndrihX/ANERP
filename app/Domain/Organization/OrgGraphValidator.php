@@ -282,10 +282,11 @@ final class OrgGraphValidator
                 $target = $byId[(string) ($edge['target'] ?? '')] ?? null;
                 if (!$target) continue;
                 $targetData = is_array($target['data'] ?? null) ? $target['data'] : [];
+                $assignmentData = is_array($edge['data'] ?? null) ? $edge['data'] : [];
                 if (($target['type'] ?? '') === 'role') {
                     $roleCode = strtolower(trim((string) ($targetData['role_code'] ?? $targetData['code'] ?? '')));
                     if ($roleCode !== '') $desiredRoles[] = $roleCode;
-                    if ((bool) ($edgeData['is_primary'] ?? false)) $primaryRoleCount++;
+                    if ((bool) ($assignmentData['is_primary'] ?? false)) $primaryRoleCount++;
                 } elseif (in_array(($target['type'] ?? ''), ['department', 'sub_department'], true)) {
                     $departmentCode = strtoupper(trim((string) ($targetData['code'] ?? $target['code'] ?? '')));
                     $departmentId = $target['entity_id'] ?? null;
@@ -293,7 +294,7 @@ final class OrgGraphValidator
                         $departmentId = DB::table('company_departments')->where('company_id', $companyId)->where('code', $departmentCode)->value('id');
                     }
                     if ($departmentId) $desiredDepartments[] = (int) $departmentId;
-                    if ((bool) ($edge['data']['is_primary'] ?? false)) $primaryDepartmentCount++;
+                    if ((bool) ($assignmentData['is_primary'] ?? false)) $primaryDepartmentCount++;
                 }
             }
             if ($primaryRoleCount > 1) {
