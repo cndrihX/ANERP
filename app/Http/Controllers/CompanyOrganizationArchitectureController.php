@@ -46,10 +46,39 @@ final class CompanyOrganizationArchitectureController extends Controller
         return response()->json($service->validateGraph($companyId,$data['graph']));
     }
 
+    public function preview(Request $request, OrganizationArchitectureService $service)
+    {
+        [, $companyId] = $this->authorize($request);
+        $data = $request->validate([
+            'graph' => ['required', 'array'],
+            'graph.nodes' => ['required', 'array', 'max:500'],
+            'graph.edges' => ['required', 'array', 'max:1000'],
+        ]);
+
+        return response()->json($service->preview($companyId, $data['graph']));
+    }
+
     public function publish(Request $request, OrganizationArchitectureService $service)
     {
         [, $companyId]=$this->authorize($request);
-        $data=$request->validate(['revision'=>['required','integer','min:1'],'graph'=>['required','array'],'graph.nodes'=>['required','array','max:500'],'graph.edges'=>['required','array','max:1000'],'confirmed'=>['required','accepted']]);
-        return response()->json($service->publish($companyId,(int)$request->user()->id,(int)$data['revision'],$data['graph']));
+        $data=$request->validate([
+            'revision'=>['required','integer','min:1'],
+            'graph'=>['required','array'],
+            'graph.nodes'=>['required','array','max:500'],
+            'graph.edges'=>['required','array','max:1000'],
+            'confirmed'=>['required','accepted'],
+            'removal_decisions'=>['sometimes','array','max:500'],
+            'removal_decisions.*.node_id'=>['required_with:removal_decisions','string','max:120'],
+            'removal_decisions.*.action'=>['required_with:removal_decisions','in:retain,reassign,deactivate'],
+            'removal_decisions.*.target_node_id'=>['nullable','string','max:120'],
+        ]);
+
+        return response()->json($service->publish(
+            $companyId,
+            (int)$request->user()->id,
+            (int)$data['revision'],
+            $data['graph'],
+            $data['removal_decisions'] ?? []
+        ));
     }
 }
