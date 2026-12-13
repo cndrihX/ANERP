@@ -484,6 +484,88 @@ if (app) {
         window.alert('User reference: ' + String(node.entity_id ?? dataOf(node).user_id ?? 'Not linked') + '\n' + labelOf(node));
     }
 
+    async function getJson(url) {
+        const response = await fetch(url, { headers: { Accept: 'application/json' } });
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(body.message || 'Unable to load architecture history.');
+        return body;
+    }
+
+    async function loadVersionHistory() {
+        const host = el('versionHistory');
+        host.replaceChildren();
+        try {
+            const result = await getJson(config.versionsUrl);
+            const versions = result.versions ?? [];
+            if (versions.length === 0) {
+                host.textContent = 'No published versions yet.';
+                return;
+            }
+            versions.forEach((version) => {
+                const card = document.createElement('div');
+                card.className = 'rounded-xl bg-slate-50 p-3';
+                const title = document.createElement('div');
+                title.className = 'font-semibold text-slate-800';
+                title.textContent = 'Version ' + version.version_number;
+                const date = document.createElement('div');
+                date.className = 'mt-1 text-slate-500';
+                date.textContent = version.published_at ? new Date(version.published_at).toLocaleString() : 'Publication date unavailable';
+                const actions = document.createElement('div');
+                actions.className = 'mt-2 flex flex-wrap gap-2';
+                const diff = document.createElement('button');
+                diff.type = 'button';
+                diff.className = 'rounded-full bg-white px-3 py-1.5 font-semibold text-blue-700';
+                diff.textContent = 'Compare to current';
+                diff.addEventListener('click', () => showVersionDiff(version.id));
+                const restore = document.createElement('button');
+                restore.type = 'button';
+                restore.className = 'rounded-full bg-white px-3 py-1.5 font-semibold text-slate-700';
+                restore.textContent = 'Restore as new version';
+                restore.addEventListener('click', () => restoreVersion(version.id));
+                actions.append(diff, restore);
+                card.append(title, date, actions);
+                host.appendChild(card);
+            });
+        } catch (error) {
+            host.textContent = error.message;
+        }
+    }
+
+    async function showVersionDiff(versionId) {
+        const host = el('versionDiff');
+        try {
+            const result = await getJson(config.versionDiffBaseUrl + '/' + encodeURIComponent(versionId) + '/diff');
+            const nodes = result.nodes ?? {};
+            const edges = result.edges ?? {};
+            host.replaceChildren();
+            const heading = document.createElement('div');
+            heading.className = 'font-semibold';
+            heading.textContent = 'Version ' + result.to_version_number + ' compared with the current published graph';
+            const summary = document.createElement('p');
+            summary.className = 'mt-2 leading-5 text-slate-600';
+            summary.textContent = [
+                'Nodes: +' + (nodes.added?.length ?? 0) + ' added, ' + (nodes.removed?.length ?? 0) + ' removed, ' + (nodes.modified?.length ?? 0) + ' modified.',
+                'Relationships: +' + (edges.added?.length ?? 0) + ' added, ' + (edges.removed?.length ?? 0) + ' removed, ' + (edges.modified?.length ?? 0) + ' modified.',
+            ].join(' ');
+            host.append(heading, summary);
+            host.classList.remove('hidden');
+        } catch (error) {
+            host.textContent = error.message;
+            host.classList.remove('hidden');
+        }
+    }
+
+    async function restoreVersion(versionId) {
+        if (!window.confirm('Restore this snapshot as a new published version? Current ERP records will not be hard-deleted. The compiler will revalidate and reapply the selected structure.')) return;
+        try {
+            await post(config.versionRestoreBaseUrl + '/' + encodeURIComponent(versionId) + '/restore', { confirmed: true });
+            status('Architecture restored as a new immutable version. Reloading the editor…', 'green');
+            window.location.reload();
+        } catch (error) {
+            status(error.message, 'red');
+        }
+    }
+
     async function saveDraft() {
         try {
             const saved = await post(config.saveUrl, { revision, graph });
@@ -717,6 +799,7 @@ if (app) {
         el('saveDraft').addEventListener('click', saveDraft);
         el('validateGraph').addEventListener('click', validateGraph);
         el('previewGraph').addEventListener('click', previewGraph);
+        el('loadVersions').addEventListener('click', loadVersionHistory);
         el('publishGraph').addEventListener('click', publishGraph);
         el('connectNodes').addEventListener('click', connectSelected);
         el('deleteNode').addEventListener('click', () => removeNodes(selected));
@@ -769,4 +852,5 @@ if (app) {
     bind();
     syncInspector();
     renderCanvas();
+    loadVersionHistory();
 }
