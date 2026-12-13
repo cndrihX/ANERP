@@ -16,21 +16,27 @@ final class IndustryBlueprintRegistry
     /** @return list<array<string, mixed>> */
     public function all(?string $industry = null, ?string $companySize = null): array
     {
+        $catalogue = config('industry_blueprints.catalogue', []);
+
         if (Schema::hasTable('industry_blueprints')) {
-            $query = IndustryBlueprint::query()->where('is_active', true);
-            if ($industry !== null) $query->where('industry', $industry);
-            if ($companySize !== null) $query->where('company_size', $companySize);
+            $records = IndustryBlueprint::query()
+                ->where('is_active', true)
+                ->orderBy('industry')
+                ->orderBy('company_size')
+                ->orderByDesc('version')
+                ->get()
+                ->unique('blueprint_code');
 
-            $records = $query->orderBy('industry')->orderBy('company_size')->orderByDesc('version')->get()
-                ->unique('blueprint_code')
-                ->values();
-
-            if ($records->isNotEmpty()) {
-                return $records->map(fn (IndustryBlueprint $record): array => $record->blueprint_json)->all();
+            // Published records override packaged defaults by stable code.
+            // Unpublished/unseeded defaults remain visible, so publishing one
+            // custom revision cannot accidentally hide the rest of the PNG set.
+            $byCode = collect($catalogue)->keyBy('blueprint_code');
+            foreach ($records as $record) {
+                $byCode->put($record->blueprint_code, $record->blueprint_json);
             }
+            $catalogue = $byCode->values()->all();
         }
 
-        $catalogue = config('industry_blueprints.catalogue', []);
         return array_values(array_filter($catalogue, static function (array $item) use ($industry, $companySize): bool {
             return ($industry === null || ($item['industry'] ?? null) === $industry)
                 && ($companySize === null || ($item['company_size'] ?? null) === $companySize);
