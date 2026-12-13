@@ -124,8 +124,14 @@ if (app) {
 
     function selectNode(nodeId, additive = false) {
         selected = additive ? [...selected.filter((id) => id !== nodeId), nodeId].slice(-2) : [nodeId];
+        // Do not replace the canvas on a click: doing so cancels the browser's
+        // native double-click sequence before openScope can run.
+        el('nodeLayer').querySelectorAll('[data-node-id]').forEach((card) => {
+            const active = selected.includes(card.dataset.nodeId);
+            card.style.borderColor = active ? '#2563eb' : '#e2e8f0';
+            card.style.boxShadow = active ? '0 0 0 2px rgba(37,99,235,.15)' : '';
+        });
         syncInspector();
-        renderCanvas();
     }
 
     function createNodeElement(node) {
@@ -148,7 +154,20 @@ if (app) {
         meta.className = 'mt-1 text-[11px] text-slate-500';
         const code = dataOf(node).code ?? dataOf(node).role_code ?? '';
         meta.textContent = code ? String(code) : 'Select to inspect';
-        card.append(type, name, meta);
+        const menuButton = document.createElement('button');
+        menuButton.type = 'button';
+        menuButton.className = 'absolute right-2 top-2 z-10 grid h-7 w-7 place-items-center rounded-full text-lg leading-none text-slate-500 hover:bg-slate-100 hover:text-slate-900';
+        menuButton.textContent = '⋮';
+        menuButton.setAttribute('aria-label', 'More actions for ' + labelOf(node));
+        menuButton.title = 'More actions';
+        menuButton.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            selectNode(node.id);
+            const rect = card.getBoundingClientRect();
+            openContextMenu(rect.right - 8, rect.bottom, node.id);
+        });
+        card.append(menuButton, type, name, meta);
 
         card.addEventListener('click', (event) => {
             event.stopPropagation();
@@ -577,9 +596,53 @@ if (app) {
     }
 
     async function restoreVersion(versionId) {
-        if (!window.confirm('Restore this snapshot as a new published version? Current ERP records will not be hard-deleted. The compiler will revalidate and reapply the selected structure.')) return;
         try {
-            await post(config.versionRestoreBaseUrl + '/' + encodeURIComponent(versionId) + '/restore', { confirmed: true });
+            const baseUrl = config.versionRestoreBaseUrl + '/' + encodeURIComponent(versionId);
+            const previewResponse = await fetch(baseUrl + '/restore-preview', {
+                headers: { Accept: 'application/json' },
+            });
+            const previewBody = await previewResponse.json().catch(() => ({}));
+            if (!previewResponse.ok) {
+                throw new Error(previewBody.message ?? Object.values(previewBody.errors ?? {}).flat()[0] ?? 'Unable to preview snapshot restore.');
+            }
+
+            const plan = previewBody.plan ?? {};
+            const removed = plan.nodes?.removed ?? [];
+            const targets = plan.reassignable_targets ?? [];
+            const removalDecisions = [];
+            for (const item of removed) {
+                const available = item.available_actions ?? ['retain'];
+                const description = (item.label ?? item.node_id) + ' (' + item.type + ')';
+                const chosen = window.prompt(
+                    'The restored snapshot omits ' + description + '. Dependencies: ' +
+                    Object.entries(item.dependencies ?? {}).map(([key, count]) => key + ' ' + count).join(', ') +
+                    '. Choose one action: ' + available.join(', ') + '.',
+                    available[0]
+                );
+                if (chosen === null) return;
+                const action = chosen.trim().toLowerCase();
+                if (!available.includes(action)) {
+                    throw new Error('Invalid restore decision for ' + item.node_id + '. Choose: ' + available.join(', ') + '.');
+                }
+                const decision = { node_id: item.node_id, action };
+                if (action === 'reassign') {
+                    const compatible = targets.filter((target) => target.type === item.type);
+                    const choices = compatible.map((target) => target.id + ' — ' + labelOf(target));
+                    const targetNodeId = window.prompt(
+                        'Enter the replacement node ID for ' + item.node_id + ':\n' + choices.join('\n'),
+                        compatible[0]?.id ?? ''
+                    );
+                    if (targetNodeId === null) return;
+                    if (!compatible.some((target) => target.id === targetNodeId.trim())) {
+                        throw new Error('Choose a valid active replacement node of the same ERP type.');
+                    }
+                    decision.target_node_id = targetNodeId.trim();
+                }
+                removalDecisions.push(decision);
+            }
+
+            if (!window.confirm('Restore this snapshot as a new published version? Each removed ERP record will use the approved retain/reassign/deactivate decision. Historical records will not be hard-deleted.')) return;
+            await post(baseUrl + '/restore', { confirmed: true, removal_decisions: removalDecisions });
             status('Architecture restored as a new immutable version. Reloading the editor…', 'green');
             window.location.reload();
         } catch (error) {
