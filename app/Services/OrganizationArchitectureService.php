@@ -795,37 +795,40 @@ final class OrganizationArchitectureService
             if (!\App\Support\CompanyRoleService::canDelegateRoleForRoles($companyId,$actorRoleCodes,(string)$membership->role_code)) {
                 throw ValidationException::withMessages(['graph'=>'The publishing user cannot administer overrides for this membership role.']);
             }
-            $requestedPermissions = array_values(array_unique($node['data']['permissions'] ?? []));
-            // Graph-owned grants are an allow-list. When a role assignment is
-            // removed or a permission is no longer present in the user's
-            // current graph node, retain the audit row but convert the stale
-            // allow to deny. Role-derived permissions are independently
-            // removed by disabling the graph-managed company_user_roles row.
-            $managedAllows = DB::table('company_user_permissions')
-                ->where('company_id', $companyId)
-                ->where('user_id', $userId)
-                ->where('org_graph_managed', true)
-                ->where('effect', 'allow')
-                ->pluck('permission_code')
-                ->map(static fn ($permission): string => (string) $permission)
-                ->all();
-            $stalePermissions = array_values(array_diff($managedAllows, $requestedPermissions));
-            foreach ($stalePermissions as $stalePermission) {
-                DB::table('company_user_permissions')
+            $userData = is_array($node['data'] ?? null) ? $node['data'] : [];
+            $permissionsAreExplicit = array_key_exists('permissions', $userData);
+            $requestedPermissions = array_values(array_unique($userData['permissions'] ?? []));
+            // Graph-owned grants are an explicit allow-list only when the
+            // graph actually carries that field. Missing legacy fields do not
+            // revoke user grants. When an explicit list drops a prior allow,
+            // retain the audit row but convert the stale allow to deny.
+            if ($permissionsAreExplicit) {
+                $managedAllows = DB::table('company_user_permissions')
                     ->where('company_id', $companyId)
                     ->where('user_id', $userId)
-                    ->where('permission_code', $stalePermission)
                     ->where('org_graph_managed', true)
-                    ->update([
-                        'effect' => 'deny',
-                        'granted_by' => $actorUserId,
-                        'updated_at' => now(),
-                    ]);
-                $manifest['updated'][] = [
-                    'type' => 'user_permission_pruned',
-                    'user_id' => $userId,
-                    'permission_code' => $stalePermission,
-                ];
+                    ->where('effect', 'allow')
+                    ->pluck('permission_code')
+                    ->map(static fn ($permission): string => (string) $permission)
+                    ->all();
+                $stalePermissions = array_values(array_diff($managedAllows, $requestedPermissions));
+                foreach ($stalePermissions as $stalePermission) {
+                    DB::table('company_user_permissions')
+                        ->where('company_id', $companyId)
+                        ->where('user_id', $userId)
+                        ->where('permission_code', $stalePermission)
+                        ->where('org_graph_managed', true)
+                        ->update([
+                            'effect' => 'deny',
+                            'granted_by' => $actorUserId,
+                            'updated_at' => now(),
+                        ]);
+                    $manifest['updated'][] = [
+                        'type' => 'user_permission_pruned',
+                        'user_id' => $userId,
+                        'permission_code' => $stalePermission,
+                    ];
+                }
             }
 
             foreach ($requestedPermissions as $permission) {
