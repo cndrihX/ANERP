@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class PayrollLineEarning extends Model
 {
+    protected $table = 'payroll_line_taxable_earnings';
+
     protected $guarded = [];
 
     protected function casts(): array
