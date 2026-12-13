@@ -153,9 +153,16 @@ final class OrgGraphValidator
                 $moduleKey = strtolower(trim((string) ($routeData['module_key'] ?? '')));
                 $submoduleKey = strtolower(trim((string) ($routeData['submodule_key'] ?? '')));
                 $actionKey = strtolower(trim((string) ($routeData['action_key'] ?? '')));
+                $hasStageOrder = array_key_exists('stage_order', $routeData) || array_key_exists('stage', $routeData);
                 $stageOrder = (int) ($routeData['stage_order'] ?? $routeData['stage'] ?? 0);
-                if ($moduleKey === '' || $submoduleKey === '' || !in_array($actionKey, ['create','update','delete'], true) || $stageOrder < 1) {
-                    $errors[] = ['code'=>'APPROVAL_STAGE_FIELDS','path'=>"edges.$index",'message'=>'APPROVAL_ROUTE requires module_key, submodule_key, action_key and positive stage_order.'];
+                $hasAmountLimit = array_key_exists('amount_limit', $routeData) || array_key_exists('max_amount', $routeData);
+                if (!$hasStageOrder && $hasAmountLimit) {
+                    // Legacy amount-limit-only approval edges remain supported.
+                    if ($moduleKey === '' || $submoduleKey === '' || $actionKey === '') {
+                        $errors[] = ['code'=>'APPROVAL_LIMIT_FIELDS','path'=>"edges.$index",'message'=>'Amount-limit routes require module_key, submodule_key and action_key.'];
+                    }
+                } elseif ($moduleKey === '' || $submoduleKey === '' || !in_array($actionKey, ['create','update','delete'], true) || $stageOrder < 1) {
+                    $errors[] = ['code'=>'APPROVAL_STAGE_FIELDS','path'=>"edges.$index",'message'=>'Ordered APPROVAL_ROUTE requires module_key, submodule_key, create/update/delete action and positive stage_order.'];
                 } else {
                     $stageKey = $moduleKey . '|' . $submoduleKey . '|' . $actionKey;
                     if (isset($approvalStageOrders[$stageKey][$stageOrder])) {
@@ -181,19 +188,19 @@ final class OrgGraphValidator
         }
 
         $headquartersNodes = array_values(array_filter($nodes, static fn (array $node): bool => ($node['type'] ?? '') === 'headquarters'));
-        if (count($headquartersNodes) > 1) {
-            $errors[] = ['code'=>'MULTIPLE_HEADQUARTERS','message'=>'A company graph can contain only one Headquarters site.'];
-        } elseif (count($headquartersNodes) === 1) {
+        $companyRootIds = array_map(
+            static fn (array $node): string => (string) $node['id'],
+            $companyRoots
+        );
+        if (count($headquartersNodes) !== 1) {
+            $errors[] = ['code'=>'HEADQUARTERS_COUNT','message'=>'The organization graph must contain exactly one explicit Headquarters site beneath the Company root.'];
+        } elseif (count($companyRootIds) === 1) {
             $headquartersId = (string) $headquartersNodes[0]['id'];
-            $companyRootIds = array_map(
-                static fn (array $node): string => (string) $node['id'],
-                array_values(array_filter($nodes, static fn (array $node): bool => ($node['type'] ?? '') === 'company'))
-            );
             $attached = false;
             foreach ($edges as $edge) {
                 if (($edge['type'] ?? '') === 'CONTAINS'
                     && ($edge['target'] ?? null) === $headquartersId
-                    && in_array((string) ($edge['source'] ?? ''), $companyRootIds, true)) {
+                    && (string) ($edge['source'] ?? '') === $companyRootIds[0]) {
                     $attached = true;
                     break;
                 }
@@ -201,8 +208,6 @@ final class OrgGraphValidator
             if (!$attached) {
                 $errors[] = ['code'=>'HEADQUARTERS_PARENT','node'=>$headquartersId,'message'=>'Headquarters must be an explicit site directly beneath the Company root.'];
             }
-        } else {
-            $warnings[] = ['code'=>'HEADQUARTERS_MISSING','message'=>'Add an explicit Headquarters site beneath the Company root before using the full visual organization structure.'];
         }
 
         foreach ($nodes as $node) {
@@ -237,6 +242,11 @@ final class OrgGraphValidator
             if ($numbers !== range(1, count($numbers))) {
                 $errors[] = ['code'=>'APPROVAL_STAGE_SEQUENCE','route'=>$key,'message'=>'Approval stages must be contiguous and start at 1.'];
             }
+        }
+
+        $companyRoots = array_values(array_filter($nodes, static fn (array $node): bool => ($node['type'] ?? '') === 'company'));
+        if (count($companyRoots) !== 1) {
+            $errors[] = ['code'=>'COMPANY_ROOT_COUNT','message'=>'The organization graph must contain exactly one Company root node.'];
         }
 
         foreach ($nodes as $node) {
