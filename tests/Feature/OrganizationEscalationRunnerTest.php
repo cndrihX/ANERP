@@ -163,4 +163,66 @@ final class OrganizationEscalationRunnerTest extends TestCase
         self::assertSame(0, app(OrganizationEscalationRunner::class)->run(10));
         self::assertDatabaseCount('company_org_escalation_events', 0);
     }
+    public function test_pending_approval_is_not_escalated_until_current_stage_delay_has_elapsed(): void
+    {
+        $company = Company::create(['name' => 'Not Due Escalation Company', 'is_active' => true]);
+        $initiator = User::create([
+            'name' => 'Recent Stage Initiator',
+            'email' => 'recent-stage-' . uniqid() . '@example.test',
+            'password' => 'test-password',
+        ]);
+        $recipient = User::create([
+            'name' => 'Notified User',
+            'email' => 'notified-' . uniqid() . '@example.test',
+            'password' => 'test-password',
+        ]);
+        foreach ([$initiator, $recipient] as $user) {
+            $user->companies()->attach($company->id, ['role_code' => 'viewer', 'is_active' => true]);
+        }
+
+        DB::table('approval_requests')->insert([
+            'company_id' => $company->id,
+            'initiator_user_id' => $initiator->id,
+            'initiator_name' => $initiator->name,
+            'initiator_email' => $initiator->email,
+            'initiator_role_code' => 'viewer',
+            'module_key' => 'payroll',
+            'submodule_key' => 'runs',
+            'action_key' => 'approve',
+            'request_method' => 'POST',
+            'request_uri' => '/payroll/runs/1/approve',
+            'payload_encrypted' => 'test-encrypted-approval-payload',
+            'approver_role_codes' => json_encode(['viewer']),
+            'approval_stage_role_codes' => null,
+            'approval_stage_index' => 0,
+            'status' => 'pending',
+            'created_at' => now()->subHours(2),
+            // An old request with a recently entered/current stage must not
+            // inherit the old request's entire age for escalation timing.
+            'updated_at' => now(),
+        ]);
+
+        DB::table('company_org_escalation_routes')->insert([
+            'company_id' => $company->id,
+            'source_type' => 'user',
+            'source_id' => $initiator->id,
+            'target_type' => 'user',
+            'target_id' => $recipient->id,
+            'module_key' => 'payroll',
+            'submodule_key' => 'runs',
+            'action_key' => 'approve',
+            'after_minutes' => 30,
+            'is_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $notifications = \Mockery::mock(CompanyNotificationService::class);
+        $notifications->shouldNotReceive('notifyUser');
+        $this->app->instance(CompanyNotificationService::class, $notifications);
+
+        self::assertSame(0, app(OrganizationEscalationRunner::class)->run(10));
+        self::assertDatabaseCount('company_org_escalation_events', 0);
+    }
+
 }
