@@ -65,14 +65,19 @@ final class CompanyUserRoleService
         if ($branchId !== null && !DB::table('branches')->where('company_id', $companyId)->where('id', $branchId)->exists()) {
             throw ValidationException::withMessages(['graph' => 'The role assignment branch does not belong to this company.']);
         }
-        if ($branchId === null && !in_array((string) $membership->role_code, ['owner', 'admin'], true)) {
+        $actorMembership = DB::table('company_user')
+            ->where('company_id', $companyId)
+            ->where('user_id', $actorUserId)
+            ->where('is_active', true)
+            ->first();
+        $actorRole = (string) ($actorMembership->role_code ?? '');
+        if ($branchId === null && !in_array($actorRole, ['owner', 'admin'], true)) {
             throw ValidationException::withMessages(['graph' => 'Only an Owner or Administrator may assign company-wide, unscoped membership.']);
         }
-        if (!in_array((string) $membership->role_code, ['owner', 'admin'], true)
-            && $membership->branch_id !== null
-            && $branchId !== null
-            && (int) $membership->branch_id !== $branchId) {
-            throw ValidationException::withMessages(['graph' => 'Changing an existing membership branch scope requires Owner or Administrator authority.']);
+        if (!in_array($actorRole, ['owner', 'admin'], true)
+            && (($membership->branch_id === null && $branchId !== null)
+                || ($membership->branch_id !== null && (int) $membership->branch_id !== (int) $branchId))) {
+            throw ValidationException::withMessages(['graph' => 'Changing or widening an existing membership branch scope requires Owner or Administrator authority.']);
         }
 
         if (!Schema::hasTable('company_user_roles')) {
