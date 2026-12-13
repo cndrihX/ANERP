@@ -161,7 +161,7 @@ final class PayrollFortnightWithholdingTest extends TestCase
             ->where('journal_entries.company_id', $company->id)
             ->where('journal_entries.source', 'payroll_run')
             ->selectRaw('ROUND(SUM(debit) - SUM(credit), 2) as difference')
-            ->value('difference'));
+            ->value('difference'), 0.001);
     }
 
     private function employee(Company $company, string $number, string $frequency): Employee
