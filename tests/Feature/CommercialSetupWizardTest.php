@@ -127,6 +127,7 @@ final class CommercialSetupWizardTest extends TestCase
                 'proposalId' => $proposalId, 'companyId' => $companyId, 'companyName' => 'Sample PNG Company',
                 'country' => 'PG', 'currency' => 'PGK', 'issuedAt' => now()->toIso8601String(),
                 'blueprint' => $blueprint, 'organization' => $organization,
+                'entitlements' => ['maxUsers' => 10, 'maxBranches' => 1, 'maxWarehouses' => 1, 'enabledModules' => ['sales']],
                 'statutoryDefaults' => [
                     'ircSwt' => ['enabled' => true, 'authority' => 'Internal Revenue Commission', 'requiresConfiguration' => true],
                     'superannuation' => ['enabled' => true, 'employerRate' => 8.4, 'employeeRate' => 6, 'requiresReview' => true],
