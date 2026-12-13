@@ -85,7 +85,7 @@ $function$;
 
 DROP TRIGGER IF EXISTS anerp_test_email_live_membership_guard ON public.users;
 CREATE TRIGGER anerp_test_email_live_membership_guard
-BEFORE UPDATE OF email ON public.users
+BEFORE UPDATE OF email, is_sandbox_user ON public.users
 FOR EACH ROW EXECUTE FUNCTION public.anerp_reject_test_email_on_live_memberships();
 
 CREATE OR REPLACE FUNCTION public.anerp_reject_live_company_with_test_users()

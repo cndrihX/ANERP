@@ -76,7 +76,7 @@ final class SandboxProvisioningServiceTest extends TestCase
         self::assertNotNull($admin->password_expires_at);
         self::assertTrue($admin->password_expires_at->isFuture());
         self::assertTrue((bool) $admin->is_sandbox_user);
-        self::assertFalse(Hash::check($credential['password'], $admin->getRawOriginal('password')) === false);
+        self::assertTrue(Hash::check($credential['password'], $admin->password));
     }
 
     public function test_initial_credential_can_be_changed_and_clears_the_forced_change_flag(): void

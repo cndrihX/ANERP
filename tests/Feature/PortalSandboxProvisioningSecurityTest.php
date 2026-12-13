@@ -123,6 +123,7 @@ final class PortalSandboxProvisioningSecurityTest extends TestCase
             'email' => 'member@live-guard.test',
             'password' => 'initial-password',
         ]);
+        $user->forceFill(['is_sandbox_user' => true])->save();
 
         try {
             \Illuminate\Support\Facades\DB::table('company_user')->insert([
@@ -151,6 +152,7 @@ final class PortalSandboxProvisioningSecurityTest extends TestCase
             'email' => 'member@sandbox-guard.test',
             'password' => 'initial-password',
         ]);
+        $user->forceFill(['is_sandbox_user' => true])->save();
 
         \Illuminate\Support\Facades\DB::table('company_user')->insert([
             'company_id' => $company->id,
