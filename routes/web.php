@@ -73,6 +73,10 @@ use App\Http\Controllers\CompanyHelpController;
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\SandboxPreviewController;
 
+// One-time OVA first-boot commercial licence and PNG blueprint setup.
+Route::get('/setup', [CommercialSetupController::class, 'index'])->name('installation.setup');
+Route::post('/setup', [CommercialSetupController::class, 'store'])->middleware('throttle:5,1')->name('installation.setup.store');
+
 // Dedicated Laravel-owned sandbox audience; distinct from demo and live-company authentication.
 Route::post('/api/v1/sandbox/session', [SandboxPreviewController::class, 'login'])->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class])->middleware('throttle:5,1')->name('api.sandbox.session.issue');
 Route::post('/api/v1/sandbox/provision', [\App\Http\Controllers\PortalSandboxProvisioningController::class, 'store'])->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class])->middleware('throttle:15,1')->name('api.sandbox.provision');

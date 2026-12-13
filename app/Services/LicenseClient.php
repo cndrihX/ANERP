@@ -67,6 +67,11 @@ class LicenseClient
             php_uname('m'),
         ]));
     }
+    public function installationFingerprint(): string
+    {
+        return $this->fingerprint();
+    }
+
     private function normaliseControlPolicy(mixed $policy): array
     {
         if (!is_array($policy)) return [];
@@ -305,6 +310,15 @@ class LicenseClient
 
     public function status(bool $refreshIfDue = true): array
     {
+        // A commercial first-boot installation is authorized entirely from its
+        // signed offline artifacts. Invalid or copied artifacts fail closed and
+        // do not fall back to a previously cached central activation token.
+        $commercial = app(SignedCommercialArtifactVerifier::class)->status();
+        if (($commercial['configured'] ?? false) === true) {
+            unset($commercial['configured']);
+            return $commercial;
+        }
+
         $state = $this->readState();
         if (!$state || empty($state['entitlementToken']) || empty($state['installationId']) || empty($state['activationSecret'])) {
             return ['active' => false, 'reason' => 'ANERP has not been activated with a company subscription.', 'claims' => null];
@@ -357,6 +371,7 @@ class LicenseClient
         $state = $this->readState() ?? [];
         $status = $this->status(false);
         $claims = is_array($status['claims'] ?? null) ? $status['claims'] : [];
+        $commercialArtifact = (bool) ($status['commercialArtifact'] ?? false);
 
         $intervalHours = max(1, min(168, (int) ($state['controlPolicy']['updateCheckIntervalHours'] ?? ceil(((int) config('anerp.validation_interval_seconds', 21600)) / 3600))));
         $lastValidatedAt = (string) ($state['lastValidatedAt'] ?? '');
@@ -370,7 +385,7 @@ class LicenseClient
 
         return [
             'active' => (bool) ($status['active'] ?? false),
-            'installation_id' => isset($state['installationId']) ? (string) $state['installationId'] : null,
+            'installation_id' => isset($state['installationId']) ? (string) $state['installationId'] : (isset($claims['installationId']) ? (string) $claims['installationId'] : null),
             'license_id' => isset($state['licenseId']) ? (string) $state['licenseId'] : (isset($claims['sub']) ? (string) $claims['sub'] : null),
             'licensed_company_id' => isset($claims['companyId']) ? (string) $claims['companyId'] : (isset($state['companyId']) ? (string) $state['companyId'] : null),
             'licensed_company_name' => isset($claims['companyName']) && is_string($claims['companyName']) ? $claims['companyName'] : null,
@@ -378,19 +393,27 @@ class LicenseClient
             'expires_at' => isset($claims['licenseExpiresAt']) ? (string) $claims['licenseExpiresAt'] : (isset($claims['exp']) && is_numeric($claims['exp']) ? date(DATE_ATOM, (int) $claims['exp']) : null),
             'last_successful_validation_at' => $lastValidatedAt !== '' ? $lastValidatedAt : null,
             'central_validation_due' => $validationDue,
-            'central_validation_state' => !($status['active'] ?? false)
-                ? 'Offline grace exhausted; central revalidation required'
-                : (!empty($status['offline'])
-                    ? 'Central validation unavailable; signed offline grace is active'
-                    : ($validationDue ? 'Revalidation due' : 'Recently validated')),
+            'central_validation_state' => $commercialArtifact
+                ? (($status['active'] ?? false) ? 'Signed commercial licence and manifest verified offline' : 'Signed commercial artifact verification failed')
+                : (!($status['active'] ?? false)
+                    ? 'Offline grace exhausted; central revalidation required'
+                    : (!empty($status['offline'])
+                        ? 'Central validation unavailable; signed offline grace is active'
+                        : ($validationDue ? 'Revalidation due' : 'Recently validated'))),
             'offline_grace_hours' => (int) config('anerp.offline_grace_hours', 72),
-            'offline_grace_remaining_hours' => $status['offlineGraceRemainingHours'] ?? max(0, (int) ceil((((int) config('anerp.offline_grace_hours', 72) * 3600) - max(0, time() - ($lastValidatedTimestamp ?: 0))) / 3600)),
+            'offline_grace_remaining_hours' => $commercialArtifact ? null : ($status['offlineGraceRemainingHours'] ?? max(0, (int) ceil((((int) config('anerp.offline_grace_hours', 72) * 3600) - max(0, time() - ($lastValidatedTimestamp ?: 0))) / 3600))),
             'reason' => isset($status['reason']) && is_string($status['reason']) ? $status['reason'] : null,
         ];
     }
 
     public function forceValidate(): array
     {
+        $commercial = app(SignedCommercialArtifactVerifier::class)->status();
+        if (($commercial['configured'] ?? false) === true) {
+            unset($commercial['configured']);
+            return $commercial;
+        }
+
         $state = $this->readState();
         if (!$state || empty($state['entitlementToken'])) {
             return ['active' => false, 'reason' => 'This appliance has no activated licence.', 'claims' => null];
