@@ -110,6 +110,58 @@ final class CompanyUserRoleServiceTest extends TestCase
         ]);
     }
 
+    public function test_secondary_role_permissions_are_limited_to_the_membership_branch_and_inactive_roles_stop_authorizing(): void
+    {
+        $company = Company::create(['name' => 'Branch Role Company', 'is_active' => true]);
+        $branchOne = (int) DB::table('branches')->insertGetId([
+            'company_id' => $company->id, 'code' => 'BR-1', 'name' => 'Branch One',
+            'is_active' => true, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $branchTwo = (int) DB::table('branches')->insertGetId([
+            'company_id' => $company->id, 'code' => 'BR-2', 'name' => 'Branch Two',
+            'is_active' => true, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $owner = User::create(['name' => 'Owner', 'email' => 'owner-' . uniqid() . '@example.test', 'password' => 'test-password']);
+        $owner->companies()->attach($company->id, ['role_code' => 'owner', 'is_active' => true]);
+
+        $employee = User::create(['name' => 'Branch Employee', 'email' => 'branch-employee-' . uniqid() . '@example.test', 'password' => 'test-password']);
+        $employee->companies()->attach($company->id, ['role_code' => 'viewer', 'branch_id' => $branchOne, 'is_active' => true]);
+        CompanyRoleService::ensureDefaults((int) $company->id);
+
+        foreach ([
+            'custom_branch_one' => ['finance.view'],
+            'custom_branch_two' => ['finance.post'],
+        ] as $code => $permissions) {
+            DB::table('company_roles')->insert([
+                'company_id' => $company->id,
+                'role_code' => $code,
+                'name' => $code,
+                'permissions' => json_encode($permissions),
+                'is_system' => false,
+                'is_active' => true,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+
+        $roles = app(CompanyUserRoleService::class);
+        $roles->assign((int) $company->id, (int) $employee->id, 'custom_branch_one', $branchOne, (int) $owner->id);
+        $roles->assign((int) $company->id, (int) $employee->id, 'custom_branch_two', $branchTwo, (int) $owner->id);
+
+        $request = Request::create('/');
+        $request->setUserResolver(static fn () => $employee);
+        $request->attributes->set('activeCompany', $company);
+
+        self::assertTrue(CompanyAuthorizer::hasPermission($request, 'finance.view'));
+        self::assertFalse(CompanyAuthorizer::hasPermission($request, 'finance.post'));
+
+        DB::table('company_roles')->where('company_id', $company->id)->where('role_code', 'custom_branch_one')
+            ->update(['is_active' => false, 'updated_at' => now()]);
+
+        self::assertFalse(CompanyAuthorizer::hasPermission($request, 'finance.view'));
+        self::assertSame('viewer', DB::table('company_user')->where('company_id', $company->id)->where('user_id', $employee->id)->value('role_code'));
+    }
+
     public function test_owner_and_admin_cannot_be_assigned_as_secondary_roles(): void
     {
         $company = Company::create(['name' => 'Protected roles Company', 'is_active' => true]);
