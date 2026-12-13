@@ -44,7 +44,7 @@ class WarehouseReplenishmentController extends Controller
                 ->where('purchase_orders.company_id', $companyId)->where('purchase_orders.warehouse_id', $warehouseId)
                 ->where('purchase_order_lines.product_id', $product->id)
                 ->whereIn('purchase_orders.status', ['submitted', 'approved', 'partially_received'])
-                ->selectRaw('COALESCE(SUM(GREATEST(quantity_ordered - quantity_received, 0)), 0) as outstanding')->value('outstanding') : 0;
+                ->selectRaw('COALESCE(SUM(CASE WHEN quantity_ordered > quantity_received THEN quantity_ordered - quantity_received ELSE 0 END), 0) as outstanding')->value('outstanding') : 0;
             $available = round($onHand - $reserved, 3);
             $projected = round($available + $incoming, 3);
             $minimum = (float) ($level->minimum_stock ?? 0);
