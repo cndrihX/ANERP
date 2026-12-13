@@ -195,28 +195,37 @@ final class OrganizationArchitecturePlanService
             'cost_center' => 'company_cost_centers',
             'role' => 'company_roles',
             'employee' => 'employees',
+            'user' => 'company_user',
             default => null,
         };
         if (!$table || !Schema::hasTable($table)) return null;
 
         $data = is_array($node['data'] ?? null) ? $node['data'] : [];
-        $id = (int) ($node['entity_id'] ?? 0);
+        $id = (int) ($node['entity_id'] ?? $data['user_id'] ?? 0);
         $query = DB::table($table)->where('company_id', $companyId);
-        if ($id > 0) $query->where('id', $id);
-        else {
+        if ($table === 'company_user') {
+            if ($id <= 0) return null;
+            $query->where('user_id', $id)->where('is_active', true);
+        } elseif ($id > 0) {
+            $query->where('id', $id);
+        } else {
             $code = (string) ($data['code'] ?? $data['role_code'] ?? $node['code'] ?? '');
             if ($code === '') return null;
             $query->where($table === 'company_roles' ? 'role_code' : 'code', $table === 'company_roles' ? strtolower($code) : strtoupper($code));
         }
-        if (Schema::hasColumn($table, 'is_active')) $query->where('is_active', true);
+        if ($table !== 'company_user' && Schema::hasColumn($table, 'is_active')) $query->where('is_active', true);
         $row = $query->first();
         if (!$row) return null;
+        $recordId = $table === 'company_user' ? (int) $row->user_id : (int) $row->id;
+        $userName = $table === 'company_user'
+            ? (string) (DB::table('users')->where('id', $recordId)->value('name') ?? $node['label'] ?? 'User')
+            : (string) ($row->name ?? $row->employee_number ?? $node['label'] ?? $type);
         return [
             'type' => $type,
             'table' => $table,
-            'id' => (int) $row->id,
-            'code' => (string) ($row->code ?? $row->role_code ?? ''),
-            'name' => (string) ($row->name ?? $row->employee_number ?? $node['label'] ?? $type),
+            'id' => $recordId,
+            'code' => (string) ($row->code ?? $row->role_code ?? $recordId),
+            'name' => $userName,
             'is_system' => (bool) ($row->is_system ?? false),
             '_table' => $table,
         ];
@@ -247,6 +256,13 @@ final class OrganizationArchitecturePlanService
             'warehouses' => ['stock_movements' => ['warehouse_id'], 'stock_transfers' => ['source_warehouse_id', 'destination_warehouse_id'], 'company_branch_transfer_routes' => ['source_warehouse_id', 'destination_warehouse_id'], 'warehouse_bins' => ['warehouse_id'], 'warehouse_replenishment_levels' => ['warehouse_id'], 'stock_quarantine_cases' => ['warehouse_id']],
             'company_departments' => ['employee_org_assignments' => ['department_id'], 'company_org_approval_limits' => ['department_id'], 'company_departments' => ['parent_id']],
             'company_roles' => ['company_user_roles' => ['role_code'], 'company_user' => ['role_code']],
+            'company_user' => [
+                'company_user_roles' => ['user_id'],
+                'company_user_permissions' => ['user_id'],
+                'employees' => ['user_id'],
+                'approval_requests' => ['initiator_user_id'],
+                'company_notifications' => ['user_id'],
+            ],
             'company_cost_centers' => ['journal_lines' => ['cost_center_id']],
             default => [],
         };
@@ -276,6 +292,7 @@ final class OrganizationArchitecturePlanService
                 ? ['retain']
                 : ((($dependencies['company_user_roles.role_code'] ?? 0) + ($dependencies['company_user.role_code'] ?? 0) > 0)
                     ? ['retain', 'reassign'] : ['retain', 'deactivate']),
+            'company_user' => ['retain'],
             'warehouses','company_cost_centers' => $total > 0 ? ['retain'] : ['retain', 'deactivate'],
             default => ['retain'],
         };
@@ -287,18 +304,30 @@ final class OrganizationArchitecturePlanService
             throw ValidationException::withMessages(['removal_decisions' => 'A node can only be reassigned to an existing record of the same ERP type.']);
         }
         if ($source['table'] === 'branches') {
-            foreach (['warehouses','employees','company_departments','employee_org_assignments','company_user','company_user_roles','company_org_approval_limits'] as $table) {
-                if (Schema::hasTable($table) && Schema::hasColumn($table, 'company_id') && Schema::hasColumn($table, 'branch_id')) {
-                    DB::table($table)->where('company_id', $companyId)->where('branch_id', $source['id'])->update(['branch_id' => $target['id'], 'updated_at' => now()]);
-                }
+            foreach (['warehouses','employees','company_departments','company_cost_centers','company_user','company_user_roles','company_org_approval_limits'] as $table) {
+                if (!Schema::hasTable($table) || !Schema::hasColumn($table, 'company_id') || !Schema::hasColumn($table, 'branch_id')) continue;
+                $query = DB::table($table)->where('company_id', $companyId)->where('branch_id', $source['id']);
+                if (Schema::hasColumn($table, 'is_active')) $query->where('is_active', true);
+                if ($table === 'company_user_roles') $query->where('is_active', true);
+                $query->update(['branch_id' => $target['id'], 'updated_at' => now()]);
+            }
+            if (Schema::hasTable('employee_org_assignments')) {
+                DB::table('employee_org_assignments')->where('company_id', $companyId)
+                    ->where('branch_id', $source['id'])->whereNull('effective_until')
+                    ->update(['branch_id' => $target['id'], 'updated_at' => now()]);
             }
             return;
         }
         if ($source['table'] === 'company_departments') {
-            foreach (['employee_org_assignments','company_org_approval_limits'] as $table) {
-                if (Schema::hasTable($table) && Schema::hasColumn($table, 'company_id') && Schema::hasColumn($table, 'department_id')) {
-                    DB::table($table)->where('company_id', $companyId)->where('department_id', $source['id'])->update(['department_id' => $target['id'], 'updated_at' => now()]);
-                }
+            if (Schema::hasTable('employee_org_assignments')) {
+                DB::table('employee_org_assignments')->where('company_id', $companyId)
+                    ->where('department_id', $source['id'])->whereNull('effective_until')
+                    ->update(['department_id' => $target['id'], 'updated_at' => now()]);
+            }
+            if (Schema::hasTable('company_org_approval_limits')) {
+                DB::table('company_org_approval_limits')->where('company_id', $companyId)
+                    ->where('department_id', $source['id'])->where('is_active', true)
+                    ->update(['department_id' => $target['id'], 'updated_at' => now()]);
             }
             if (Schema::hasColumn('company_departments', 'parent_id')) {
                 DB::table('company_departments')->where('company_id', $companyId)->where('parent_id', $source['id'])->update(['parent_id' => $target['id'], 'updated_at' => now()]);
@@ -308,14 +337,52 @@ final class OrganizationArchitecturePlanService
         if ($source['table'] === 'company_roles') {
             $oldCode = (string) $source['code'];
             $newCode = (string) $target['code'];
-            foreach (DB::table('company_user_roles')->where('company_id', $companyId)->where('role_code', $oldCode)->get() as $assignment) {
-                $existing = DB::table('company_user_roles')->where('company_id', $companyId)->where('user_id', $assignment->user_id)->where('role_code', $newCode)->first();
+            foreach (DB::table('company_user_roles')
+                ->where('company_id', $companyId)
+                ->where('role_code', $oldCode)
+                ->where('is_active', true)
+                ->get() as $assignment) {
+                $existing = DB::table('company_user_roles')
+                    ->where('company_id', $companyId)
+                    ->where('user_id', $assignment->user_id)
+                    ->where('role_code', $newCode)
+                    ->where('is_active', true)
+                    ->first();
                 if ($existing) {
-                    DB::table('company_user_roles')->where('id', $assignment->id)->update(['is_active' => false, 'is_primary' => false, 'updated_at' => now()]);
+                    if ((bool) $assignment->is_primary && !(bool) $existing->is_primary) {
+                        DB::table('company_user_roles')->where('id', $existing->id)->update([
+                            'is_primary' => true,
+                            'updated_at' => now(),
+                        ]);
+                    }
                 } else {
-                    DB::table('company_user_roles')->where('id', $assignment->id)->update(['role_code' => $newCode, 'updated_at' => now()]);
+                    DB::table('company_user_roles')->insert([
+                        'company_id' => $companyId,
+                        'user_id' => $assignment->user_id,
+                        'role_code' => $newCode,
+                        'branch_id' => $assignment->branch_id,
+                        'is_primary' => (bool) $assignment->is_primary,
+                        'is_active' => true,
+                        'org_graph_managed' => (bool) ($assignment->org_graph_managed ?? false),
+                        'assigned_by' => $assignment->assigned_by,
+                        'created_at' => now(),
+                        'updated_at' => now(),
+                    ]);
                 }
-                DB::table('company_user')->where('company_id', $companyId)->where('user_id', $assignment->user_id)->where('role_code', $oldCode)->update(['role_code' => $newCode, 'updated_at' => now()]);
+
+                // Mark the original assignment inactive; never rewrite its role
+                // code, so the earlier assignment remains auditable.
+                DB::table('company_user_roles')->where('id', $assignment->id)->update([
+                    'is_active' => false,
+                    'is_primary' => false,
+                    'updated_at' => now(),
+                ]);
+                $membership = DB::table('company_user')->where('company_id', $companyId)
+                    ->where('user_id', $assignment->user_id)->where('is_active', true)->first();
+                if ($membership && (string) $membership->role_code === $oldCode) {
+                    DB::table('company_user')->where('company_id', $companyId)->where('user_id', $assignment->user_id)
+                        ->update(['role_code' => $newCode, 'updated_at' => now()]);
+                }
             }
         }
     }
