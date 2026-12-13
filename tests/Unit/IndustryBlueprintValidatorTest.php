@@ -7,6 +7,18 @@ use Tests\TestCase;
 
 final class IndustryBlueprintValidatorTest extends TestCase
 {
+    public function test_all_packaged_industry_and_size_defaults_validate(): void
+    {
+        $validator = new IndustryBlueprintValidator();
+        $catalogue = config('industry_blueprints.catalogue', []);
+
+        self::assertCount(30, $catalogue);
+        foreach ($catalogue as $blueprint) {
+            $result = $validator->validate($blueprint);
+            self::assertTrue($result['valid'], ($blueprint['blueprint_code'] ?? 'unknown') . ': ' . json_encode($result['errors']));
+        }
+    }
+
     public function test_accepts_a_valid_png_blueprint(): void
     {
         $result = (new IndustryBlueprintValidator())->validate([
