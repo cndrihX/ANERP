@@ -118,12 +118,17 @@ final class PortalSandboxProvisioningSecurityTest extends TestCase
         }
 
         $company = Company::create(['name' => 'Live Membership Guard', 'is_active' => true, 'is_sandbox' => false]);
+        Company::create([
+            'name' => 'Allocated Preview Domain',
+            'is_active' => true,
+            'is_sandbox' => true,
+            'preview_domain' => 'live-guard.test',
+        ]);
         $user = User::create([
             'name' => 'Preview User',
             'email' => 'member@live-guard.test',
             'password' => 'initial-password',
         ]);
-        $user->forceFill(['is_sandbox_user' => true])->save();
 
         try {
             \Illuminate\Support\Facades\DB::table('company_user')->insert([

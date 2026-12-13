@@ -37,16 +37,25 @@ AS $function$
 DECLARE
     company_is_sandbox boolean;
     member_is_sandbox_user boolean;
+    member_email text;
 BEGIN
-    SELECT c.is_sandbox, u.is_sandbox_user
-      INTO company_is_sandbox, member_is_sandbox_user
+    SELECT c.is_sandbox, u.is_sandbox_user, u.email
+      INTO company_is_sandbox, member_is_sandbox_user, member_email
       FROM public.companies c
       JOIN public.users u ON u.id = NEW.user_id
      WHERE c.id = NEW.company_id;
 
     IF FOUND
        AND COALESCE(company_is_sandbox, false) = false
-       AND COALESCE(member_is_sandbox_user, false) = true THEN
+       AND (
+           COALESCE(member_is_sandbox_user, false) = true
+           OR EXISTS (
+               SELECT 1
+                 FROM public.companies preview
+                WHERE COALESCE(preview.is_sandbox, false) = true
+                  AND lower(preview.preview_domain) = lower(split_part(COALESCE(member_email, ''), '@', 2))
+           )
+       ) THEN
         RAISE EXCEPTION 'A .test user cannot be associated with a live company.'
             USING ERRCODE = '23514',
                   CONSTRAINT = 'anerp_test_user_live_company_guard';
@@ -115,7 +124,10 @@ BEGIN
              FROM public.company_user cu
              JOIN public.users u ON u.id = cu.user_id
             WHERE cu.company_id = NEW.id
-              AND COALESCE(u.is_sandbox_user, false) = true
+              AND (
+                  COALESCE(u.is_sandbox_user, false) = true
+                  OR lower(split_part(COALESCE(u.email, ''), '@', 2)) = lower(COALESCE(NEW.preview_domain, ''))
+              )
        ) THEN
         RAISE EXCEPTION 'A company with .test members cannot be promoted to a live company.'
             USING ERRCODE = '23514',
