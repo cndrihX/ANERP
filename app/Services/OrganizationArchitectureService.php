@@ -529,15 +529,19 @@ final class OrganizationArchitectureService
                         || ($existingMembership->branch_id !== null && (int)$existingMembership->branch_id !== (int)$branchId))) {
                     throw ValidationException::withMessages(['graph'=>'Changing or widening an existing membership branch scope requires owner or admin authority.']);
                 }
+                $edgeData = is_array($edge['data'] ?? null) ? $edge['data'] : [];
+                $makePrimary = array_key_exists('is_primary', $edgeData)
+                    ? (bool) $edgeData['is_primary']
+                    : in_array((string) ($existingMembership?->role_code ?? ''), ['viewer', 'employee'], true);
                 app(\App\Services\CompanyUserRoleService::class)->assign(
                     $companyId,
                     (int) $employee->user_id,
                     $roleCode,
                     $branchId === null ? null : (int) $branchId,
                     $actorUserId,
-                    (bool) ($edge['data']['is_primary'] ?? false)
+                    $makePrimary
                 );
-                $manifest['updated'][]=['type'=>'company_membership_role','employee_id'=>$employeeId,'user_id'=>(int)$employee->user_id,'role_code'=>$roleCode,'branch_id'=>$branchId,'is_primary'=>(bool)($edge['data']['is_primary'] ?? false)];
+                $manifest['updated'][]=['type'=>'company_membership_role','employee_id'=>$employeeId,'user_id'=>(int)$employee->user_id,'role_code'=>$roleCode,'branch_id'=>$branchId,'is_primary'=>$makePrimary];
             } elseif (($target['type'] ?? '') === 'user') {
                 $targetUserId = (int)($target['entity_id'] ?? $target['data']['user_id'] ?? 0);
                 if (!$employee->user_id || (int)$employee->user_id !== $targetUserId) {
