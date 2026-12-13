@@ -32,7 +32,8 @@ final class CompanyPermissionMap
 
     private const KNOWN_PERMISSIONS = [
         'inventory.view', 'inventory.manage', 'inventory.barcode.manage', 'inventory.replenishment.manage',
-        'inventory.receive', 'inventory.transfer', 'inventory.adjust.approve',
+        'inventory.receive', 'inventory.transfer', 'inventory.transfer.route.override', 'inventory.adjust.approve',
+        'inventory.transfer.route.override',
         'warehouse.view', 'warehouse.manage', 'warehouse.receive', 'warehouse.dispatch', 'inventory.barcode.manage',
         'procurement.view', 'procurement.create', 'procurement.submit',
         'procurement.receive', 'procurement.approve', 'procurement.invoice.match',
