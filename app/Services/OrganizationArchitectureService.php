@@ -186,6 +186,24 @@ final class OrganizationArchitectureService
         });
     }
 
+    public function versions(int $companyId): array
+    {
+        return DB::table('company_org_architecture_versions')
+            ->where('company_id', $companyId)
+            ->orderByDesc('version_number')
+            ->limit(100)
+            ->get(['id', 'version_number', 'schema_version', 'published_by', 'published_at', 'created_at'])
+            ->map(static fn (object $row): array => [
+                'id' => (int) $row->id,
+                'version_number' => (int) $row->version_number,
+                'schema_version' => (int) $row->schema_version,
+                'published_by' => $row->published_by === null ? null : (int) $row->published_by,
+                'published_at' => $row->published_at,
+                'created_at' => $row->created_at,
+            ])
+            ->all();
+    }
+
     public function reverseDiff(int $companyId, int $targetVersionId, ?int $fromVersionId = null): array
     {
         $targetRow = DB::table('company_org_architecture_versions')
