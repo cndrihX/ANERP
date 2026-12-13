@@ -169,4 +169,62 @@ final class PortalSandboxProvisioningSecurityTest extends TestCase
             'is_active' => true,
         ]);
     }
+
+    public function test_postgres_rejects_removing_the_preview_identity_marker(): void
+    {
+        if (\Illuminate\Support\Facades\DB::connection()->getDriverName() !== 'pgsql') {
+            $this->markTestSkipped('The preview identity marker trigger is PostgreSQL-specific.');
+        }
+
+        $user = User::create([
+            'name' => 'Preview Marker User',
+            'email' => 'marker-user@marker-guard.test',
+            'password' => 'initial-password',
+        ]);
+        $user->forceFill(['is_sandbox_user' => true])->save();
+
+        try {
+            $user->forceFill(['is_sandbox_user' => false])->save();
+            self::fail('A sandbox preview identity marker must not be removable.');
+        } catch (QueryException $exception) {
+            self::assertStringContainsString('anerp_test_user_live_company_guard', $exception->getMessage());
+        }
+    }
+
+    public function test_postgres_prevents_promoting_a_company_while_preview_users_remain_members(): void
+    {
+        if (\Illuminate\Support\Facades\DB::connection()->getDriverName() !== 'pgsql') {
+            $this->markTestSkipped('The preview company promotion trigger is PostgreSQL-specific.');
+        }
+
+        $company = Company::create([
+            'name' => 'Preview Promotion Guard',
+            'is_active' => true,
+            'is_sandbox' => true,
+            'preview_domain' => 'promotion-guard.test',
+        ]);
+        $user = User::create([
+            'name' => 'Preview Promotion User',
+            'email' => 'member@promotion-guard.test',
+            'password' => 'initial-password',
+        ]);
+        $user->forceFill(['is_sandbox_user' => true])->save();
+
+        \Illuminate\Support\Facades\DB::table('company_user')->insert([
+            'company_id' => $company->id,
+            'user_id' => $user->id,
+            'role_code' => 'staff',
+            'is_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        try {
+            $company->forceFill(['is_sandbox' => false])->save();
+            self::fail('A company with preview identities must not be promoted to live.');
+        } catch (QueryException $exception) {
+            self::assertStringContainsString('anerp_test_user_live_company_guard', $exception->getMessage());
+        }
+    }
+
 }

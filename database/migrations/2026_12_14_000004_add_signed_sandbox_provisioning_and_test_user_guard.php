@@ -67,6 +67,21 @@ LANGUAGE plpgsql
 AS $function$
 BEGIN
     IF COALESCE(NEW.is_sandbox_user, false)
+       AND lower(split_part(COALESCE(NEW.email, ''), '@', 2)) NOT LIKE '%.test' THEN
+        RAISE EXCEPTION 'A sandbox preview identity must retain its allocated .test email domain.'
+            USING ERRCODE = '23514',
+                  CONSTRAINT = 'anerp_test_user_live_company_guard';
+    END IF;
+
+    IF TG_OP = 'UPDATE'
+       AND COALESCE(OLD.is_sandbox_user, false)
+       AND NOT COALESCE(NEW.is_sandbox_user, false) THEN
+        RAISE EXCEPTION 'A sandbox preview identity marker cannot be removed.'
+            USING ERRCODE = '23514',
+                  CONSTRAINT = 'anerp_test_user_live_company_guard';
+    END IF;
+
+    IF COALESCE(NEW.is_sandbox_user, false)
        AND EXISTS (
            SELECT 1
              FROM public.company_user cu
@@ -85,7 +100,7 @@ $function$;
 
 DROP TRIGGER IF EXISTS anerp_test_email_live_membership_guard ON public.users;
 CREATE TRIGGER anerp_test_email_live_membership_guard
-BEFORE UPDATE OF email, is_sandbox_user ON public.users
+BEFORE INSERT OR UPDATE OF email, is_sandbox_user ON public.users
 FOR EACH ROW EXECUTE FUNCTION public.anerp_reject_test_email_on_live_memberships();
 
 CREATE OR REPLACE FUNCTION public.anerp_reject_live_company_with_test_users()
