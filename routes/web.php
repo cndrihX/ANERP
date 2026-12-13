@@ -431,3 +431,19 @@ Route::middleware(['auth', \App\Http\Middleware\CompanyRlsContext::class, Ensure
     Route::post('/payroll/{run}/approve', [PayrollController::class, 'approve'])->name('payroll.approve');
     Route::get('/payroll/payslips/{line}', [PayrollController::class, 'payslip'])->name('payroll.payslip');
 });
+
+/*
+|--------------------------------------------------------------------------
+| Public commercial blueprint catalogue
+|--------------------------------------------------------------------------
+| Blueprint definitions contain no tenant data or credentials. The catalogue
+| is intentionally read-only here; tenant creation and compilation remain
+| protected application workflows.
+*/
+Route::get('/api/v1/blueprints', [\App\Http\Controllers\Api\V1\IndustryBlueprintController::class, 'index'])
+    ->middleware('throttle:60,1')
+    ->name('api.v1.blueprints.index');
+Route::get('/api/v1/blueprints/{code}', [\App\Http\Controllers\Api\V1\IndustryBlueprintController::class, 'show'])
+    ->where('code', '[A-Z0-9_]+')
+    ->middleware('throttle:60,1')
+    ->name('api.v1.blueprints.show');
