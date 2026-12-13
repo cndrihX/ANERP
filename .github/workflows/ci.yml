@@ -81,7 +81,7 @@ jobs:
           cd /tmp/anerp-test
           php artisan migrate:fresh --force
           # Use a table-owning runtime role that cannot bypass PostgreSQL RLS.
-          psql -h 127.0.0.1 -U postgres -d anerp_test -v ON_ERROR_STOP=1 <<'SQL'
+          PGPASSWORD=postgres psql -h 127.0.0.1 -U postgres -d anerp_test -v ON_ERROR_STOP=1 <<'SQL'
           DO $anerp$ BEGIN
             IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anerp_test_runtime') THEN
               CREATE ROLE anerp_test_runtime LOGIN PASSWORD 'runtime-test' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
