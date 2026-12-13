@@ -28,7 +28,7 @@ final class CommercialSetupController extends Controller
     public function store(Request $request, SignedCommercialArtifactVerifier $verifier)
     {
         $data = $request->validate([
-            'license_artifact' => ['required', 'file', 'max:2048', 'mimes:json'],
+            'license_artifact' => ['required', 'file', 'max:2048'],
             'blueprint_manifest' => ['required', 'file', 'max:2048', 'mimes:json'],
             'owner_name' => ['required', 'string', 'max:160'],
             'owner_email' => ['required', 'email', 'max:255'],
@@ -45,8 +45,8 @@ final class CommercialSetupController extends Controller
         }
 
         try {
-            $licenseArtifact = json_decode($data['license_artifact']->get(), true, 64, JSON_THROW_ON_ERROR);
-            $blueprintManifest = json_decode($data['blueprint_manifest']->get(), true, 64, JSON_THROW_ON_ERROR);
+            $licenseArtifact = json_decode($data['license_artifact']->getContent(), true, 64, JSON_THROW_ON_ERROR);
+            $blueprintManifest = json_decode($data['blueprint_manifest']->getContent(), true, 64, JSON_THROW_ON_ERROR);
             if (!is_array($licenseArtifact) || !is_array($blueprintManifest)) {
                 throw new RuntimeException('Upload valid anerp-license.json and anerp-blueprint-manifest.json files.');
             }
