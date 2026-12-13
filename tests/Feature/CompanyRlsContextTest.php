@@ -134,15 +134,27 @@ final class CompanyRlsContextTest extends TestCase
         self::assertSame('', (string) DB::selectOne("SELECT current_setting('anerp.company_id', true) AS tenant")->tenant);
     }
 
-    public function test_tenant_wrapper_executes_callback_without_pgsql_session_sql_on_sqlite(): void
+    public function test_tenant_wrapper_executes_callback_and_clears_postgres_context(): void
     {
-        self::assertSame('sqlite', DB::connection()->getDriverName());
+        $driver = DB::connection()->getDriverName();
         $result = app(CompanyRlsContext::class)->runForCompany(
             999,
             null,
-            static fn (): string => 'tenant-work-completed'
+            static function () use ($driver): string {
+                if ($driver === 'pgsql') {
+                    $context = DB::selectOne("SELECT current_setting('anerp.company_id', true) AS company_id");
+                    self::assertSame('999', $context->company_id);
+                }
+
+                return 'tenant-work-completed';
+            }
         );
+
         self::assertSame('tenant-work-completed', $result);
+        if ($driver === 'pgsql') {
+            $context = DB::selectOne("SELECT current_setting('anerp.company_id', true) AS company_id");
+            self::assertSame('', $context->company_id);
+        }
     }
 
     public function test_multi_role_and_escalation_tables_exist_after_clean_sqlite_migrations(): void
