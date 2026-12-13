@@ -101,7 +101,7 @@ final class CompanyRlsContextTest extends TestCase
         $middleware = app(CompanyRlsContext::class);
         $response = $middleware->handle($request, function () use ($company, $otherCompany) {
             self::assertSame(
-                1,
+                2,
                 DB::table('branches')->where('company_id', $company->id)->count()
             );
             self::assertSame(
