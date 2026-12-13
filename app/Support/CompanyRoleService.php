@@ -143,6 +143,18 @@ final class CompanyRoleService
         return array_values($baseline);
     }
 
+    /** @param list<string> $roleCodes @return list<string> */
+    public static function effectivePermissionsForRoles(int $companyId, array $roleCodes): array
+    {
+        $permissions = [];
+        foreach (array_values(array_unique($roleCodes)) as $roleCode) {
+            $current = self::effectivePermissions($companyId, (string) $roleCode);
+            $permissions = array_merge($permissions, $current);
+        }
+
+        return array_values(array_unique($permissions));
+    }
+
     /**
      * A manager may only assign a role whose entire permission set is a subset
      * of their own. Owners/admins inherit '*' and can delegate every profile.
