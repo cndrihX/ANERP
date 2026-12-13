@@ -536,6 +536,7 @@ final class OrganizationArchitectureService
                     [
                         'amount_limit' => (float) $limitAmount,
                         'is_active' => true,
+                        'org_graph_managed' => true,
                         'updated_by' => $actorUserId,
                         'updated_at' => now(),
                         'created_at' => now(),
@@ -626,7 +627,7 @@ final class OrganizationArchitectureService
                     ['company_id'=>$companyId,'employee_id'=>$employeeId,'department_id'=>$departmentId],
                     ['branch_id'=>$branchId,'role_code'=>$edge['data']['role_code'] ?? null,
                      'position_title'=>$edge['data']['position_title'] ?? null,'is_primary'=>$isPrimary,
-                     'assigned_by'=>$actorUserId,'updated_at'=>now(),'created_at'=>now()]
+                     'org_graph_managed'=>true,'assigned_by'=>$actorUserId,'updated_at'=>now(),'created_at'=>now()]
                 );
                 $manifest['updated'][]=['type'=>'employee_org_assignment','employee_id'=>$employeeId,'department_id'=>(int)$departmentId,'primary'=>$isPrimary];
             } elseif (($target['type'] ?? '') === 'role') {
@@ -687,7 +688,7 @@ final class OrganizationArchitectureService
                 }
                 DB::table('company_user_permissions')->updateOrInsert(
                     ['company_id'=>$companyId,'user_id'=>$userId,'permission_code'=>$permission],
-                    ['effect'=>'allow','granted_by'=>$actorUserId,'updated_at'=>now(),'created_at'=>now()]
+                    ['effect'=>'allow','org_graph_managed'=>true,'granted_by'=>$actorUserId,'updated_at'=>now(),'created_at'=>now()]
                 );
             }
             foreach (array_values(array_unique($node['data']['permission_removals'] ?? [])) as $permission) {
@@ -696,7 +697,7 @@ final class OrganizationArchitectureService
                 }
                 DB::table('company_user_permissions')->updateOrInsert(
                     ['company_id'=>$companyId,'user_id'=>$userId,'permission_code'=>$permission],
-                    ['effect'=>'deny','granted_by'=>$actorUserId,'updated_at'=>now(),'created_at'=>now()]
+                    ['effect'=>'deny','org_graph_managed'=>true,'granted_by'=>$actorUserId,'updated_at'=>now(),'created_at'=>now()]
                 );
             }
         }
