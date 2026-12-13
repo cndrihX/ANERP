@@ -24,4 +24,9 @@ class PayrollLine extends Model
     {
         return $this->hasMany(PayrollLineEarning::class, 'payroll_line_id')->orderBy('id');
     }
+
+    public function withholdingPeriods(): HasMany
+    {
+        return $this->hasMany(PayrollLineWithholdingPeriod::class, 'payroll_line_id');
+    }
 }
