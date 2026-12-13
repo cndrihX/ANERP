@@ -96,6 +96,19 @@ jobs:
             FOR r IN SELECT sequencename FROM pg_sequences WHERE schemaname = 'public' LOOP
               EXECUTE format('ALTER SEQUENCE public.%I OWNER TO anerp_test_runtime', r.sequencename);
             END LOOP;
+            -- Hand over existing public-schema functions too. Test migrations
+            -- run as this restricted owner and may replace trigger functions.
+            -- This preserves NOSUPERUSER and NOBYPASSRLS on the runtime role.
+            FOR r IN
+              SELECT p.oid::regprocedure AS signature
+                FROM pg_proc p
+                JOIN pg_namespace n ON n.oid = p.pronamespace
+               WHERE n.nspname = 'public'
+                 AND p.prokind = 'f'
+                 AND pg_get_userbyid(p.proowner) = current_user
+            LOOP
+              EXECUTE format('ALTER FUNCTION %s OWNER TO anerp_test_runtime', r.signature);
+            END LOOP;
           END $anerp$;
           ALTER SCHEMA public OWNER TO anerp_test_runtime;
           SQL
