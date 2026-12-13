@@ -106,8 +106,8 @@ return new class extends Migration {
             return;
         }
 
-        // Do not protect the bootstrap tables used to discover and verify the
-        // active membership. All company-owned business tables are protected.
+        // Company and membership bootstrap tables receive dedicated user-aware
+        // policies after ordinary tenant tables have been protected.
         $excluded = ['companies', 'company_user'];
         $tables = DB::select("SELECT tablename FROM pg_tables WHERE schemaname = current_schema()");
         foreach ($tables as $row) {
@@ -134,6 +134,48 @@ return new class extends Migration {
             $wrappedPolicy = $grammar->wrap($policy);
             DB::statement("DROP POLICY IF EXISTS {$wrappedPolicy} ON {$wrappedTable}");
             DB::statement("CREATE POLICY {$wrappedPolicy} ON {$wrappedTable} USING ({$using}) WITH CHECK ({$using})");
+        }
+
+        $this->enableCompanyBootstrapPolicies($connection);
+    }
+
+    private function enableCompanyBootstrapPolicies($connection): void
+    {
+        $grammar = $connection->getQueryGrammar();
+        $userSetting = "NULLIF(current_setting('anerp.user_id', true), '')::bigint";
+        $companySetting = "NULLIF(current_setting('anerp.company_id', true), '')::bigint";
+        $branchSetting = "NULLIF(current_setting('anerp.branch_id', true), '')::bigint";
+
+        if (Schema::hasTable('company_user')) {
+            $table = $grammar->wrapTable('company_user');
+            DB::statement("ALTER TABLE {$table} ENABLE ROW LEVEL SECURITY");
+            DB::statement("ALTER TABLE {$table} FORCE ROW LEVEL SECURITY");
+            foreach (['anerp_company_user_self_select', 'anerp_company_user_active_scope'] as $name) {
+                $wrapped = $grammar->wrap($name);
+                DB::statement("DROP POLICY IF EXISTS {$wrapped} ON {$table}");
+            }
+
+            $selfSelect = "user_id = {$userSetting}";
+            DB::statement("CREATE POLICY ".$grammar->wrap('anerp_company_user_self_select')." ON {$table} FOR SELECT USING ({$selfSelect})");
+
+            $activeScope = "company_id = {$companySetting} AND (branch_id IS NULL OR {$branchSetting} IS NULL OR branch_id = {$branchSetting})";
+            DB::statement("CREATE POLICY ".$grammar->wrap('anerp_company_user_active_scope')." ON {$table} FOR ALL USING ({$activeScope}) WITH CHECK ({$activeScope})");
+        }
+
+        if (Schema::hasTable('companies')) {
+            $table = $grammar->wrapTable('companies');
+            DB::statement("ALTER TABLE {$table} ENABLE ROW LEVEL SECURITY");
+            DB::statement("ALTER TABLE {$table} FORCE ROW LEVEL SECURITY");
+            foreach (['anerp_companies_member_select', 'anerp_companies_active_scope'] as $name) {
+                $wrapped = $grammar->wrap($name);
+                DB::statement("DROP POLICY IF EXISTS {$wrapped} ON {$table}");
+            }
+
+            $memberSelect = "id = {$companySetting} OR EXISTS (SELECT 1 FROM company_user cu WHERE cu.company_id = companies.id AND cu.user_id = {$userSetting} AND cu.is_active = true)";
+            DB::statement("CREATE POLICY ".$grammar->wrap('anerp_companies_member_select')." ON {$table} FOR SELECT USING ({$memberSelect})");
+
+            $activeScope = "id = {$companySetting}";
+            DB::statement("CREATE POLICY ".$grammar->wrap('anerp_companies_active_scope')." ON {$table} FOR ALL USING ({$activeScope}) WITH CHECK ({$activeScope})");
         }
     }
 
@@ -174,6 +216,25 @@ return new class extends Migration {
                     $table->dropColumn($columnName);
                 });
             }
+        }
+
+        if (Schema::hasTable('company_user')) {
+            $table = $connection->getQueryGrammar()->wrapTable('company_user');
+            foreach (['anerp_company_user_self_select', 'anerp_company_user_active_scope'] as $name) {
+                $wrapped = $connection->getQueryGrammar()->wrap($name);
+                DB::statement("DROP POLICY IF EXISTS {$wrapped} ON {$table}");
+            }
+            DB::statement("ALTER TABLE {$table} NO FORCE ROW LEVEL SECURITY");
+            DB::statement("ALTER TABLE {$table} DISABLE ROW LEVEL SECURITY");
+        }
+        if (Schema::hasTable('companies')) {
+            $table = $connection->getQueryGrammar()->wrapTable('companies');
+            foreach (['anerp_companies_member_select', 'anerp_companies_active_scope'] as $name) {
+                $wrapped = $connection->getQueryGrammar()->wrap($name);
+                DB::statement("DROP POLICY IF EXISTS {$wrapped} ON {$table}");
+            }
+            DB::statement("ALTER TABLE {$table} NO FORCE ROW LEVEL SECURITY");
+            DB::statement("ALTER TABLE {$table} DISABLE ROW LEVEL SECURITY");
         }
 
         Schema::dropIfExists('company_org_escalation_routes');
