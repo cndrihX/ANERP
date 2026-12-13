@@ -64,6 +64,10 @@ if (app) {
         // children in the drill-down layer even though ASSIGNED_TO points back.
         graph.edges.filter((edge) => edge.type === 'ASSIGNED_TO' && edge.target === parent.id)
             .forEach((edge) => childIds.add(edge.source));
+        if (parent.type === 'employee') {
+            graph.edges.filter((edge) => edge.type === 'ASSIGNED_TO' && edge.source === parent.id)
+                .forEach((edge) => childIds.add(edge.target));
+        }
         return [parent, ...graph.nodes.filter((node) => childIds.has(node.id))];
     }
 
@@ -247,7 +251,7 @@ if (app) {
         menu.replaceChildren();
         const node = byId(nodeId);
         const actions = [
-            ['Open', () => openScope(nodeId), ['company', 'headquarters', 'branch', 'retail_store', 'warehouse', 'department', 'sub_department', 'role'].includes(node?.type)],
+            ['Open', () => openScope(nodeId), ['company', 'headquarters', 'branch', 'retail_store', 'warehouse', 'department', 'sub_department', 'role', 'employee'].includes(node?.type)],
             ['Edit node', () => { syncInspector(); el('nodeLabel').focus(); }, true],
             ['Assign / Change User', () => assignUser(nodeId), node?.type === 'employee'],
             ['Edit Permissions', () => editPermissions(nodeId), ['role', 'user'].includes(node?.type)],
