@@ -46,11 +46,11 @@ final class OrganizationEscalationRunner
         $sent = 0;
         foreach ($routes as $route) {
             if ($sent >= $limit) break;
-            $threshold = now()->subMinutes(max(1, (int) $route->after_minutes));
+            $threshold = now()->subMinutes(max(0, (int) $route->after_minutes));
             $query = DB::table('approval_requests')
                 ->where('company_id', $companyId)
                 ->where('status', 'pending')
-                ->where('created_at', '<=', $threshold)
+                ->where('updated_at', '<=', $threshold)
                 ->when($route->module_key, fn ($q) => $q->where('module_key', $route->module_key))
                 ->when($route->submodule_key, fn ($q) => $q->where('submodule_key', $route->submodule_key))
                 ->when($route->action_key, fn ($q) => $q->where('action_key', $route->action_key))
