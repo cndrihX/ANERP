@@ -164,4 +164,32 @@ final class CompanyRlsContextTest extends TestCase
         self::assertTrue(DB::getSchemaBuilder()->hasTable('company_org_escalation_events'));
         self::assertTrue(DB::getSchemaBuilder()->hasTable('company_org_architecture_versions'));
     }
+    public function test_sqlite_audit_events_remain_append_only(): void
+    {
+        if (DB::connection()->getDriverName() !== 'sqlite') {
+            $this->markTestSkipped('SQLite trigger behavior is checked by the SQLite compatibility job.');
+        }
+
+        $id = (int) DB::table('audit_events')->insertGetId([
+            'event' => 'SQLite append-only test',
+            'created_at' => now(),
+        ]);
+
+        try {
+            DB::table('audit_events')->where('id', $id)->update(['event' => 'mutated']);
+            self::fail('SQLite audit-event UPDATE must be rejected.');
+        } catch (\\Illuminate\\Database\\QueryException $exception) {
+            self::assertStringContainsString('append-only', strtolower($exception->getMessage()));
+        }
+
+        try {
+            DB::table('audit_events')->where('id', $id)->delete();
+            self::fail('SQLite audit-event DELETE must be rejected.');
+        } catch (\\Illuminate\\Database\\QueryException $exception) {
+            self::assertStringContainsString('append-only', strtolower($exception->getMessage()));
+        }
+
+        self::assertDatabaseHas('audit_events', ['id' => $id, 'event' => 'SQLite append-only test']);
+    }
+
 }
