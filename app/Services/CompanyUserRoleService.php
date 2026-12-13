@@ -101,6 +101,38 @@ final class CompanyUserRoleService
             throw ValidationException::withMessages(['graph' => 'Changing or widening an existing membership branch scope requires Owner or Administrator authority.']);
         }
 
+        // A membership created after the migration may not yet have its
+        // legacy primary role mirrored into the multi-role table. Backfill it
+        // before adding a secondary assignment so the compatibility role is
+        // never silently replaced by the first secondary role.
+        $legacyPrimaryCode = (string) ($membership->role_code ?? '');
+        if ($legacyPrimaryCode !== '') {
+            $legacyPrimary = DB::table('company_user_roles')
+                ->where('company_id', $companyId)
+                ->where('user_id', $userId)
+                ->where('role_code', $legacyPrimaryCode)
+                ->first();
+            if (!$legacyPrimary) {
+                DB::table('company_user_roles')->insert([
+                    'company_id' => $companyId,
+                    'user_id' => $userId,
+                    'role_code' => $legacyPrimaryCode,
+                    'branch_id' => $membership->branch_id,
+                    'is_primary' => !$makePrimary,
+                    'is_active' => true,
+                    'org_graph_managed' => false,
+                    'assigned_by' => $actorUserId,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            } elseif (!$makePrimary && $legacyPrimary->is_active) {
+                DB::table('company_user_roles')->where('id', $legacyPrimary->id)->update([
+                    'is_primary' => true,
+                    'updated_at' => now(),
+                ]);
+            }
+        }
+
         if (!Schema::hasTable('company_user_roles')) {
             // Safe compatibility path for a legacy schema before migration.
             DB::table('company_user')->where('company_id', $companyId)->where('user_id', $userId)->update([
