@@ -12,9 +12,9 @@ final class CompanyRlsContextTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_rls_context_middleware_is_safe_noop_on_sqlite(): void
+    public function test_rls_middleware_continues_without_authenticated_user_on_supported_drivers(): void
     {
-        self::assertSame('sqlite', DB::connection()->getDriverName());
+        self::assertContains(DB::connection()->getDriverName(), ['sqlite', 'pgsql']);
 
         $request = Request::create('/company/organization-architecture');
         $middleware = app(CompanyRlsContext::class);
