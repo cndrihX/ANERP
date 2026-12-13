@@ -151,6 +151,7 @@ Route::middleware(['auth', \\App\\Http\\Middleware\\CompanyRlsContext::class, En
     Route::get('/company/organization-architecture', [CompanyOrganizationArchitectureController::class, 'index'])->name('company.organization-architecture.index');
     Route::post('/company/organization-architecture/draft', [CompanyOrganizationArchitectureController::class, 'save'])->name('company.organization-architecture.save');
     Route::post('/company/organization-architecture/validate', [CompanyOrganizationArchitectureController::class, 'validateGraph'])->name('company.organization-architecture.validate');
+    Route::post('/company/organization-architecture/preview', [CompanyOrganizationArchitectureController::class, 'preview'])->name('company.organization-architecture.preview');
     Route::post('/company/organization-architecture/publish', [CompanyOrganizationArchitectureController::class, 'publish'])->name('company.organization-architecture.publish');
     Route::post('/exports/bulk', [BulkExportController::class, 'export'])->name('exports.bulk');
     Route::get('/company/governance', [CompanyGovernanceController::class, 'index'])->name('company.governance.index');
