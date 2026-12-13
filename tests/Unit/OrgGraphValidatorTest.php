@@ -48,10 +48,12 @@ final class OrgGraphValidatorTest extends TestCase
             'schema_version'=>1,
             'nodes' => [
                 ['id'=>'company','type'=>'company','label'=>'Kumul Trade'],
+                ['id'=>'hq','type'=>'headquarters','label'=>'Headquarters','data'=>['code'=>'HQ','name'=>'Headquarters']],
                 ['id'=>'finance','type'=>'department','label'=>'Finance','data'=>['code'=>'FIN','name'=>'Finance']],
                 ['id'=>'ap','type'=>'sub_department','label'=>'Accounts Payable','data'=>['code'=>'FIN-AP','name'=>'Accounts Payable']],
             ],
             'edges' => [
+                ['source'=>'company','target'=>'hq','type'=>'CONTAINS'],
                 ['source'=>'company','target'=>'finance','type'=>'CONTAINS'],
                 ['source'=>'finance','target'=>'ap','type'=>'CONTAINS'],
             ],
