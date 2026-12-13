@@ -23,6 +23,7 @@ final class LicenseEntitlementGuardTest extends TestCase
 
     public function test_warehouse_routes_accept_inventory_blueprints_and_core_governance_is_not_module_gated(): void
     {
+        $this->expectNotToPerformAssertions();
         $guard = new LicenseEntitlementGuard();
         $guard->assertModuleAllowed(['enabledModules' => ['inventory']], '/warehouse/replenishment');
         $guard->assertModuleAllowed(['enabledModules' => ['finance']], '/audit');
