@@ -67,7 +67,7 @@
                 <p class="mt-2 text-xs text-slate-500">
                     Enter only amounts payable in this selected payroll period. Leave unused cells blank.
                     Regular runs include base salary; supplementary runs pay only the itemized amounts and do not generate base salary.
-                    For weekly runs, use the same withholding-fortnight start on both weekly payrolls in the 14-day cycle. A supplementary payment must select the same fortnight start as the regular run it supplements. Monthly runs continue using their existing clause 5 allocation and cannot yet be cross-linked to supplementary payments.
+                    For weekly runs, use the same withholding-fortnight start on both weekly payrolls in the 14-day cycle. A supplementary payment must select the same fortnight start as the regular run it supplements. A regular fortnightly run uses its own period start and end; monthly runs continue using their existing clause 5 allocation and cannot yet be cross-linked to supplementary payments.
                 </p>
 
                 @if($employees->isEmpty())
