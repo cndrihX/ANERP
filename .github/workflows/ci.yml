@@ -74,6 +74,7 @@ jobs:
           composer create-project laravel/laravel:^13.0 /tmp/anerp-test --no-interaction --no-security-blocking
           cp -a app routes database resources /tmp/anerp-test/
           cp config/anerp.php /tmp/anerp-test/config/anerp.php
+          cp config/industry_blueprints.php /tmp/anerp-test/config/industry_blueprints.php
           rm -f /tmp/anerp-test/tests/Feature/ExampleTest.php /tmp/anerp-test/tests/Unit/ExampleTest.php
           cd /tmp/anerp-test
           php artisan migrate:fresh --force
@@ -113,6 +114,7 @@ jobs:
           composer create-project laravel/laravel:^13.0 /tmp/anerp-sqlite-test --no-interaction --no-security-blocking
           cp -a app routes database resources /tmp/anerp-sqlite-test/
           cp config/anerp.php /tmp/anerp-sqlite-test/config/anerp.php
+          cp config/industry_blueprints.php /tmp/anerp-sqlite-test/config/industry_blueprints.php
           rm -f /tmp/anerp-sqlite-test/tests/Feature/ExampleTest.php /tmp/anerp-sqlite-test/tests/Unit/ExampleTest.php
           cd /tmp/anerp-sqlite-test
           touch /tmp/anerp-phase2.sqlite
