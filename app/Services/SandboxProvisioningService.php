@@ -34,7 +34,16 @@ final class SandboxProvisioningService
             $admin->forceFill(['must_change_password'=>true,'password_expires_at'=>now()->addDays(7),'is_sandbox_user'=>true])->save();
             $credentials[] = ['name'=>$admin->name,'email'=>$admin->email,'password'=>$adminPassword];
             $this->membership((int)$company->id,(int)$admin->id,'owner');
-            $graph = $input['graph'] ?? ['schema_version'=>1,'nodes'=>[],'edges'=>[]];
+            $graph = $input['graph'] ?? [
+                'schema_version' => 1,
+                'nodes' => [
+                    ['id' => 'company', 'type' => 'company', 'label' => $name],
+                    ['id' => 'headquarters', 'type' => 'headquarters', 'label' => 'Headquarters', 'data' => ['code' => 'HQ', 'name' => 'Headquarters']],
+                ],
+                'edges' => [
+                    ['source' => 'company', 'target' => 'headquarters', 'type' => 'CONTAINS'],
+                ],
+            ];
             if (!is_array($graph) || !is_array($graph['nodes'] ?? null) || !is_array($graph['edges'] ?? null)) throw ValidationException::withMessages(['graph'=>'Invalid organization graph.']);
             foreach ($graph['nodes'] as &$node) {
                 if (($node['type'] ?? null) !== 'employee') continue;
