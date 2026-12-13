@@ -24,6 +24,14 @@ final class OrganizationWorkflowCompiler
 
         $counts = ['reporting_lines' => 0, 'escalation_routes' => 0, 'transfer_routes' => 0, 'approval_policies' => 0];
         $reportingByEmployee = [];
+        $representedEmployees = [];
+        foreach ($nodes as $node) {
+            if (($node['type'] ?? '') === 'employee' && !empty($node['entity_id'])) {
+                $employeeId = $this->employeeId($companyId, $node);
+                $representedEmployees[$employeeId] = true;
+                $reportingByEmployee[$employeeId] = [];
+            }
+        }
         $escalationDesired = [];
         $transferDesired = [];
         $approvalGroups = [];
@@ -136,16 +144,35 @@ final class OrganizationWorkflowCompiler
         }
 
         // End obsolete employee reporting lines while retaining the historical
-        // reporting chain for audit and employment history.
-        foreach (array_keys($reportingByEmployee) as $employeeId) {
-            $desired = $reportingByEmployee[$employeeId];
-            DB::table('employee_reporting_lines')
+        // reporting chain for audit and employment history. Employees present
+        // in the graph with no REPORTS_TO edge have their current line ended.
+        foreach (array_keys($representedEmployees) as $employeeId) {
+            $desired = $reportingByEmployee[$employeeId] ?? [];
+            $query = DB::table('employee_reporting_lines')
                 ->where('company_id', $companyId)
                 ->where('employee_id', $employeeId)
                 ->where('relationship_type', 'REPORTS_TO')
-                ->whereNull('effective_until')
-                ->whereNotIn('manager_employee_id', $desired)
-                ->update(['effective_until' => now()->toDateString(), 'updated_at' => now()]);
+                ->whereNull('effective_until');
+            if ($desired !== []) $query->whereNotIn('manager_employee_id', $desired);
+            $query->update(['effective_until' => now()->toDateString(), 'updated_at' => now()]);
+        }
+
+        // Graph-managed routes are reconciled by key. Removed relationships
+        // are disabled rather than deleted so an audit trail remains.
+        foreach (DB::table('company_org_escalation_routes')->where('company_id', $companyId)->where('is_active', true)->get() as $route) {
+            $key = implode(':', [
+                $route->source_type, $route->source_id, $route->target_type, $route->target_id,
+                $route->module_key ?? '', $route->submodule_key ?? '', $route->action_key ?? '',
+            ]);
+            if (!isset($escalationDesired[$key])) {
+                DB::table('company_org_escalation_routes')->where('id', $route->id)->update(['is_active' => false, 'updated_at' => now()]);
+            }
+        }
+        foreach (DB::table('company_branch_transfer_routes')->where('company_id', $companyId)->where('is_active', true)->get() as $route) {
+            $key = (int) $route->source_warehouse_id . ':' . (int) $route->destination_warehouse_id;
+            if (!isset($transferDesired[$key])) {
+                DB::table('company_branch_transfer_routes')->where('id', $route->id)->update(['is_active' => false, 'updated_at' => now()]);
+            }
         }
 
         foreach ($approvalGroups as $group) {
@@ -166,6 +193,7 @@ final class OrganizationWorkflowCompiler
                     'approval_required' => true,
                     'approver_role_codes' => json_encode($roles, JSON_THROW_ON_ERROR),
                     'approval_stage_role_codes' => json_encode($roles, JSON_THROW_ON_ERROR),
+                    'org_graph_managed' => true,
                     'direct_role_codes' => json_encode(['owner', 'admin'], JSON_THROW_ON_ERROR),
                     'updated_by' => $actorUserId,
                     'updated_at' => now(),
@@ -173,6 +201,21 @@ final class OrganizationWorkflowCompiler
                 ]
             );
             $counts['approval_policies']++;
+        }
+
+        $desiredPolicyKeys = array_fill_keys(array_keys($approvalGroups), true);
+        foreach (DB::table('company_approval_policies')
+            ->where('company_id', $companyId)
+            ->where('org_graph_managed', true)
+            ->get() as $policy) {
+            $key = $policy->module_key . '|' . $policy->submodule_key . '|' . $policy->action_key;
+            if (!isset($desiredPolicyKeys[$key])) {
+                DB::table('company_approval_policies')->where('id', $policy->id)->update([
+                    'approval_stage_role_codes' => null,
+                    'org_graph_managed' => false,
+                    'updated_at' => now(),
+                ]);
+            }
         }
 
         return $counts;
