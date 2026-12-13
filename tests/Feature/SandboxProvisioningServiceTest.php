@@ -23,7 +23,10 @@ final class SandboxProvisioningServiceTest extends TestCase
         $u=User::create(['name'=>'Preview User','email'=>'user@preview.test','password'=>'initial-password']);
         DB::table('company_user')->insert(['company_id'=>$c->id,'user_id'=>$u->id,'role_code'=>'staff','is_active'=>true,'created_at'=>now(),'updated_at'=>now()]);
         $service=app(SandboxProvisioningService::class); $token=$service->issuePreviewSession((int)$c->id,(int)$u->id);
-        self::assertDatabaseMissing('sandbox_preview_sessions',['token_hash'=>$token]);
+        app(\App\Http\Middleware\CompanyRlsContext::class)->runForCompany((int)$c->id, null, function () use ($token): void {
+            self::assertDatabaseMissing('sandbox_preview_sessions', ['token_hash' => $token]);
+            self::assertDatabaseHas('sandbox_preview_sessions', ['token_hash' => hash('sha256', $token)]);
+        });
         self::assertSame((int)$c->id,$service->validatePreviewSession($token)['company_id']);
         $service->revokePreviewSession($token); self::assertNull($service->validatePreviewSession($token));
     }
@@ -63,12 +66,30 @@ final class SandboxProvisioningServiceTest extends TestCase
         );
 
         self::assertSame(1, (int) $result['published_version']);
-        $this->assertDatabaseHas('company_departments', [
-            'company_id' => $result['company_id'],
-            'code' => 'OPS',
-            'name' => 'Operations',
-            'is_active' => true,
-        ]);
+        $companyId = (int) $result['company_id'];
+        if (DB::connection()->getDriverName() === 'pgsql') {
+            $role = DB::selectOne('SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user');
+            if (!($role->rolsuper ?? false) && !($role->rolbypassrls ?? false)) {
+                self::assertSame(
+                    0,
+                    DB::table('company_departments')->where('company_id', $companyId)->count(),
+                    'A non-bypass role must not read tenant departments after company context is cleared.'
+                );
+            }
+        }
+
+        app(\App\Http\Middleware\CompanyRlsContext::class)->runForCompany(
+            $companyId,
+            null,
+            function () use ($companyId): void {
+                $this->assertDatabaseHas('company_departments', [
+                    'company_id' => $companyId,
+                    'code' => 'OPS',
+                    'name' => 'Operations',
+                    'is_active' => true,
+                ]);
+            }
+        );
 
         $credential = $result['initial_credentials'][0];
         $admin = User::where('email', $credential['email'])->firstOrFail();
