@@ -165,12 +165,13 @@ final class CompanyUserRoleService
             } else {
                 DB::table('company_user_roles')->where('company_id', $companyId)->where('user_id', $userId)->update(['is_primary' => false]);
                 DB::table('company_user_roles')->where('company_id', $companyId)->where('user_id', $userId)->where('role_code', $roleCode)->update(['is_primary' => true]);
-                $primary = (object) ['role_code' => $roleCode];
+                $primary = (object) ['role_code' => $roleCode, 'branch_id' => $branchId];
             }
         }
 
         DB::table('company_user')->where('company_id', $companyId)->where('user_id', $userId)->update([
             'role_code' => $primary->role_code,
+            'branch_id' => $primary->branch_id ?? null,
             'updated_at' => now(),
         ]);
     }
