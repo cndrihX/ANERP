@@ -60,7 +60,7 @@
             <b>K {{ number_format((float) $line->taxable_gross, 2) }}</b>
         </div>
         <div class="flex justify-between">
-            <span>{{ $line->withholdingPeriods->isNotEmpty() ? 'PAYE (fortnight aggregate adjustment)' : 'Salary and wages tax (PAYE)' }}</span>
+            <span>{{ $line->withholdingPeriods->isNotEmpty() ? 'Salary and wages tax (14-day aggregate)' : 'Salary and wages tax (PAYE)' }}</span>
             <b>K {{ number_format((float) $line->tax_deduction, 2) }}</b>
         </div>
         <div class="flex justify-between">
