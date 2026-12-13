@@ -2,6 +2,7 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration {
@@ -9,6 +10,21 @@ return new class extends Migration {
     {
         Schema::table('payroll_runs', function (Blueprint $table) {
             $table->string('run_type', 24)->default('regular')->after('pay_frequency');
+            // Non-null for regular runs, null for supplementary runs. Nullable
+            // unique values allow multiple supplementary payments in one period.
+            $table->string('regular_period_key', 24)->nullable()->after('run_type');
+        });
+
+        DB::table('payroll_runs')->update(['regular_period_key' => 'regular']);
+
+        // Replace the pre-existing all-runs uniqueness constraint with a
+        // regular-run-only equivalent. Supplementary runs may share dates.
+        Schema::table('payroll_runs', function (Blueprint $table) {
+            $table->dropUnique('payroll_company_frequency_period_unique');
+            $table->unique(
+                ['company_id', 'pay_frequency', 'period_start', 'period_end', 'regular_period_key'],
+                'payroll_company_frequency_period_slot_unique'
+            );
         });
 
         Schema::create('payroll_line_withholding_periods', function (Blueprint $table) {
@@ -39,7 +55,12 @@ return new class extends Migration {
         Schema::dropIfExists('payroll_line_withholding_periods');
 
         Schema::table('payroll_runs', function (Blueprint $table) {
-            $table->dropColumn('run_type');
+            $table->dropUnique('payroll_company_frequency_period_slot_unique');
+            $table->dropColumn(['run_type', 'regular_period_key']);
+            $table->unique(
+                ['company_id', 'pay_frequency', 'period_start', 'period_end'],
+                'payroll_company_frequency_period_unique'
+            );
         });
     }
 };
