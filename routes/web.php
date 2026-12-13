@@ -455,6 +455,9 @@ Route::middleware(['auth', \App\Http\Middleware\CompanyRlsContext::class, Ensure
 Route::get('/api/v1/blueprints', [\App\Http\Controllers\Api\V1\IndustryBlueprintController::class, 'index'])
     ->middleware('throttle:60,1')
     ->name('api.v1.blueprints.index');
+Route::post('/api/v1/blueprints/validate', [\App\Http\Controllers\Api\V1\IndustryBlueprintController::class, 'validateBlueprint'])
+    ->middleware('throttle:30,1')
+    ->name('api.v1.blueprints.validate');
 Route::get('/api/v1/blueprints/{code}', [\App\Http\Controllers\Api\V1\IndustryBlueprintController::class, 'show'])
     ->where('code', '[A-Z0-9_]+')
     ->middleware('throttle:60,1')
