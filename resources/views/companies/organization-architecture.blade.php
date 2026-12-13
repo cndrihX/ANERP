@@ -145,6 +145,16 @@
                 </section>
 
                 <section class="rounded-3xl bg-white p-5 shadow-sm">
+                    <div class="flex items-center justify-between gap-2">
+                        <h2 class="font-semibold">Version history</h2>
+                        <button id="loadVersions" type="button" class="rounded-full bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700">Refresh</button>
+                    </div>
+                    <p class="mt-1 text-xs text-slate-500">Compare immutable published snapshots or restore an earlier graph as a new version.</p>
+                    <div id="versionHistory" class="mt-3 space-y-2 text-xs text-slate-600">Loading published versions…</div>
+                    <div id="versionDiff" class="mt-3 hidden rounded-xl bg-slate-50 p-3 text-xs text-slate-700"></div>
+                </section>
+
+                <section class="rounded-3xl bg-white p-5 shadow-sm">
                     <h2 class="font-semibold">Publishing safeguards</h2>
                     <ul class="mt-2 list-disc space-y-2 pl-5 text-xs leading-5 text-slate-600">
                         <li>Draft edits do not change ERP records.</li>
@@ -191,6 +201,9 @@ window.ANERP_ORG_CONFIG = {
     validateUrl: @json(route('company.organization-architecture.validate')),
     previewUrl: @json(route('company.organization-architecture.preview')),
     publishUrl: @json(route('company.organization-architecture.publish')),
+    versionsUrl: @json(route('company.organization-architecture.versions')),
+    versionDiffBaseUrl: @json(url('/company/organization-architecture/versions')),
+    versionRestoreBaseUrl: @json(url('/company/organization-architecture/versions')),
 };
 </script>
 </body>
