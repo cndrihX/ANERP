@@ -272,9 +272,10 @@ final class OrganizationArchitecturePlanService
             if (!Schema::hasTable($dependencyTable) || !Schema::hasColumn($dependencyTable, 'company_id')) continue;
             foreach ($columns as $column) {
                 if (!Schema::hasColumn($dependencyTable, $column)) continue;
-                $value = $dependencyTable === 'company_user_roles' || ($dependencyTable === 'company_user' && $column === 'role_code')
-                    ? $record['code']
-                    : $id;
+                $value = in_array($dependencyTable . '.' . $column, [
+                    'company_user_roles.role_code',
+                    'company_user.role_code',
+                ], true) ? $record['code'] : $id;
                 $counts[$dependencyTable . '.' . $column] = DB::table($dependencyTable)
                     ->where('company_id', $companyId)
                     ->where($column, $value)
