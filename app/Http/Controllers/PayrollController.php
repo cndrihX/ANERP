@@ -9,6 +9,7 @@ use App\Models\PayrollLineEarning;
 use App\Models\PayrollRun;
 use App\Services\PayrollLedgerPoster;
 use App\Services\PngPayrollCalculator;
+use App\Services\PngPayrollWithholdingService;
 use App\Support\CompanyAuthorizer;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -59,23 +60,23 @@ class PayrollController extends Controller
         return view('payroll.index', compact('runs', 'employees'));
     }
 
-    public function store(Request $request, PngPayrollCalculator $calculator)
+    public function store(Request $request, PngPayrollCalculator $calculator, PngPayrollWithholdingService $withholdingService)
     {
         CompanyAuthorizer::requirePermission($request, 'payroll.create');
         $companyId = CompanyAuthorizer::activeCompanyId($request);
 
-        $data = $request->validate([
-            'period_start' => [
-                'required',
+        $rules = [
+            'period_start' => ['required', 'date'],
+            'period_end' => ['required', 'date', 'after_or_equal:period_start'],
+            'payment_date' => ['nullable', 'date'],
+            'pay_frequency' => ['required', 'in:weekly,fortnightly,monthly'],
+            'run_type' => ['sometimes', 'in:regular,supplementary'],
+            'withholding_period_start' => [
+                Rule::requiredIf(fn () => $request->input('run_type', 'regular') === 'supplementary'
+                    || $request->input('pay_frequency') === 'weekly'),
+                'nullable',
                 'date',
-                Rule::unique('payroll_runs', 'period_start')->where(fn ($query) => $query
-                    ->where('company_id', $companyId)
-                    ->where('pay_frequency', $request->input('pay_frequency'))
-                    ->where('period_end', $request->input('period_end'))),
             ],
-            'period_end' => 'required|date|after_or_equal:period_start',
-            'payment_date' => 'nullable|date',
-            'pay_frequency' => 'required|in:weekly,fortnightly,monthly',
             'taxable_earnings' => ['sometimes', 'array'],
             'taxable_earnings.*' => ['array:allowance,overtime,bonus,commission,stipend,other_taxable'],
             'taxable_earnings.*.allowance' => ['nullable', 'numeric', 'min:0', 'decimal:0,2', 'max:999999999999.99'],
@@ -84,17 +85,65 @@ class PayrollController extends Controller
             'taxable_earnings.*.commission' => ['nullable', 'numeric', 'min:0', 'decimal:0,2', 'max:999999999999.99'],
             'taxable_earnings.*.stipend' => ['nullable', 'numeric', 'min:0', 'decimal:0,2', 'max:999999999999.99'],
             'taxable_earnings.*.other_taxable' => ['nullable', 'numeric', 'min:0', 'decimal:0,2', 'max:999999999999.99'],
-        ]);
+        ];
+
+        if ($request->input('run_type', 'regular') === 'regular') {
+            $rules['period_start'][] = Rule::unique('payroll_runs', 'period_start')->where(fn ($query) => $query
+                ->where('company_id', $companyId)
+                ->where('pay_frequency', $request->input('pay_frequency'))
+                ->where('period_end', $request->input('period_end'))
+                ->where('run_type', 'regular'));
+        }
+
+        $data = $request->validate($rules);
+        $data['run_type'] = $data['run_type'] ?? 'regular';
 
         $start = Carbon::parse($data['period_start'])->startOfDay();
         $end = Carbon::parse($data['period_end'])->startOfDay();
         $days = $start->diffInDays($end) + 1;
 
-        if (($data['pay_frequency'] === 'weekly' && $days !== 7)
-            || ($data['pay_frequency'] === 'fortnightly' && $days !== 14)
-            || ($data['pay_frequency'] === 'monthly' && ($days < 28 || $days > 31))) {
+        $runType = $data['run_type'];
+        $frequency = $data['pay_frequency'];
+        $taxWindowStart = null;
+        $taxWindowEnd = null;
+
+        if ($runType === 'supplementary') {
+            if (!in_array($frequency, ['weekly', 'fortnightly'], true)) {
+                throw ValidationException::withMessages([
+                    'pay_frequency' => 'Supplementary runs are currently supported for weekly and fortnightly employees. Monthly-period allocation requires a separate reviewed workflow.',
+                ]);
+            }
+            $taxWindowStart = Carbon::parse($data['withholding_period_start'])->startOfDay();
+            $taxWindowEnd = $taxWindowStart->copy()->addDays(13);
+            if ($days > 14 || $start->lt($taxWindowStart) || $end->gt($taxWindowEnd)) {
+                throw ValidationException::withMessages([
+                    'period_start' => 'A supplementary payment period must fit inside its selected 14-day withholding period.',
+                ]);
+            }
+        } elseif ($frequency === 'weekly') {
+            if ($days !== 7) {
+                throw ValidationException::withMessages([
+                    'period_end' => 'A regular weekly payroll period must contain exactly 7 days.',
+                ]);
+            }
+            $taxWindowStart = Carbon::parse($data['withholding_period_start'])->startOfDay();
+            $taxWindowEnd = $taxWindowStart->copy()->addDays(13);
+            if ($start->lt($taxWindowStart) || $end->gt($taxWindowEnd)) {
+                throw ValidationException::withMessages([
+                    'withholding_period_start' => 'The weekly payroll period must fit inside the selected 14-day withholding period.',
+                ]);
+            }
+        } elseif ($frequency === 'fortnightly') {
+            if ($days !== 14) {
+                throw ValidationException::withMessages([
+                    'period_end' => 'A regular fortnightly payroll period must contain exactly 14 days.',
+                ]);
+            }
+            $taxWindowStart = $start->copy();
+            $taxWindowEnd = $end->copy();
+        } elseif ($days < 28 || $days > 31) {
             throw ValidationException::withMessages([
-                'period_end' => 'The selected dates do not match the chosen weekly, fortnightly or monthly pay period.',
+                'period_end' => 'A regular monthly payroll period must contain 28 to 31 days.',
             ]);
         }
 
@@ -143,6 +192,12 @@ class PayrollController extends Controller
             $normalizedEarnings[(int) $employeeId] = $employeeEarnings;
         }
 
+        if ($runType === 'supplementary' && $normalizedEarnings === []) {
+            throw ValidationException::withMessages([
+                'taxable_earnings' => 'Enter at least one taxable payment component for a supplementary run. No base salary is generated in this run type.',
+            ]);
+        }
+
         $employerVoluntary = (bool) Company::whereKey($companyId)->value('superannuation_voluntary_participant');
         $companyHeadcount = Employee::where('company_id', $companyId)
             ->where('status', 'active')
@@ -161,7 +216,11 @@ class PayrollController extends Controller
             $start,
             $end,
             $companyHeadcount,
-            $employerVoluntary
+            $employerVoluntary,
+            $withholdingService,
+            $taxWindowStart,
+            $taxWindowEnd,
+            $runType
         ) {
             $run = PayrollRun::create([
                 'company_id' => $companyId,
@@ -172,6 +231,7 @@ class PayrollController extends Controller
                 'created_by' => $request->user()->id,
                 'currency' => 'PGK',
                 'pay_frequency' => $data['pay_frequency'],
+                'run_type' => $runType,
                 'statutory_rule_version' => PngPayrollCalculator::VERSION,
             ]);
 
@@ -187,8 +247,13 @@ class PayrollController extends Controller
                     continue;
                 }
 
-                $base = round((float) $employee->base_salary * $employeeDays / $days, 2);
                 $employeeEarnings = $normalizedEarnings[$employee->id] ?? [];
+                if ($runType === 'supplementary' && $employeeEarnings === []) {
+                    continue;
+                }
+                $base = $runType === 'supplementary'
+                    ? 0.0
+                    : round((float) $employee->base_salary * $employeeDays / $days, 2);
                 $allowances = round((float) collect($employeeEarnings)
                     ->where('component_code', 'allowance')
                     ->sum('amount'), 2);
@@ -202,13 +267,31 @@ class PayrollController extends Controller
                 // It does not yet aggregate separate out-of-cycle payroll runs
                 // or payments made under different runs in the same fortnight.
                 $gross = round($base + $allowances + $otherTaxableEarnings, 2);
-                $tax = $calculator->salaryAndWagesTax(
-                    $gross,
-                    $employee->tax_residency,
-                    (bool) $employee->employment_declaration_received,
-                    (float) $employee->annual_dependant_tax_credit,
-                    (int) $employeeDays
-                );
+                $withholdingResult = null;
+                if ($taxWindowStart && $taxWindowEnd) {
+                    $withholdingResult = $withholdingService->calculateIncremental(
+                        $employee,
+                        (int) $companyId,
+                        $taxWindowStart->toDateString(),
+                        $taxWindowEnd->toDateString(),
+                        $employeeStart->toDateString(),
+                        $employeeEnd->toDateString(),
+                        $gross,
+                        $calculator
+                    );
+                    $tax = $withholdingResult['tax_deduction'];
+                } else {
+                    // Monthly regular runs continue to use Schedule 6 clause 5
+                    // period segmentation in the calculator. Their individual
+                    // fortnight slices are not yet linked to supplementary runs.
+                    $tax = $calculator->salaryAndWagesTax(
+                        $gross,
+                        $employee->tax_residency,
+                        (bool) $employee->employment_declaration_received,
+                        (float) $employee->annual_dependant_tax_credit,
+                        (int) $employeeDays
+                    );
+                }
 
                 // BPNG's published contribution basis is base salary. Additional
                 // taxable earnings are included in PAYE but are not added to the
@@ -238,8 +321,22 @@ class PayrollController extends Controller
                     'employer_super' => $super['employer'],
                     'net_pay' => $net,
                     'tax_rule_version' => PngPayrollCalculator::VERSION,
-                    'calculation_note' => 'PNG Income Tax Act 2025 salary and wages tax (Sections 13 and 19; Schedule 1 and Schedule 6). Base pay and the itemized taxable earnings below are aggregated for this payroll period before the PAYE calculation. Separate out-of-cycle payments across multiple payroll runs in one fortnight are not yet aggregated. These input fields do not classify exempt reimbursements, value non-cash benefits, or calculate redundancy/qualifying long-service-leave concessions. Superannuation is calculated on base pay using the current 6% employee / 8.4% employer implementation; fund remittance and external statutory review remain separate.',
+                    'calculation_note' => $taxWindowStart
+                        ? 'PNG Income Tax Act 2025 Schedule 6 withholding period. This line is aggregated with other approved payments for the selected 14-day period (or part period); a later payment creates an incremental PAYE adjustment, including a negative correction where required. Supplementary runs do not generate base salary. Monthly runs are not yet cross-linked to separate supplementary payments. External statutory review and official case fixtures remain required.'
+                        : 'PNG Income Tax Act 2025 salary and wages tax (Sections 13 and 19; Schedule 1 and Schedule 6). Base pay and itemized taxable earnings are aggregated for this monthly payroll period. Separate supplementary payments are not yet linked to the monthly run\'s clause 5 fortnight allocations. Exempt reimbursements, non-cash benefit valuation, salary packaging and termination concessions require separate reviewed handling. Superannuation uses the existing base-pay calculation; fund remittance and external statutory review remain separate.',
                 ]);
+
+                if ($withholdingResult && $taxWindowStart && $taxWindowEnd) {
+                    $line->withholdingPeriods()->create([
+                        'withholding_period_start' => $taxWindowStart->toDateString(),
+                        'withholding_period_end' => $taxWindowEnd->toDateString(),
+                        'coverage_start' => $employeeStart->toDateString(),
+                        'coverage_end' => $employeeEnd->toDateString(),
+                        'taxable_gross' => $gross,
+                        'tax_deduction' => $tax,
+                        'tax_rule_version' => PngPayrollCalculator::VERSION,
+                    ]);
+                }
 
                 foreach ($employeeEarnings as $earning) {
                     PayrollLineEarning::create([
@@ -260,7 +357,7 @@ class PayrollController extends Controller
         );
     }
 
-    public function approve(Request $request, PayrollRun $run, PayrollLedgerPoster $ledgerPoster)
+    public function approve(Request $request, PayrollRun $run, PayrollLedgerPoster $ledgerPoster, PngPayrollCalculator $calculator, PngPayrollWithholdingService $withholdingService)
     {
         $companyId = CompanyAuthorizer::activeCompanyId($request);
 
@@ -281,11 +378,16 @@ class PayrollController extends Controller
             abort_if((int) $lockedRun->created_by === (int) $request->user()->id, 403, 'The payroll creator cannot approve their own run.');
             abort_if($lockedRun->lines()->count() === 0, 422, 'Payroll run has no employee lines.');
 
-            $lines = $lockedRun->lines()->lockForUpdate()->get();
+            $lines = $lockedRun->lines()->with(['employee', 'withholdingPeriods'])->lockForUpdate()->get();
             abort_if($lines->isEmpty(), 422, 'Payroll run has no employee lines.');
+
+            foreach ($lines as $line) {
+                $withholdingService->recalculateLine($line, (int) $lockedRun->company_id, $calculator);
+                $line->refresh();
+            }
+
             abort_if($lines->contains(fn ($line) => (float) $line->base_pay < 0
                 || (float) $line->gross_pay < 0
-                || (float) $line->tax_deduction < 0
                 || (float) $line->employee_super < 0
                 || (float) $line->employer_super < 0
                 || (float) $line->net_pay < 0), 422,
@@ -311,7 +413,7 @@ class PayrollController extends Controller
         $companyId = CompanyAuthorizer::activeCompanyId($request);
         $branchId = CompanyAuthorizer::activeBranchId($request);
 
-        $line->load(['employee', 'run', 'earnings']);
+        $line->load(['employee', 'run', 'earnings', 'withholdingPeriods']);
         abort_unless($line->run->company_id === $companyId, 404);
         if ($branchId !== null) {
             abort_unless((int) $line->employee->branch_id === $branchId, 404);
