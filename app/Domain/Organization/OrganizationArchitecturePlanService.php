@@ -346,15 +346,16 @@ final class OrganizationArchitecturePlanService
                     ->where('company_id', $companyId)
                     ->where('user_id', $assignment->user_id)
                     ->where('role_code', $newCode)
-                    ->where('is_active', true)
                     ->first();
                 if ($existing) {
-                    if ((bool) $assignment->is_primary && !(bool) $existing->is_primary) {
-                        DB::table('company_user_roles')->where('id', $existing->id)->update([
-                            'is_primary' => true,
-                            'updated_at' => now(),
-                        ]);
-                    }
+                    DB::table('company_user_roles')->where('id', $existing->id)->update([
+                        'branch_id' => $existing->branch_id ?? $assignment->branch_id,
+                        'is_primary' => (bool) $existing->is_primary || (bool) $assignment->is_primary,
+                        'is_active' => true,
+                        'org_graph_managed' => (bool) ($existing->org_graph_managed ?? false) || (bool) ($assignment->org_graph_managed ?? false),
+                        'assigned_by' => $assignment->assigned_by ?? $existing->assigned_by,
+                        'updated_at' => now(),
+                    ]);
                 } else {
                     DB::table('company_user_roles')->insert([
                         'company_id' => $companyId,
