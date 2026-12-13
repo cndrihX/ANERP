@@ -154,6 +154,7 @@ Route::middleware(['auth', \\App\\Http\\Middleware\\CompanyRlsContext::class, En
     Route::post('/company/organization-architecture/preview', [CompanyOrganizationArchitectureController::class, 'preview'])->name('company.organization-architecture.preview');
     Route::get('/company/organization-architecture/versions', [CompanyOrganizationArchitectureController::class, 'versions'])->name('company.organization-architecture.versions');
     Route::get('/company/organization-architecture/versions/{version}/diff', [CompanyOrganizationArchitectureController::class, 'versionDiff'])->whereNumber('version')->name('company.organization-architecture.versions.diff');
+    Route::get('/company/organization-architecture/versions/{version}/restore-preview', [CompanyOrganizationArchitectureController::class, 'previewRestore'])->whereNumber('version')->name('company.organization-architecture.versions.restore-preview');
     Route::post('/company/organization-architecture/versions/{version}/restore', [CompanyOrganizationArchitectureController::class, 'restoreVersion'])->whereNumber('version')->name('company.organization-architecture.versions.restore');
     Route::post('/company/organization-architecture/publish', [CompanyOrganizationArchitectureController::class, 'publish'])->name('company.organization-architecture.publish');
     Route::post('/exports/bulk', [BulkExportController::class, 'export'])->name('exports.bulk');
