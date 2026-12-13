@@ -249,7 +249,7 @@ final class OrganizationArchitectureService
         $nodeIds = [];
         foreach ($graph['nodes'] as $node) $nodeIds[$node['id']] = $node;
         $orderedNodes = $graph['nodes'];
-        $priority = ['branch'=>0,'retail_store'=>0,'warehouse'=>1,'department'=>2,'sub_department'=>2,'cost_center'=>3,'role'=>4];
+        $priority = ['branch'=>0,'headquarters'=>0,'retail_store'=>0,'warehouse'=>1,'department'=>2,'sub_department'=>2,'cost_center'=>3,'role'=>4];
         $depth = function (string $id, array $seen = []) use (&$depth, $nodeIds, $graph): int {
             if (isset($seen[$id])) return 0;
             $seen[$id] = true;
@@ -269,13 +269,13 @@ final class OrganizationArchitectureService
             $type = $node['type'];
             $data = $node['data'] ?? $node;
             $entityId = $node['entity_id'] ?? null;
-            if (in_array($type,['branch','retail_store'],true)) {
+            if (in_array($type,['branch','headquarters','retail_store'],true)) {
                 $code=strtoupper(trim((string)($data['code'] ?? $node['code'] ?? '')));
                 $name=trim((string)($data['name'] ?? $node['label'] ?? ''));
                 if ($code === '' || $name === '') continue;
                 $existing=DB::table('branches')->where('company_id',$companyId)->where('code',$code)->first();
                 $values=['name'=>$name,'province'=>$data['province'] ?? null,'district'=>$data['district'] ?? null,
-                    'address'=>$data['address'] ?? null,'site_type'=>$type === 'retail_store' ? 'retail_store' : 'branch','is_active'=>true,'updated_at'=>now()];
+                    'address'=>$data['address'] ?? null,'site_type'=>$type === 'retail_store' ? 'retail_store' : ($type === 'headquarters' ? 'headquarters' : 'branch'),'is_active'=>true,'updated_at'=>now()];
                 if ($existing) {
                     DB::table('branches')->where('id',$existing->id)->update($values);
                     $manifest['updated'][]=['type'=>$type,'code'=>$code,'id'=>$existing->id];
@@ -362,6 +362,8 @@ final class OrganizationArchitectureService
         }
         $this->compileAssignments($companyId, $userId, $graph, $nodeIds, $manifest);
         $this->compileApprovalRoutes($companyId, $userId, $graph, $nodeIds, $manifest);
+        $manifest['workflows'] = app(\App\Domain\Organization\OrganizationWorkflowCompiler::class)
+            ->compile($companyId, $userId, $graph);
         return $manifest;
     }
 
@@ -515,11 +517,15 @@ final class OrganizationArchitectureService
                         || ($existingMembership->branch_id !== null && (int)$existingMembership->branch_id !== (int)$branchId))) {
                     throw ValidationException::withMessages(['graph'=>'Changing or widening an existing membership branch scope requires owner or admin authority.']);
                 }
-                DB::table('company_user')->updateOrInsert(
-                    ['company_id'=>$companyId,'user_id'=>$employee->user_id],
-                    ['role_code'=>$roleCode,'branch_id'=>$branchId,'is_active'=>true,'updated_at'=>now(),'created_at'=>now()]
+                app(\App\Services\CompanyUserRoleService::class)->assign(
+                    $companyId,
+                    (int) $employee->user_id,
+                    $roleCode,
+                    $branchId === null ? null : (int) $branchId,
+                    $actorUserId,
+                    (bool) ($edge['data']['is_primary'] ?? false)
                 );
-                $manifest['updated'][]=['type'=>'company_membership','employee_id'=>$employeeId,'user_id'=>(int)$employee->user_id,'role_code'=>$roleCode,'branch_id'=>$branchId];
+                $manifest['updated'][]=['type'=>'company_membership_role','employee_id'=>$employeeId,'user_id'=>(int)$employee->user_id,'role_code'=>$roleCode,'branch_id'=>$branchId,'is_primary'=>(bool)($edge['data']['is_primary'] ?? false)];
             } elseif (($target['type'] ?? '') === 'user') {
                 $targetUserId = (int)($target['entity_id'] ?? $target['data']['user_id'] ?? 0);
                 if (!$employee->user_id || (int)$employee->user_id !== $targetUserId) {
@@ -539,13 +545,23 @@ final class OrganizationArchitectureService
             if (!\App\Support\CompanyRoleService::canDelegateRole($companyId,$actorRole,(string)$membership->role_code)) {
                 throw ValidationException::withMessages(['graph'=>'The publishing user cannot administer overrides for this membership role.']);
             }
-            foreach (($node['data']['permissions'] ?? []) as $permission) {
+            $requestedPermissions = array_values(array_unique($node['data']['permissions'] ?? []));
+            foreach ($requestedPermissions as $permission) {
                 if (!is_string($permission) || !\App\Support\CompanyPermissionMap::isUserGrantable($permission)) {
                     throw ValidationException::withMessages(['graph'=>'Per-user overrides may only grant known, non-protected permissions.']);
                 }
                 DB::table('company_user_permissions')->updateOrInsert(
                     ['company_id'=>$companyId,'user_id'=>$userId,'permission_code'=>$permission],
                     ['effect'=>'allow','granted_by'=>$actorUserId,'updated_at'=>now(),'created_at'=>now()]
+                );
+            }
+            foreach (array_values(array_unique($node['data']['permission_removals'] ?? [])) as $permission) {
+                if (!is_string($permission) || !\App\Support\CompanyPermissionMap::isUserGrantable($permission)) {
+                    throw ValidationException::withMessages(['graph'=>'Only known, non-protected user grants can be removed.']);
+                }
+                DB::table('company_user_permissions')->updateOrInsert(
+                    ['company_id'=>$companyId,'user_id'=>$userId,'permission_code'=>$permission],
+                    ['effect'=>'deny','granted_by'=>$actorUserId,'updated_at'=>now(),'created_at'=>now()]
                 );
             }
         }
