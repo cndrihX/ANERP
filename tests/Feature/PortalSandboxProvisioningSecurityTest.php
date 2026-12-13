@@ -136,7 +136,7 @@ final class PortalSandboxProvisioningSecurityTest extends TestCase
             ]);
             self::fail('A .test user must not join a live company.');
         } catch (QueryException $exception) {
-            self::assertStringContainsString('anerp_test_user_live_company_guard', $exception->getMessage());
+            self::assertStringContainsString('cannot be associated with a live company', $exception->getMessage());
         }
     }
 
@@ -187,7 +187,7 @@ final class PortalSandboxProvisioningSecurityTest extends TestCase
             $user->forceFill(['is_sandbox_user' => false])->save();
             self::fail('A sandbox preview identity marker must not be removable.');
         } catch (QueryException $exception) {
-            self::assertStringContainsString('anerp_test_user_live_company_guard', $exception->getMessage());
+            self::assertStringContainsString('cannot be associated with a live company', $exception->getMessage());
         }
     }
 
@@ -223,7 +223,7 @@ final class PortalSandboxProvisioningSecurityTest extends TestCase
             $company->forceFill(['is_sandbox' => false])->save();
             self::fail('A company with preview identities must not be promoted to live.');
         } catch (QueryException $exception) {
-            self::assertStringContainsString('anerp_test_user_live_company_guard', $exception->getMessage());
+            self::assertStringContainsString('cannot be associated with a live company', $exception->getMessage());
         }
     }
 
