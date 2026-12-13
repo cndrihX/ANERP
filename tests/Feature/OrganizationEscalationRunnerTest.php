@@ -97,6 +97,17 @@ final class OrganizationEscalationRunnerTest extends TestCase
             'updated_at' => now(),
         ]);
 
+        $notificationId = (int) DB::table('company_notifications')->insertGetId([
+            'company_id' => $company->id,
+            'user_id' => $recipient->id,
+            'type' => 'approval_escalation',
+            'title' => 'Approval escalation',
+            'message' => 'Test notification',
+            'data' => json_encode(['approval_request_id' => $approvalId]),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
         $notifications = \Mockery::mock(CompanyNotificationService::class);
         $notifications->shouldReceive('notifyUser')
             ->once()
@@ -110,7 +121,7 @@ final class OrganizationEscalationRunnerTest extends TestCase
                 \Mockery::on(fn (array $metadata): bool => $metadata['approval_request_id'] === $approvalId
                     && $metadata['route_id'] === $routeId)
             )
-            ->andReturn(12345);
+            ->andReturn($notificationId);
         $this->app->instance(CompanyNotificationService::class, $notifications);
 
         $runner = app(OrganizationEscalationRunner::class);
@@ -122,12 +133,12 @@ final class OrganizationEscalationRunnerTest extends TestCase
             'route_id' => $routeId,
             'approval_request_id' => $approvalId,
             'recipient_user_id' => $recipient->id,
-            'notification_id' => 12345,
+            'notification_id' => $notificationId,
             'status' => 'sent',
         ]);
     }
 
-    public function test_escalation_runner_ignores_inactive_routes_and_not_yet_due_requests(): void
+    public function test_escalation_runner_ignores_inactive_routes(): void
     {
         $company = Company::create(['name' => 'No Escalation Company', 'is_active' => true]);
         DB::table('company_org_escalation_routes')->insert([
