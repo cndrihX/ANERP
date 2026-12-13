@@ -28,8 +28,12 @@ final class SandboxProvisioningService
             $domain = $this->allocateDomain((string)($input['slug'] ?? $name));
             $expires = now()->addDays(max(1, min(30, (int)($input['ttl_days'] ?? 14))));
             $company = Company::create(['name'=>$name,'currency'=>'PGK','country'=>'PG','timezone'=>'Pacific/Port_Moresby','is_active'=>true,'is_sandbox'=>true,'preview_domain'=>$domain,'sandbox_expires_at'=>$expires,'sandbox_status'=>'active','portal_owner_subject'=>$portalSubject,'portal_owner_company_ref'=>$portalCompanyRef]);
-            $credentials = [];
-            $adminPassword = $this->initialPassword();
+            return app(CompanyRlsContext::class)->runForCompany(
+                (int) $company->id,
+                null,
+                function () use ($input, $company, $domain, $expires): array {
+                    $credentials = [];
+                    $adminPassword = $this->initialPassword();
             $admin = User::create(['name'=>trim((string)($input['admin_name'] ?? 'Sandbox Administrator')),'email'=>'admin@'.$domain,'password'=>$adminPassword]);
             $admin->forceFill(['must_change_password'=>true,'password_expires_at'=>now()->addDays(7),'is_sandbox_user'=>true])->save();
             $credentials[] = ['name'=>$admin->name,'email'=>$admin->email,'password'=>$adminPassword];
@@ -64,7 +68,9 @@ final class SandboxProvisioningService
             unset($node);
             DB::table('company_org_architectures')->insert(['company_id'=>$company->id,'draft_graph'=>json_encode($graph,JSON_THROW_ON_ERROR),'revision'=>1,'updated_by'=>$admin->id,'created_at'=>now(),'updated_at'=>now()]);
             $published = app(OrganizationArchitectureService::class)->publish((int)$company->id,(int)$admin->id,1,$graph);
-            return ['company_id'=>(int)$company->id,'preview_domain'=>$domain,'expires_at'=>$expires->toIso8601String(),'published_version'=>$published['version_number'],'initial_credentials'=>$credentials];
+                    return ['company_id'=>(int)$company->id,'preview_domain'=>$domain,'expires_at'=>$expires->toIso8601String(),'published_version'=>$published['version_number'],'initial_credentials'=>$credentials];
+                }
+            );
         }, 3);
     }
     public function allocateDomain(string $requested): string
