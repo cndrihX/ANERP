@@ -281,6 +281,9 @@ if (app) {
         el('employeeRecordId').value = node?.type === 'employee' ? String(node.entity_id ?? '') : '';
         el('permissionList').value = node ? JSON.stringify(dataOf(node).permissions ?? [], null, 2) : '[]';
         el('approvalLimit').value = node ? String(dataOf(node).amount_limit ?? '') : '';
+        el('roleRemovals').value = node ? JSON.stringify(dataOf(node).role_removals ?? [], null, 2) : '[]';
+        el('departmentRemovals').value = node ? JSON.stringify(dataOf(node).department_removals ?? [], null, 2) : '[]';
+        el('permissionRemovals').value = node ? JSON.stringify(dataOf(node).permission_removals ?? [], null, 2) : '[]';
         el('branchScope').value = node ? String(dataOf(node).branch_id ?? '') : '';
         el('nodeInspector').classList.toggle('opacity-50', !node);
         el('nodeInspector').querySelectorAll('input,textarea,button').forEach((control) => { control.disabled = !node; });
@@ -312,6 +315,20 @@ if (app) {
         }
         if (el('approvalLimit').value !== '') data.amount_limit = Number(el('approvalLimit').value);
         else delete data.amount_limit;
+        for (const [inputId, field] of [
+            ['roleRemovals', 'role_removals'],
+            ['departmentRemovals', 'department_removals'],
+            ['permissionRemovals', 'permission_removals'],
+        ]) {
+            try {
+                const values = JSON.parse(el(inputId).value || '[]');
+                if (!Array.isArray(values) || !values.every((value) => typeof value === 'string' || typeof value === 'number')) throw new Error();
+                data[field] = values.map(String);
+            } catch {
+                status(field + ' must be a JSON array of codes or IDs.', 'red');
+                return;
+            }
+        }
         invalidatePreview();
         renderCanvas();
         status('Node details updated in the draft. Save the draft to persist these changes.');
@@ -825,7 +842,7 @@ if (app) {
             el('canvasStage').style.transform = 'scale(.85)';
             el('canvasViewport').scrollTo(0, 0);
         });
-        ['nodeLabel', 'nodeCode', 'nodeColor', 'employeeRecordId', 'permissionList', 'approvalLimit', 'branchScope'].forEach((id) => {
+        ['nodeLabel', 'nodeCode', 'nodeColor', 'employeeRecordId', 'permissionList', 'approvalLimit', 'branchScope', 'roleRemovals', 'departmentRemovals', 'permissionRemovals'].forEach((id) => {
             el(id).addEventListener('change', applyInspector);
         });
         el('edgeType').addEventListener('change', () => {
