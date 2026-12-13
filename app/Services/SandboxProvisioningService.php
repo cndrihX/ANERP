@@ -19,7 +19,8 @@ final class SandboxProvisioningService
         $portalSubject = trim($portalSubject); $portalCompanyRef = trim($portalCompanyRef);
         if ($portalSubject === '' || $portalCompanyRef === '') throw ValidationException::withMessages(['owner' => 'Validated portal identity references are required.']);
         return DB::transaction(function () use ($input, $portalSubject, $portalCompanyRef): array {
-            if (DB::connection()->getDriverName() === 'pgsql') { DB::select('SELECT pg_advisory_xact_lock(hashtext(?))', ['sandbox-owner:' . $portalCompanyRef]); DB::select('SELECT pg_advisory_xact_lock(hashtext(?))', ['sandbox-domain-allocation']); }\n            DB::table('companies')->where('portal_owner_company_ref', $portalCompanyRef)->lockForUpdate()->get(['id']);
+            if (DB::connection()->getDriverName() === 'pgsql') { DB::select('SELECT pg_advisory_xact_lock(hashtext(?))', ['sandbox-owner:' . $portalCompanyRef]); DB::select('SELECT pg_advisory_xact_lock(hashtext(?))', ['sandbox-domain-allocation']); }
+            DB::table('companies')->where('portal_owner_company_ref', $portalCompanyRef)->lockForUpdate()->get(['id']);
             $active = Company::where('is_sandbox', true)->where('portal_owner_subject', $portalSubject)->where('portal_owner_company_ref', $portalCompanyRef)->where('sandbox_status', 'active')->where('is_active', true)->whereNull('promoted_at')->where('sandbox_expires_at', '>', now())->count();
             if ($active >= self::ACTIVE_SANDBOX_LIMIT) throw ValidationException::withMessages(['sandbox' => 'This portal client already has five active sandboxes.']);
             $name = trim((string)($input['name'] ?? ''));
