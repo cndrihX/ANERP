@@ -100,8 +100,9 @@ return new class extends Migration {
             $policy = 'anerp_scope_' . substr(hash('sha256', $table), 0, 12);
             DB::statement("ALTER TABLE {$wrappedTable} ENABLE ROW LEVEL SECURITY");
             DB::statement("ALTER TABLE {$wrappedTable} FORCE ROW LEVEL SECURITY");
-            DB::statement("DROP POLICY IF EXISTS {$grammar->wrap($policy)} ON {$wrappedTable}");
-            DB::statement("CREATE POLICY {$grammar->wrap($policy)} ON {$wrappedTable} USING ({$using}) WITH CHECK ({$using})");
+            $wrappedPolicy = $grammar->wrap($policy);
+            DB::statement("DROP POLICY IF EXISTS {$wrappedPolicy} ON {$wrappedTable}");
+            DB::statement("CREATE POLICY {$wrappedPolicy} ON {$wrappedTable} USING ({$using}) WITH CHECK ({$using})");
         }
     }
 
@@ -118,7 +119,8 @@ return new class extends Migration {
                 $grammar = $connection->getQueryGrammar();
                 $wrappedTable = $grammar->wrapTable($table);
                 $policy = 'anerp_scope_' . substr(hash('sha256', $table), 0, 12);
-                DB::statement("DROP POLICY IF EXISTS {$grammar->wrap($policy)} ON {$wrappedTable}");
+                $wrappedPolicy = $grammar->wrap($policy);
+                DB::statement("DROP POLICY IF EXISTS {$wrappedPolicy} ON {$wrappedTable}");
                 DB::statement("ALTER TABLE {$wrappedTable} NO FORCE ROW LEVEL SECURITY");
                 DB::statement("ALTER TABLE {$wrappedTable} DISABLE ROW LEVEL SECURITY");
             }
