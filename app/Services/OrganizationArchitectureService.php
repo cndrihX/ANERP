@@ -796,6 +796,38 @@ final class OrganizationArchitectureService
                 throw ValidationException::withMessages(['graph'=>'The publishing user cannot administer overrides for this membership role.']);
             }
             $requestedPermissions = array_values(array_unique($node['data']['permissions'] ?? []));
+            // Graph-owned grants are an allow-list. When a role assignment is
+            // removed or a permission is no longer present in the user's
+            // current graph node, retain the audit row but convert the stale
+            // allow to deny. Role-derived permissions are independently
+            // removed by disabling the graph-managed company_user_roles row.
+            $managedAllows = DB::table('company_user_permissions')
+                ->where('company_id', $companyId)
+                ->where('user_id', $userId)
+                ->where('org_graph_managed', true)
+                ->where('effect', 'allow')
+                ->pluck('permission_code')
+                ->map(static fn ($permission): string => (string) $permission)
+                ->all();
+            $stalePermissions = array_values(array_diff($managedAllows, $requestedPermissions));
+            foreach ($stalePermissions as $stalePermission) {
+                DB::table('company_user_permissions')
+                    ->where('company_id', $companyId)
+                    ->where('user_id', $userId)
+                    ->where('permission_code', $stalePermission)
+                    ->where('org_graph_managed', true)
+                    ->update([
+                        'effect' => 'deny',
+                        'granted_by' => $actorUserId,
+                        'updated_at' => now(),
+                    ]);
+                $manifest['updated'][] = [
+                    'type' => 'user_permission_pruned',
+                    'user_id' => $userId,
+                    'permission_code' => $stalePermission,
+                ];
+            }
+
             foreach ($requestedPermissions as $permission) {
                 if (!is_string($permission) || !\App\Support\CompanyPermissionMap::isUserGrantable($permission)) {
                     throw ValidationException::withMessages(['graph'=>'Per-user overrides may only grant known, non-protected permissions.']);
