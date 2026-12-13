@@ -298,7 +298,7 @@ final class OrganizationArchitectureService
             throw ValidationException::withMessages(['graph' => $validation['errors'][0]['message']]);
         }
 
-        $plan = app(\\App\\Domain\\Organization\\OrganizationArchitecturePlanService::class)
+        $plan = app(\App\Domain\Organization\OrganizationArchitecturePlanService::class)
             ->preview($companyId, $graph);
 
         return [
@@ -336,7 +336,7 @@ final class OrganizationArchitectureService
             }
 
             $diff = $this->reverseDiff($companyId, $targetVersionId, $architecture->published_version_id !== null ? (int) $architecture->published_version_id : null);
-            $planner = app(\\App\\Domain\\Organization\\OrganizationArchitecturePlanService::class);
+            $planner = app(\App\Domain\Organization\OrganizationArchitecturePlanService::class);
             // The active published graph is the source of removals. Every ERP
             // record absent from the restored snapshot must pass the same
             // retain/reassign/deactivate dependency-aware decision gate as publish.
