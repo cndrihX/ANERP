@@ -16,6 +16,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Illuminate\Support\Str;
 
 class PayrollController extends Controller
 {
@@ -224,7 +225,7 @@ class PayrollController extends Controller
         ) {
             $run = PayrollRun::create([
                 'company_id' => $companyId,
-                'run_number' => 'PAY-' . now()->format('YmdHis'),
+                'run_number' => 'PAY-' . now()->format('YmdHis') . '-' . Str::upper(Str::random(6)),
                 'period_start' => $data['period_start'],
                 'period_end' => $data['period_end'],
                 'payment_date' => $data['payment_date'] ?? null,
@@ -232,7 +233,8 @@ class PayrollController extends Controller
                 'currency' => 'PGK',
                 'pay_frequency' => $data['pay_frequency'],
                 'run_type' => $runType,
-                'statutory_rule_version' => PngPayrollCalculator::VERSION,
+                'regular_period_key' => $runType === 'regular' ? 'regular' : null,
+                'statutory_rule_version => PngPayrollCalculator::VERSION,
             ]);
 
             foreach ($employees as $employee) {
@@ -261,11 +263,9 @@ class PayrollController extends Controller
                     ->where('component_code', '!=', 'allowance')
                     ->sum('amount'), 2);
 
-                // All earnings entered for this payroll period are combined
-                // with base pay before PAYE is calculated. This keeps the
-                // taxable components of this run from being taxed in isolation.
-                // It does not yet aggregate separate out-of-cycle payroll runs
-                // or payments made under different runs in the same fortnight.
+                // Combine the taxable components of this run first. For weekly,
+                // fortnightly and supplementary runs, the withholding service then
+                // offsets prior approved payments in the same statutory fortnight.
                 $gross = round($base + $allowances + $otherTaxableEarnings, 2);
                 $withholdingResult = null;
                 if ($taxWindowStart && $taxWindowEnd) {
