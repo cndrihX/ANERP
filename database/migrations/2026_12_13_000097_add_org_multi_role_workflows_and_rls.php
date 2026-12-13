@@ -53,7 +53,6 @@ return new class extends Migration {
             Schema::table('employee_org_assignments', function (Blueprint $table): void {
                 $table->boolean('org_graph_managed')->default(false);
             });
-            DB::table('employee_org_assignments')->update(['org_graph_managed' => true]);
         }
 
         if (Schema::hasTable('company_user_permissions') && !Schema::hasColumn('company_user_permissions', 'org_graph_managed')) {
@@ -66,7 +65,6 @@ return new class extends Migration {
             Schema::table('company_org_approval_limits', function (Blueprint $table): void {
                 $table->boolean('org_graph_managed')->default(false);
             });
-            DB::table('company_org_approval_limits')->update(['org_graph_managed' => true]);
         }
 
         if (!Schema::hasTable('company_org_escalation_routes')) {
