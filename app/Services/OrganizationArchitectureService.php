@@ -627,7 +627,8 @@ final class OrganizationArchitectureService
                     ['company_id'=>$companyId,'employee_id'=>$employeeId,'department_id'=>$departmentId],
                     ['branch_id'=>$branchId,'role_code'=>$edge['data']['role_code'] ?? null,
                      'position_title'=>$edge['data']['position_title'] ?? null,'is_primary'=>$isPrimary,
-                     'org_graph_managed'=>true,'assigned_by'=>$actorUserId,'updated_at'=>now(),'created_at'=>now()]
+                     'effective_until'=>null,'org_graph_managed'=>true,
+                     'assigned_by'=>$actorUserId,'updated_at'=>now(),'created_at'=>now()]
                 );
                 $manifest['updated'][]=['type'=>'employee_org_assignment','employee_id'=>$employeeId,'department_id'=>(int)$departmentId,'primary'=>$isPrimary];
             } elseif (($target['type'] ?? '') === 'role') {
@@ -667,6 +668,75 @@ final class OrganizationArchitectureService
                 if (!$employee->user_id || (int)$employee->user_id !== $targetUserId) {
                     throw ValidationException::withMessages(['graph'=>'Employee-to-user assignment must match the existing employee.user_id link.']);
                 }
+            }
+        }
+
+        // Explicit removals end graph-managed assignments while preserving
+        // the source rows and historical effective dates.
+        foreach ($graph['nodes'] as $employeeNode) {
+            if (($employeeNode['type'] ?? '') !== 'employee' || empty($employeeNode['entity_id'])) continue;
+            $employeeId = (int) $employeeNode['entity_id'];
+            $employee = DB::table('employees')->where('company_id', $companyId)->where('id', $employeeId)->first();
+            if (!$employee) continue;
+            $employeeData = is_array($employeeNode['data'] ?? null) ? $employeeNode['data'] : [];
+
+            if ($employee->user_id && Schema::hasTable('company_user_roles')) {
+                $roleRemovals = array_values(array_unique(array_map('strval', $employeeData['role_removals'] ?? [])));
+                foreach ($roleRemovals as $roleCode) {
+                    DB::table('company_user_roles')
+                        ->where('company_id', $companyId)
+                        ->where('user_id', $employee->user_id)
+                        ->where('role_code', $roleCode)
+                        ->where('org_graph_managed', true)
+                        ->where('is_active', true)
+                        ->update(['is_active' => false, 'is_primary' => false, 'updated_at' => now()]);
+                }
+
+                $membership = DB::table('company_user')
+                    ->where('company_id', $companyId)
+                    ->where('user_id', $employee->user_id)
+                    ->where('is_active', true)
+                    ->first();
+                if ($membership && in_array((string) $membership->role_code, $roleRemovals, true)) {
+                    $replacement = DB::table('company_user_roles')
+                        ->where('company_id', $companyId)
+                        ->where('user_id', $employee->user_id)
+                        ->where('is_active', true)
+                        ->where('is_primary', true)
+                        ->orderBy('id')
+                        ->first();
+                    if (!$replacement) {
+                        throw ValidationException::withMessages(['graph' => 'Removing a primary company role requires a replacement primary role.']);
+                    }
+                    DB::table('company_user')->where('company_id', $companyId)->where('user_id', $employee->user_id)->update([
+                        'role_code' => $replacement->role_code,
+                        'updated_at' => now(),
+                    ]);
+                }
+
+                foreach ($roleRemovals as $roleCode) {
+                    $manifest['updated'][] = ['type' => 'company_membership_role_removed', 'employee_id' => $employeeId, 'user_id' => (int) $employee->user_id, 'role_code' => $roleCode];
+                }
+            }
+
+            $departmentRemovals = array_values(array_unique(array_map('strval', $employeeData['department_removals'] ?? [])));
+            foreach ($departmentRemovals as $codeOrId) {
+                $departmentId = ctype_digit($codeOrId)
+                    ? (int) $codeOrId
+                    : (int) DB::table('company_departments')->where('company_id', $companyId)->where('code', strtoupper($codeOrId))->value('id');
+                if ($departmentId <= 0) continue;
+                DB::table('employee_org_assignments')
+                    ->where('company_id', $companyId)
+                    ->where('employee_id', $employeeId)
+                    ->where('department_id', $departmentId)
+                    ->where('org_graph_managed', true)
+                    ->whereNull('effective_until')
+                    ->update([
+                        'effective_until' => now()->toDateString(),
+                        'is_primary' => false,
+                        'updated_at' => now(),
+                    ]);
+                $manifest['updated'][] = ['type' => 'employee_department_assignment_ended', 'employee_id' => $employeeId, 'department_id' => $departmentId];
             }
         }
 
