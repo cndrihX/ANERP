@@ -118,17 +118,29 @@ final class CompanyUserRoleService
             ]);
         }
 
-        DB::table('company_user_roles')->updateOrInsert(
-            ['company_id' => $companyId, 'user_id' => $userId, 'role_code' => $roleCode],
-            [
-                'branch_id' => $branchId,
-                'is_primary' => $makePrimary,
-                'is_active' => true,
-                'assigned_by' => $actorUserId,
-                'updated_at' => now(),
+        $existingAssignment = DB::table('company_user_roles')
+            ->where('company_id', $companyId)
+            ->where('user_id', $userId)
+            ->where('role_code', $roleCode)
+            ->first();
+
+        $assignmentValues = [
+            'branch_id' => $branchId,
+            'is_primary' => $makePrimary,
+            'is_active' => true,
+            'assigned_by' => $actorUserId,
+            'updated_at' => now(),
+        ];
+        if ($existingAssignment) {
+            DB::table('company_user_roles')->where('id', $existingAssignment->id)->update($assignmentValues);
+        } else {
+            DB::table('company_user_roles')->insert($assignmentValues + [
+                'company_id' => $companyId,
+                'user_id' => $userId,
+                'role_code' => $roleCode,
                 'created_at' => now(),
-            ]
-        );
+            ]);
+        }
 
         $primary = DB::table('company_user_roles')
             ->where('company_id', $companyId)
