@@ -43,15 +43,27 @@ final class OrganizationArchitectureService
         return $this->validator->validate($companyId,$graph);
     }
 
-    public function publish(int $companyId, int $userId, int $revision, array $graph): array
+    public function preview(int $companyId, array $graph): array
+    {
+        $validation = $this->validator->validate($companyId, $graph);
+        $plan = app(\App\Domain\Organization\OrganizationArchitecturePlanService::class)->preview($companyId, $graph);
+
+        return ['validation' => $validation, 'plan' => $plan];
+    }
+
+    public function publish(int $companyId, int $userId, int $revision, array $graph, array $removalDecisions = []): array
     {
         $validation = $this->validator->validate($companyId,$graph);
         if (!$validation['valid']) throw ValidationException::withMessages(['graph'=>$validation['errors'][0]['message']]);
 
-        return DB::transaction(function () use ($companyId,$userId,$revision,$graph,$validation): array {
+        return DB::transaction(function () use ($companyId,$userId,$revision,$graph,$validation,$removalDecisions): array {
             $architecture = DB::table('company_org_architectures')->where('company_id',$companyId)->lockForUpdate()->first();
             abort_unless($architecture && (int)$architecture->revision === $revision,409,'The draft changed. Reload and preview again.');
+            $planner = app(\App\Domain\Organization\OrganizationArchitecturePlanService::class);
+            $plan = $planner->preview($companyId, $graph);
+            $normalizedDecisions = $planner->assertDecisions($companyId, $plan, $removalDecisions);
             $manifest = $this->compileEntities($companyId,$userId,$graph);
+            $manifest['removed_nodes'] = $planner->applyDecisions($companyId, $userId, $normalizedDecisions);
             $version = (int)DB::table('company_org_architecture_versions')->where('company_id',$companyId)->max('version_number') + 1;
             $versionId = DB::table('company_org_architecture_versions')->insertGetId([
                 'company_id'=>$companyId,'version_number'=>$version,'schema_version'=>1,
