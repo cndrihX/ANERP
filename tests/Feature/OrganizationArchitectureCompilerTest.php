@@ -96,6 +96,7 @@ final class OrganizationArchitectureCompilerTest extends TestCase
             }
             if (($node['type'] ?? '') === 'user' && (int) ($node['entity_id'] ?? 0) === (int) $member->id) {
                 $node['data']['permissions'] = [];
+                $node['data']['permission_removals'] = ['reports.view'];
             }
         }
         unset($node);
