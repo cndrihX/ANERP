@@ -178,14 +178,14 @@ final class CompanyRlsContextTest extends TestCase
         try {
             DB::table('audit_events')->where('id', $id)->update(['event' => 'mutated']);
             self::fail('SQLite audit-event UPDATE must be rejected.');
-        } catch (\\Illuminate\\Database\\QueryException $exception) {
+        } catch (\Illuminate\Database\QueryException $exception) {
             self::assertStringContainsString('append-only', strtolower($exception->getMessage()));
         }
 
         try {
             DB::table('audit_events')->where('id', $id)->delete();
             self::fail('SQLite audit-event DELETE must be rejected.');
-        } catch (\\Illuminate\\Database\\QueryException $exception) {
+        } catch (\Illuminate\Database\QueryException $exception) {
             self::assertStringContainsString('append-only', strtolower($exception->getMessage()));
         }
 
