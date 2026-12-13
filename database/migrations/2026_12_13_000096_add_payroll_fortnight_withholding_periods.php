@@ -12,7 +12,7 @@ return new class extends Migration {
             $table->string('run_type', 24)->default('regular')->after('pay_frequency');
             // Non-null for regular runs, null for supplementary runs. Nullable
             // unique values allow multiple supplementary payments in one period.
-            $table->string('regular_period_key', 24)->nullable()->after('run_type');
+            $table->string('regular_period_key', 24)->nullable()->default('regular')->after('run_type');
         });
 
         DB::table('payroll_runs')->update(['regular_period_key' => 'regular']);
@@ -52,6 +52,11 @@ return new class extends Migration {
 
     public function down(): void
     {
+        if (Schema::hasColumn('payroll_runs', 'run_type')
+            && DB::table('payroll_runs')->where('run_type', 'supplementary')->exists()) {
+            throw new RuntimeException('Cannot roll back fortnight withholding while supplementary payroll runs exist. Preserve their audit trail before removing this migration.');
+        }
+
         Schema::dropIfExists('payroll_line_withholding_periods');
 
         Schema::table('payroll_runs', function (Blueprint $table) {
