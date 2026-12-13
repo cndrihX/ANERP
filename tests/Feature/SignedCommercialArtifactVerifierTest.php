@@ -47,7 +47,7 @@ final class SignedCommercialArtifactVerifierTest extends TestCase
         $payload = [
             'licenseId' => '00000000-0000-4000-8000-000000000030',
             'companyId' => '00000000-0000-4000-8000-000000000010',
-            'metadata' => new \\stdClass(),
+            'metadata' => new \stdClass(),
         ];
         $envelope = $this->signEnvelope('license', $payload);
         $verified = app(SignedCommercialArtifactVerifier::class)->verifyEnvelope($envelope, 'license');
