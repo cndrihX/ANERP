@@ -46,7 +46,7 @@ final class OrgGraphValidator
             }
             if (isset($node['entity_id']) && $node['entity_id'] !== null) {
                 $table = match ($node['type']) {
-                    'branch','retail_store' => 'branches',
+                    'branch','headquarters','retail_store' => 'branches',
                     'warehouse' => 'warehouses',
                     'employee' => 'employees',
                     'role' => 'company_roles',
@@ -63,8 +63,11 @@ final class OrgGraphValidator
         }
 
         $reports = [];
+        $escalations = [];
         $contains = [];
         $approvalRoutes = [];
+        $approvalStageOrders = [];
+        $primaryRoleAssignments = [];
         foreach ($edges as $index => $edge) {
             if (!is_array($edge) || !isset($edge['source'],$edge['target'],$edge['type'])) {
                 $errors[] = ['code'=>'EDGE_SHAPE','path'=>"edges.$index",'message'=>'Every edge needs source, target and type.'];
@@ -90,23 +93,150 @@ final class OrgGraphValidator
                     $errors[] = ['code'=>'CROSS_COMPANY_ASSIGNMENT_BRANCH','path'=>"edges.$index",'message'=>'Assignment branch scope must belong to the active company.'];
                 }
             }
+            if ($edge['type'] === 'ASSIGNED_TO') {
+                $source = $byId[$edge['source']];
+                $target = $byId[$edge['target']];
+                if (($source['type'] ?? '') === 'employee' && ($target['type'] ?? '') === 'role') {
+                    $roleData = is_array($target['data'] ?? null) ? $target['data'] : [];
+                    $roleCode = strtolower(trim((string) ($roleData['role_code'] ?? $roleData['code'] ?? '')));
+                    if (in_array($roleCode, ['owner', 'admin'], true)) {
+                        $errors[] = ['code'=>'PROTECTED_PRIMARY_ROLE','path'=>"edges.$index",'message'=>'Owner and Administrator cannot be assigned as secondary employee roles.'];
+                    }
+                    if ((bool) ($edge['data']['is_primary'] ?? false)) {
+                        $primaryRoleAssignments[$edge['source']][] = $index;
+                    }
+                }
+            }
+            if ($edge['type'] === 'REPORTS_TO') {
+                $source = $byId[$edge['source']];
+                $target = $byId[$edge['target']];
+                if (($source['type'] ?? '') !== 'employee' || ($target['type'] ?? '') !== 'employee'
+                    || empty($source['entity_id']) || empty($target['entity_id'])) {
+                    $errors[] = ['code'=>'REPORTS_TO_ENDPOINT','path'=>"edges.$index",'message'=>'REPORTS_TO must connect two linked employee records.'];
+                }
+                $reports[$edge['source']][] = $edge['target'];
+            }
+            if ($edge['type'] === 'ESCALATES_TO') {
+                $allowed = ['role','department','sub_department','employee','user'];
+                $source = $byId[$edge['source']];
+                $target = $byId[$edge['target']];
+                if (!in_array(($source['type'] ?? ''), $allowed, true) || !in_array(($target['type'] ?? ''), $allowed, true)) {
+                    $errors[] = ['code'=>'ESCALATION_ENDPOINT','path'=>"edges.$index",'message'=>'ESCALATES_TO must connect a role, department, employee or user node.'];
+                }
+                if (isset($edge['data']['after_minutes']) && (!is_numeric($edge['data']['after_minutes']) || (int) $edge['data']['after_minutes'] < 0)) {
+                    $errors[] = ['code'=>'ESCALATION_DELAY','path'=>"edges.$index",'message'=>'Escalation delay must be a non-negative number of minutes.'];
+                }
+                $escalations[$edge['source']][] = $edge['target'];
+            }
+            if ($edge['type'] === 'TRANSFER_ROUTE') {
+                $source = $byId[$edge['source']];
+                $target = $byId[$edge['target']];
+                if (($source['type'] ?? '') !== 'warehouse' || ($target['type'] ?? '') !== 'warehouse') {
+                    $errors[] = ['code'=>'TRANSFER_ROUTE_ENDPOINT','path'=>"edges.$index",'message'=>'TRANSFER_ROUTE must connect source and destination warehouse nodes. Select warehouses explicitly when using the branch-to-branch shortcut.'];
+                }
+                if (($source['entity_id'] ?? null) !== null && ($target['entity_id'] ?? null) !== null
+                    && (int) $source['entity_id'] === (int) $target['entity_id']) {
+                    $errors[] = ['code'=>'TRANSFER_ROUTE_SELF','path'=>"edges.$index",'message'=>'A warehouse cannot transfer stock to itself.'];
+                }
+                if (isset($edge['data']['estimated_days']) && (!is_numeric($edge['data']['estimated_days']) || (int) $edge['data']['estimated_days'] < 0)) {
+                    $errors[] = ['code'=>'TRANSFER_ROUTE_DAYS','path'=>"edges.$index",'message'=>'Estimated transfer days must be a non-negative number.'];
+                }
+            }
             if ($edge['type'] === 'APPROVAL_ROUTE') {
                 $source = $byId[$edge['source']];
                 $target = $byId[$edge['target']];
-                if (!in_array(($source['type'] ?? ''), self::ROUTE_NODE_TYPES, true) || !in_array(($target['type'] ?? ''), self::ROUTE_NODE_TYPES, true)) {
-                    $errors[] = ['code'=>'APPROVAL_ROUTE_ENDPOINT','path'=>"edges.$index",'message'=>'APPROVAL_ROUTE must connect role, department, sub_department, employee, or user nodes.'];
+                if (!in_array(($source['type'] ?? ''), self::ROUTE_NODE_TYPES, true) || ($target['type'] ?? '') !== 'role') {
+                    $errors[] = ['code'=>'APPROVAL_ROUTE_ENDPOINT','path'=>"edges.$index",'message'=>'APPROVAL_ROUTE must connect a workflow subject to an approver role node.'];
                 }
                 $approvalRoutes[$edge['source']][] = $edge['target'];
+                $routeData = is_array($edge['data'] ?? null) ? $edge['data'] : [];
+                $moduleKey = strtolower(trim((string) ($routeData['module_key'] ?? '')));
+                $submoduleKey = strtolower(trim((string) ($routeData['submodule_key'] ?? '')));
+                $actionKey = strtolower(trim((string) ($routeData['action_key'] ?? '')));
+                $stageOrder = (int) ($routeData['stage_order'] ?? $routeData['stage'] ?? 0);
+                if ($moduleKey === '' || $submoduleKey === '' || !in_array($actionKey, ['create','update','delete'], true) || $stageOrder < 1) {
+                    $errors[] = ['code'=>'APPROVAL_STAGE_FIELDS','path'=>"edges.$index",'message'=>'APPROVAL_ROUTE requires module_key, submodule_key, action_key and positive stage_order.'];
+                } else {
+                    $stageKey = $moduleKey . '|' . $submoduleKey . '|' . $actionKey;
+                    if (isset($approvalStageOrders[$stageKey][$stageOrder])) {
+                        $errors[] = ['code'=>'DUPLICATE_APPROVAL_STAGE','path'=>"edges.$index",'message'=>'Approval stage_order must be unique within each module/submodule/action.'];
+                    }
+                    $approvalStageOrders[$stageKey][$stageOrder] = true;
+                }
             }
-            if (in_array($edge['type'], ['REPORTS_TO','ESCALATES_TO'], true)) $reports[$edge['source']][] = $edge['target'];
             if ($edge['type'] === 'CONTAINS') $contains[$edge['source']][] = $edge['target'];
 
             $edgeData = is_array($edge['data'] ?? null) ? $edge['data'] : [];
             $this->validateFinanceAndLimitFields($companyId, "edges.$index", (string) ($edge['id'] ?? "edges.$index"), $edgeData, $errors);
         }
 
-        foreach (['REPORTS_TO'=>$reports,'CONTAINS'=>$contains,'APPROVAL_ROUTE'=>$approvalRoutes] as $type=>$adjacency) {
+        foreach (['REPORTS_TO'=>$reports,'ESCALATES_TO'=>$escalations,'CONTAINS'=>$contains,'APPROVAL_ROUTE'=>$approvalRoutes] as $type=>$adjacency) {
             if ($this->hasCycle($adjacency)) $errors[] = ['code'=>'RELATIONSHIP_CYCLE','relationship'=>$type,'message'=>"The $type relationship contains a cycle."];
+        }
+
+        foreach ($primaryRoleAssignments as $employeeNodeId => $indexes) {
+            if (count($indexes) > 1) {
+                $errors[] = ['code'=>'MULTIPLE_PRIMARY_ROLES','node'=>$employeeNodeId,'message'=>'An employee may have only one primary company role; other role assignments must remain secondary.'];
+            }
+        }
+
+        $headquartersNodes = array_values(array_filter($nodes, static fn (array $node): bool => ($node['type'] ?? '') === 'headquarters'));
+        if (count($headquartersNodes) > 1) {
+            $errors[] = ['code'=>'MULTIPLE_HEADQUARTERS','message'=>'A company graph can contain only one Headquarters site.'];
+        } elseif (count($headquartersNodes) === 1) {
+            $headquartersId = (string) $headquartersNodes[0]['id'];
+            $companyRootIds = array_map(
+                static fn (array $node): string => (string) $node['id'],
+                array_values(array_filter($nodes, static fn (array $node): bool => ($node['type'] ?? '') === 'company'))
+            );
+            $attached = false;
+            foreach ($edges as $edge) {
+                if (($edge['type'] ?? '') === 'CONTAINS'
+                    && ($edge['target'] ?? null) === $headquartersId
+                    && in_array((string) ($edge['source'] ?? ''), $companyRootIds, true)) {
+                    $attached = true;
+                    break;
+                }
+            }
+            if (!$attached) {
+                $errors[] = ['code'=>'HEADQUARTERS_PARENT','node'=>$headquartersId,'message'=>'Headquarters must be an explicit site directly beneath the Company root.'];
+            }
+        } else {
+            $warnings[] = ['code'=>'HEADQUARTERS_MISSING','message'=>'Add an explicit Headquarters site beneath the Company root before using the full visual organization structure.'];
+        }
+
+        foreach ($nodes as $node) {
+            if (($node['type'] ?? '') === 'user') {
+                $userId = (int) ($node['entity_id'] ?? $node['data']['user_id'] ?? 0);
+                if ($userId > 0 && Schema::hasTable('company_user_permissions')) {
+                    $requested = array_values(array_unique($node['data']['permissions'] ?? []));
+                    $removals = array_values(array_unique($node['data']['permission_removals'] ?? []));
+                    $existingAllows = DB::table('company_user_permissions')
+                        ->where('company_id', $companyId)
+                        ->where('user_id', $userId)
+                        ->where('effect', 'allow')
+                        ->pluck('permission_code')
+                        ->all();
+                    foreach ($existingAllows as $permission) {
+                        if (!in_array($permission, $requested, true) && !in_array($permission, $removals, true)) {
+                            $errors[] = ['code'=>'STALE_USER_PERMISSION_GRANT','node'=>$node['id'],'permission'=>$permission,'message'=>"User permission {$permission} must be retained explicitly or listed in permission_removals before publishing."];
+                        }
+                    }
+                    foreach ($removals as $permission) {
+                        if (!is_string($permission) || !\\App\\Support\\CompanyPermissionMap::isUserGrantable($permission)) {
+                            $errors[] = ['code'=>'INVALID_USER_PERMISSION_REMOVAL','node'=>$node['id'],'message'=>'Only known, non-protected per-user grants can be explicitly removed.'];
+                        }
+                    }
+                }
+            }
+        }
+
+        foreach ($approvalStageOrders as $key => $stages) {
+            $numbers = array_keys($stages);
+            sort($numbers);
+            if ($numbers !== range(1, count($numbers))) {
+                $errors[] = ['code'=>'APPROVAL_STAGE_SEQUENCE','route'=>$key,'message'=>'Approval stages must be contiguous and start at 1.'];
+            }
         }
 
         foreach ($nodes as $node) {
