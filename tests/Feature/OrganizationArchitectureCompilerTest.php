@@ -100,6 +100,16 @@ final class OrganizationArchitectureCompilerTest extends TestCase
             }
         }
         unset($node);
+        // Remove the assignment edge as well as declaring the explicit role
+        // removal. A graph must not request both operations in one publish.
+        $nextGraph['edges'] = array_values(array_filter(
+            $nextGraph['edges'],
+            static fn (array $edge): bool => !(
+                ($edge['source'] ?? null) === 'employee'
+                && ($edge['target'] ?? null) === 'role'
+                && ($edge['type'] ?? null) === 'ASSIGNED_TO'
+            )
+        ));
         $service->publish((int) $company->id, (int) $owner->id, (int) $nextState['revision'], $nextGraph);
 
         $this->assertDatabaseHas('company_user_roles', [
