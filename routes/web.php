@@ -129,7 +129,7 @@ Route::middleware(['auth', EnsureCompanyAccess::class, EnsureMfaVerified::class]
 
 Route::middleware(['auth', EnsureCompanyAccess::class, EnsureMfaVerified::class])->get('/help', [CompanyHelpController::class, 'index'])->name('help.index');
 
-Route::middleware(['auth', EnsureCompanyAccess::class, EnforceCompanySessionLimit::class, EnsureMfaVerified::class, EnsureLicenseActive::class, ApplyCompanyMailSettings::class, EnsureCompanyPermission::class, ApprovalWorkflowMiddleware::class, AuditCompanyActivity::class])->group(function () {
+Route::middleware(['auth', \\App\\Http\\Middleware\\CompanyRlsContext::class, EnsureCompanyAccess::class, EnforceCompanySessionLimit::class, EnsureMfaVerified::class, EnsureLicenseActive::class, ApplyCompanyMailSettings::class, EnsureCompanyPermission::class, ApprovalWorkflowMiddleware::class, AuditCompanyActivity::class])->group(function () {
     Route::get('/security/mfa', [MfaController::class, 'settings'])->name('mfa.settings');
     Route::post('/security/mfa/setup', [MfaController::class, 'setup'])->name('mfa.setup');
     Route::post('/security/mfa/confirm', [MfaController::class, 'confirm'])->name('mfa.confirm');
