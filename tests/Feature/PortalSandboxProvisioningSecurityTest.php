@@ -69,7 +69,6 @@ final class PortalSandboxProvisioningSecurityTest extends TestCase
 
     public function test_a_successful_request_id_cannot_be_replayed(): void
     {
-        $company = Company::create(['name' => 'Request Owner', 'is_active' => true]);
         $payload = [
             'portal_subject' => 'portal-user-003',
             'portal_company_ref' => 'portal-company-003',
@@ -84,22 +83,25 @@ final class PortalSandboxProvisioningSecurityTest extends TestCase
             (string) config('anerp.portal_provisioning_secret')
         );
 
-        $provisioner = \Mockery::mock(SandboxProvisioningService::class);
-        $provisioner->shouldReceive('provision')
-            ->once()
-            ->with($payload, 'portal-user-003', 'portal-company-003')
-            ->andReturn(['company_id' => $company->id, 'preview_domain' => 'signed.test']);
-        $this->app->instance(SandboxProvisioningService::class, $provisioner);
-
         $service = app(PortalSandboxProvisioningService::class);
-        self::assertSame(
-            $company->id,
-            $service->provision($payload, $body, $timestamp, $requestId, $signature)['company_id']
-        );
-        self::assertDatabaseHas('portal_provisioning_requests', [
+        $result = $service->provision($payload, $body, $timestamp, $requestId, $signature);
+
+        self::assertArrayHasKey('company_id', $result);
+        self::assertSame(1, (int) $result['published_version']);
+        self::assertSame('signed-preview.test', $result['preview_domain']);
+        self::assertNotEmpty($result['initial_credentials']);
+
+        $this->assertDatabaseHas('companies', [
+            'id' => $result['company_id'],
+            'portal_owner_subject' => 'portal-user-003',
+            'portal_owner_company_ref' => 'portal-company-003',
+            'preview_domain' => 'signed-preview.test',
+            'is_sandbox' => true,
+        ]);
+        $this->assertDatabaseHas('portal_provisioning_requests', [
             'request_id' => $requestId,
             'portal_company_ref' => 'portal-company-003',
-            'company_id' => $company->id,
+            'company_id' => $result['company_id'],
             'payload_sha256' => hash('sha256', $body),
         ]);
 
@@ -109,6 +111,9 @@ final class PortalSandboxProvisioningSecurityTest extends TestCase
         } catch (HttpException $exception) {
             self::assertSame(409, $exception->getStatusCode());
         }
+
+        $this->assertDatabaseCount('portal_provisioning_requests', 1);
+        $this->assertDatabaseCount('companies', 1);
     }
 
     public function test_postgres_rejects_test_users_from_live_company_memberships(): void
