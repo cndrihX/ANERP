@@ -6,6 +6,8 @@ use App\Models\Product;
 use App\Models\PurchaseOrder;
 use App\Models\PurchaseOrderLine;
 use App\Models\Supplier;
+use App\Models\StockTransfer;
+use App\Services\WarehouseTransferRouteGuard;
 use App\Models\Warehouse;
 use App\Support\CompanyAuthorizer;
 use App\Support\InventoryLedger;
@@ -57,7 +59,8 @@ class WarehouseReplenishmentController extends Controller
             ];
         });
         $suppliers = Supplier::where('company_id', $companyId)->where('is_active', true)->orderBy('name')->get();
-        return view('inventory.replenishment.index', compact('warehouses', 'warehouseId', 'plan', 'suppliers'));
+        $sourceWarehouses = $warehouses->where('id', '!=', $warehouseId)->values();
+        return view('inventory.replenishment.index', compact('warehouses', 'sourceWarehouses', 'warehouseId', 'plan', 'suppliers'));
     }
 
     public function saveLevel(Request $request)
@@ -144,4 +147,110 @@ class WarehouseReplenishmentController extends Controller
         });
         return redirect()->route('procurement.orders.index')->with('status', "Draft purchase order {$order->order_number} created from replenishment plan. Submit it for approval.");
     }
+
+
+    /**
+     * Create pending stock transfers to satisfy the selected target
+     * warehouse's live replenishment recommendations. The published
+     * organization route is checked before any transfer records are created.
+     */
+    public function createTransferFromReplenishment(Request $request)
+    {
+        CompanyAuthorizer::requirePermission($request, 'inventory.transfer');
+        $companyId = CompanyAuthorizer::activeCompanyId($request);
+        $branchId = CompanyAuthorizer::activeBranchId($request);
+
+        $selectedLines = collect($request->input('lines', []))->filter(function ($line) {
+            return is_array($line) && isset($line['quantity'])
+                && is_numeric($line['quantity']) && (float) $line['quantity'] > 0;
+        })->all();
+        $request->merge(['lines' => $selectedLines]);
+
+        $data = $request->validate([
+            'warehouse_id' => ['required', 'integer', Rule::exists('warehouses', 'id')->where(fn ($q) => $q
+                ->where('company_id', $companyId)->where('is_active', true)
+                ->when($branchId, fn ($w) => $w->where('branch_id', $branchId)))],
+            'source_warehouse_id' => ['required', 'integer', 'different:warehouse_id', Rule::exists('warehouses', 'id')->where(fn ($q) => $q
+                ->where('company_id', $companyId)->where('is_active', true)
+                ->when($branchId, fn ($w) => $w->where('branch_id', $branchId)))],
+            'lines' => ['required', 'array', 'min:1', 'max:100'],
+            'lines.*.product_id' => ['required', 'integer', 'distinct', Rule::exists('products', 'id')->where(fn ($q) => $q
+                ->where('company_id', $companyId)->where('track_stock', true)->where('is_active', true))],
+            'lines.*.quantity' => ['required', 'numeric', 'gt:0'],
+        ]);
+
+        $created = DB::transaction(function () use ($data, $companyId, $request, $branchId): int {
+            $source = Warehouse::where('company_id', $companyId)->where('is_active', true)
+                ->when($branchId, fn ($q) => $q->where('branch_id', $branchId))
+                ->lockForUpdate()->findOrFail($data['source_warehouse_id']);
+            $destination = Warehouse::where('company_id', $companyId)->where('is_active', true)
+                ->when($branchId, fn ($q) => $q->where('branch_id', $branchId))
+                ->lockForUpdate()->findOrFail($data['warehouse_id']);
+
+            app(WarehouseTransferRouteGuard::class)->assertAllowed(
+                $request, $companyId, (int) $source->id, (int) $destination->id
+            );
+
+            $createdCount = 0;
+            foreach ($data['lines'] as $line) {
+                $product = Product::where('company_id', $companyId)
+                    ->where('is_active', true)->where('track_stock', true)
+                    ->lockForUpdate()->findOrFail($line['product_id']);
+                $level = DB::table('warehouse_replenishment_levels')
+                    ->where('company_id', $companyId)->where('warehouse_id', $destination->id)
+                    ->where('product_id', $product->id)->where('is_active', true)->first();
+                if (!$level) {
+                    throw ValidationException::withMessages(['lines' => "Set replenishment levels for {$product->sku} before transferring stock."]);
+                }
+
+                $targetOnHand = InventoryLedger::onHand($companyId, (int) $destination->id, (int) $product->id);
+                $reserved = (float) DB::table('sales_order_lines')
+                    ->join('sales_orders', 'sales_orders.id', '=', 'sales_order_lines.sales_order_id')
+                    ->where('sales_orders.company_id', $companyId)
+                    ->where('sales_orders.warehouse_id', $destination->id)
+                    ->where('sales_order_lines.product_id', $product->id)
+                    ->where('sales_orders.status', 'approved')
+                    ->sum('sales_order_lines.quantity');
+                $incoming = (float) DB::table('purchase_order_lines')
+                    ->join('purchase_orders', 'purchase_orders.id', '=', 'purchase_order_lines.purchase_order_id')
+                    ->where('purchase_orders.company_id', $companyId)
+                    ->where('purchase_orders.warehouse_id', $destination->id)
+                    ->where('purchase_order_lines.product_id', $product->id)
+                    ->whereIn('purchase_orders.status', ['submitted', 'approved', 'partially_received'])
+                    ->selectRaw('COALESCE(SUM(GREATEST(quantity_ordered - quantity_received, 0)), 0) as outstanding')
+                    ->value('outstanding');
+                $projected = round($targetOnHand - $reserved + $incoming, 3);
+                $suggested = $projected <= (float) $level->reorder_point
+                    ? max(0, round((float) $level->maximum_stock - $projected, 3)) : 0;
+                $quantity = (float) $line['quantity'];
+                if ($quantity > $suggested + 0.0005) {
+                    throw ValidationException::withMessages(['lines' => "Requested quantity for {$product->sku} exceeds the current transfer suggestion ({$suggested}). Refresh the plan."]);
+                }
+                $sourceAvailable = InventoryLedger::onHand($companyId, (int) $source->id, (int) $product->id);
+                if ($quantity > $sourceAvailable + 0.0005) {
+                    throw ValidationException::withMessages(['lines' => "Source warehouse has insufficient stock for {$product->sku}. Available: {$sourceAvailable}."]);
+                }
+
+                StockTransfer::create([
+                    'company_id' => $companyId,
+                    'transfer_number' => 'TRF-' . now()->format('ymd') . '-' . strtoupper(bin2hex(random_bytes(3))),
+                    'from_warehouse_id' => $source->id,
+                    'to_warehouse_id' => $destination->id,
+                    'product_id' => $product->id,
+                    'quantity' => $quantity,
+                    'unit_cost' => (float) $product->standard_cost,
+                    'status' => 'pending_dispatch',
+                    'notes' => 'Created from warehouse replenishment recommendations.',
+                    'created_by' => $request->user()->id,
+                ]);
+                $createdCount++;
+            }
+
+            return $createdCount;
+        });
+
+        return redirect()->route('inventory.movements.index')
+            ->with('status', "{$created} pending warehouse replenishment transfer(s) created. Dispatch still requires an independent operator.");
+    }
+
 }
