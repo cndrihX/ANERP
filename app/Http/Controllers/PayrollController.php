@@ -353,7 +353,7 @@ class PayrollController extends Controller
 
         return back()->with(
             'status',
-            'Draft payroll run calculated. Itemized taxable allowances and additional earnings have been included in the aggregated PAYE base; review employee eligibility and supporting records before approval.'
+            'Draft payroll run calculated. Itemized taxable earnings and approved prior payments in the selected fortnight have been included in the PAYE calculation where cross-run aggregation is supported. Review employee eligibility and supporting records before approval.'
         );
     }
 
@@ -361,7 +361,7 @@ class PayrollController extends Controller
     {
         $companyId = CompanyAuthorizer::activeCompanyId($request);
 
-        DB::transaction(function () use ($run, $request, $ledgerPoster, $companyId) {
+        DB::transaction(function () use ($run, $request, $ledgerPoster, $companyId, $calculator, $withholdingService) {
             // Resolve inside the active company before permission checks so
             // foreign payroll IDs remain indistinguishable from missing records.
             $lockedRun = PayrollRun::where('company_id', $companyId)
