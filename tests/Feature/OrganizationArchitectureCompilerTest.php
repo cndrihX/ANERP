@@ -52,6 +52,7 @@ final class OrganizationArchitectureCompilerTest extends TestCase
             ],
         ];
 
+        $graph = $this->withCompanyHeadquarters($graph, $branchId);
         $published = $service->publish((int)$company->id,(int)$owner->id,(int)$state['revision'],$graph);
 
         $parentId = DB::table('company_departments')->where('company_id',$company->id)->where('code','FIN')->value('id');
@@ -87,6 +88,7 @@ final class OrganizationArchitectureCompilerTest extends TestCase
             ],
             'edges'=>[['source'=>'company','target'=>'warehouse','type'=>'CONTAINS']],
         ];
+        $graph = $this->withCompanyHeadquarters($graph);
         $this->expectException(\Illuminate\Validation\ValidationException::class);
         $service->publish((int)$company->id,(int)$owner->id,(int)$state['revision'],$graph);
     }
@@ -112,6 +114,7 @@ final class OrganizationArchitectureCompilerTest extends TestCase
             'edges'=>[['source'=>'employee','target'=>'role','type'=>'ASSIGNED_TO']],
         ];
         try {
+            $graph = $this->withCompanyHeadquarters($graph);
             $service->publish((int)$company->id,(int)$owner->id,(int)$state['revision'],$graph);
             self::fail('Expected a role delegation rejection.');
         } catch (\Illuminate\Validation\ValidationException) {
@@ -207,6 +210,7 @@ final class OrganizationArchitectureCompilerTest extends TestCase
             ],
         ];
 
+        $graphV1 = $this->withCompanyHeadquarters($graphV1);
         $v1 = $service->publish((int) $company->id, (int) $owner->id, (int) $initial['revision'], $graphV1);
         $routeEntries = array_values(array_filter(
             $v1['manifest']['updated'] ?? [],
@@ -243,4 +247,62 @@ final class OrganizationArchitectureCompilerTest extends TestCase
             'auditable_id' => $restored['version_id'],
         ]);
     }
+    private function withCompanyHeadquarters(array $graph, ?int $existingBranchId = null): array
+    {
+        $graph['nodes'] = $graph['nodes'] ?? [];
+        $graph['edges'] = $graph['edges'] ?? [];
+        $company = null;
+        foreach ($graph['nodes'] as $node) {
+            if (($node['type'] ?? '') === 'company') {
+                $company = $node;
+                break;
+            }
+        }
+        if (!$company) {
+            $company = ['id' => 'company-root', 'type' => 'company', 'label' => 'Test Company'];
+            $graph['nodes'][] = $company;
+        }
+
+        $headquarters = null;
+        foreach ($graph['nodes'] as &$node) {
+            $code = strtoupper((string) ($node['data']['code'] ?? $node['code'] ?? ''));
+            if (($node['type'] ?? '') === 'headquarters' || (($node['type'] ?? '') === 'branch' && $code === 'HQ')) {
+                $node['type'] = 'headquarters';
+                $headquarters = $node;
+                break;
+            }
+        }
+        unset($node);
+
+        if (!$headquarters) {
+            $headquarters = [
+                'id' => 'headquarters-root',
+                'type' => 'headquarters',
+                'entity_id' => $existingBranchId,
+                'label' => 'Headquarters',
+                'data' => ['code' => $existingBranchId ? 'HQ' : 'HEADQUARTERS', 'name' => 'Headquarters'],
+            ];
+            $graph['nodes'][] = $headquarters;
+        }
+
+        $hasEdge = false;
+        foreach ($graph['edges'] as $edge) {
+            if (($edge['type'] ?? '') === 'CONTAINS'
+                && ($edge['source'] ?? null) === $company['id']
+                && ($edge['target'] ?? null) === $headquarters['id']) {
+                $hasEdge = true;
+                break;
+            }
+        }
+        if (!$hasEdge) {
+            $graph['edges'][] = [
+                'source' => $company['id'],
+                'target' => $headquarters['id'],
+                'type' => 'CONTAINS',
+            ];
+        }
+
+        return $graph;
+    }
+
 }
