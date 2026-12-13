@@ -456,6 +456,7 @@ Route::get('/api/v1/blueprints', [\App\Http\Controllers\Api\V1\IndustryBlueprint
     ->middleware('throttle:60,1')
     ->name('api.v1.blueprints.index');
 Route::post('/api/v1/blueprints/validate', [\App\Http\Controllers\Api\V1\IndustryBlueprintController::class, 'validateBlueprint'])
+    ->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class])
     ->middleware('throttle:30,1')
     ->name('api.v1.blueprints.validate');
 Route::get('/api/v1/blueprints/{code}', [\App\Http\Controllers\Api\V1\IndustryBlueprintController::class, 'show'])
