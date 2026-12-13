@@ -73,7 +73,7 @@ final class CommercialSetupWizardTest extends TestCase
         self::assertSame(7, $settings['statutory']['audit_retention']['retention_years']);
         self::assertSame('append_only', $settings['statutory']['audit_retention']['mode']);
         self::assertDatabaseHas('company_org_architectures', ['company_id' => $company->id]);
-        self::assertDatabaseHas('company_org_architecture_versions', ['company_id' => $company->id, 'version' => 1]);
+        self::assertDatabaseHas('company_org_architecture_versions', ['company_id' => $company->id, 'version_number' => 1]);
 
         $status = app(LicenseClient::class)->status(false);
         self::assertTrue($status['active']);
@@ -129,7 +129,7 @@ final class CommercialSetupWizardTest extends TestCase
                 'blueprint' => $blueprint, 'organization' => $organization,
                 'statutoryDefaults' => [
                     'ircSwt' => ['enabled' => true, 'authority' => 'Internal Revenue Commission', 'requiresConfiguration' => true],
-                    'superannuation' => ['enabled' => true, 'employerRate' => null, 'employeeRate' => null, 'requiresReview' => true],
+                    'superannuation' => ['enabled' => true, 'employerRate' => 8.4, 'employeeRate' => 6, 'requiresReview' => true],
                     'gst' => ['enabled' => true, 'rate' => 0.10, 'currency' => 'PGK'],
                     'auditRetention' => ['enabled' => true, 'retentionYears' => null, 'mode' => 'append_only'],
                 ],

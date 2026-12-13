@@ -29,7 +29,7 @@ final class CommercialSetupController extends Controller
     {
         $data = $request->validate([
             'license_artifact' => ['required', 'file', 'max:2048'],
-            'blueprint_manifest' => ['required', 'file', 'max:2048', 'mimes:json'],
+            'blueprint_manifest' => ['required', 'file', 'max:2048'],
             'owner_name' => ['required', 'string', 'max:160'],
             'owner_email' => ['required', 'email', 'max:255'],
             'owner_password' => ['required', 'string', 'min:12', 'confirmed'],
