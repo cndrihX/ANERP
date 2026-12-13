@@ -126,6 +126,13 @@ final class SignedCommercialArtifactVerifier
             throw new RuntimeException('The signed licence and blueprint manifest do not describe the same active PNG company entitlement.');
         }
 
+        if (($license['companyName'] ?? null) !== ($manifest['companyName'] ?? null)
+            || !is_array($license['entitlements'] ?? null)
+            || !is_array($manifest['entitlements'] ?? null)
+            || $this->canonicalJson($license['entitlements']) !== $this->canonicalJson($manifest['entitlements'])) {
+            throw new RuntimeException('The signed licence and blueprint manifest do not contain matching company identity and entitlements.');
+        }
+
         $blueprint = $manifest['blueprint'] ?? null;
         $organization = $manifest['organization'] ?? null;
         if (!is_array($blueprint) || !is_array($organization)
@@ -147,6 +154,10 @@ final class SignedCommercialArtifactVerifier
             || !is_array($statutory['superannuation'] ?? null)
             || !is_array($statutory['gst'] ?? null)
             || !is_array($statutory['auditRetention'] ?? null)
+            || ($statutory['ircSwt']['enabled'] ?? false) !== true
+            || ($statutory['superannuation']['enabled'] ?? false) !== true
+            || ($statutory['gst']['enabled'] ?? false) !== true
+            || ($statutory['auditRetention']['enabled'] ?? false) !== true
             || (float) ($statutory['gst']['rate'] ?? 0) !== 0.10) {
             throw new RuntimeException('The signed manifest is missing PNG statutory defaults or the 10% GST baseline.');
         }

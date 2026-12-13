@@ -72,6 +72,17 @@ final class SignedCommercialArtifactVerifierTest extends TestCase
         app(SignedCommercialArtifactVerifier::class)->verifyPair($pair['license'], $pair['manifest']);
     }
 
+    public function test_mismatched_signed_manifest_entitlements_are_rejected(): void
+    {
+        $pair = $this->validPair();
+        $payload = $pair['manifest']['payload'];
+        $payload['entitlements']['maxUsers'] = 99;
+        $pair['manifest'] = $this->signEnvelope('blueprint-manifest', $payload);
+
+        $this->expectException(RuntimeException::class);
+        app(SignedCommercialArtifactVerifier::class)->verifyPair($pair['license'], $pair['manifest']);
+    }
+
     public function test_expired_commercial_license_is_rejected(): void
     {
         $pair = $this->validPair();
@@ -110,6 +121,7 @@ final class SignedCommercialArtifactVerifierTest extends TestCase
                 'proposalId' => $proposalId, 'companyId' => $companyId, 'companyName' => 'Test Company',
                 'country' => 'PG', 'currency' => 'PGK', 'issuedAt' => now()->toIso8601String(),
                 'blueprint' => $blueprint, 'organization' => $organization,
+                'entitlements' => ['maxUsers' => 10, 'maxBranches' => 1, 'maxWarehouses' => 1, 'enabledModules' => ['sales']],
                 'statutoryDefaults' => [
                     'ircSwt' => ['enabled' => true, 'authority' => 'Internal Revenue Commission', 'requiresConfiguration' => true],
                     'superannuation' => ['enabled' => true, 'employerRate' => null, 'employeeRate' => null, 'requiresReview' => true],

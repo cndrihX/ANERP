@@ -129,7 +129,7 @@ final class CommercialSetupController extends Controller
                                     ? $manifest['blueprint']['industry'] : 'services',
                                 'profiles' => [in_array($manifest['blueprint']['industry'] ?? '', ['retail', 'distribution', 'manufacturing', 'mining'], true)
                                     ? $manifest['blueprint']['industry'] : 'services'],
-                                'modules' => array_values(array_unique($manifest['blueprint']['modules'] ?? [])),
+                                'modules' => array_values(array_unique($manifest['entitlements']['enabledModules'] ?? $manifest['blueprint']['modules'] ?? [])),
                             ],
                             'statutory' => [
                                 'country' => 'PG',
