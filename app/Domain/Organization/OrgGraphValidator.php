@@ -236,6 +236,100 @@ final class OrgGraphValidator
             }
         }
 
+        foreach ($nodes as $employeeNode) {
+            if (($employeeNode['type'] ?? '') !== 'employee' || empty($employeeNode['entity_id'])) continue;
+            $employeeId = (int) $employeeNode['entity_id'];
+            $employee = DB::table('employees')->where('company_id', $companyId)->where('id', $employeeId)->first();
+            if (!$employee || empty($employee->user_id)) continue;
+
+            $employeeData = is_array($employeeNode['data'] ?? null) ? $employeeNode['data'] : [];
+            $roleRemovals = array_map('strval', array_values(array_unique($employeeData['role_removals'] ?? [])));
+            $departmentRemovals = array_map('strval', array_values(array_unique($employeeData['department_removals'] ?? [])));
+            $desiredRoles = [];
+            $desiredDepartments = [];
+            $primaryRoleCount = 0;
+            $primaryDepartmentCount = 0;
+
+            foreach ($edges as $edge) {
+                if (($edge['type'] ?? '') !== 'ASSIGNED_TO' || (string) ($edge['source'] ?? '') !== (string) $employeeNode['id']) continue;
+                $target = $byId[(string) ($edge['target'] ?? '')] ?? null;
+                if (!$target) continue;
+                $targetData = is_array($target['data'] ?? null) ? $target['data'] : [];
+                if (($target['type'] ?? '') === 'role') {
+                    $roleCode = strtolower(trim((string) ($targetData['role_code'] ?? $targetData['code'] ?? '')));
+                    if ($roleCode !== '') $desiredRoles[] = $roleCode;
+                    if ((bool) ($edge['data']['is_primary'] ?? false)) $primaryRoleCount++;
+                } elseif (in_array(($target['type'] ?? ''), ['department', 'sub_department'], true)) {
+                    $departmentCode = strtoupper(trim((string) ($targetData['code'] ?? $target['code'] ?? '')));
+                    $departmentId = $target['entity_id'] ?? null;
+                    if (!$departmentId && $departmentCode !== '') {
+                        $departmentId = DB::table('company_departments')->where('company_id', $companyId)->where('code', $departmentCode)->value('id');
+                    }
+                    if ($departmentId) $desiredDepartments[] = (int) $departmentId;
+                    if ((bool) ($edge['data']['is_primary'] ?? false)) $primaryDepartmentCount++;
+                }
+            }
+            if ($primaryRoleCount > 1) {
+                $errors[] = ['code'=>'MULTIPLE_PRIMARY_ROLES','node'=>$employeeNode['id'],'message'=>'An employee may have only one primary company role.'];
+            }
+            if ($primaryDepartmentCount > 1) {
+                $errors[] = ['code'=>'MULTIPLE_PRIMARY_DEPARTMENTS','node'=>$employeeNode['id'],'message'=>'An employee may have only one primary department assignment.'];
+            }
+
+            if (Schema::hasTable('company_user_roles')) {
+                $existingRoles = DB::table('company_user_roles')
+                    ->where('company_id', $companyId)
+                    ->where('user_id', $employee->user_id)
+                    ->where('is_active', true)
+                    ->where('org_graph_managed', true)
+                    ->get(['role_code', 'is_primary']);
+                foreach ($existingRoles as $existingRole) {
+                    $code = (string) $existingRole->role_code;
+                    if (in_array($code, $desiredRoles, true)) continue;
+                    if (!in_array($code, $roleRemovals, true)) {
+                        $errors[] = ['code'=>'STALE_ROLE_ASSIGNMENT','node'=>$employeeNode['id'],'role_code'=>$code,'message'=>"Role assignment {$code} must remain connected or be listed in role_removals before publishing."];
+                    } elseif ((bool) $existingRole->is_primary && $primaryRoleCount !== 1) {
+                        $errors[] = ['code'=>'PRIMARY_ROLE_REPLACEMENT_REQUIRED','node'=>$employeeNode['id'],'role_code'=>$code,'message'=>'Removing a primary role requires exactly one replacement primary role assignment.'];
+                    }
+                }
+                foreach ($roleRemovals as $code) {
+                    $exists = $existingRoles->contains(static fn ($row): bool => (string) $row->role_code === $code);
+                    if (!$exists) $errors[] = ['code'=>'UNKNOWN_ROLE_REMOVAL','node'=>$employeeNode['id'],'role_code'=>$code,'message'=>"Role {$code} is not an active graph-managed role assignment for this employee."];
+                }
+            }
+
+            if (Schema::hasTable('employee_org_assignments')) {
+                $existingDepartments = DB::table('employee_org_assignments')
+                    ->join('company_departments', 'company_departments.id', '=', 'employee_org_assignments.department_id')
+                    ->where('employee_org_assignments.company_id', $companyId)
+                    ->where('employee_org_assignments.employee_id', $employeeId)
+                    ->where('employee_org_assignments.org_graph_managed', true)
+                    ->whereNull('employee_org_assignments.effective_until')
+                    ->get([
+                        'employee_org_assignments.department_id',
+                        'employee_org_assignments.is_primary',
+                        'company_departments.code',
+                    ]);
+                foreach ($existingDepartments as $existingDepartment) {
+                    $departmentId = (int) $existingDepartment->department_id;
+                    if (in_array($departmentId, $desiredDepartments, true)) continue;
+                    $code = (string) $existingDepartment->code;
+                    if (!in_array($code, $departmentRemovals, true) && !in_array((string) $departmentId, $departmentRemovals, true)) {
+                        $errors[] = ['code'=>'STALE_DEPARTMENT_ASSIGNMENT','node'=>$employeeNode['id'],'department_code'=>$code,'message'=>"Department assignment {$code} must remain connected or be listed in department_removals before publishing."];
+                    } elseif ((bool) $existingDepartment->is_primary && $primaryDepartmentCount !== 1
+                        && count(array_filter($existingDepartments->all(), static fn ($row): bool => !in_array((int) $row->department_id, $desiredDepartments, true) && !in_array((string) $row->code, $departmentRemovals, true))) > 0) {
+                        $errors[] = ['code'=>'PRIMARY_DEPARTMENT_REPLACEMENT_REQUIRED','node'=>$employeeNode['id'],'message'=>'Removing the primary department while other assignments remain requires exactly one replacement primary department.'];
+                    }
+                }
+                foreach ($departmentRemovals as $codeOrId) {
+                    $exists = $existingDepartments->contains(static fn ($row): bool =>
+                        (string) $row->code === $codeOrId || (string) $row->department_id === $codeOrId
+                    );
+                    if (!$exists) $errors[] = ['code'=>'UNKNOWN_DEPARTMENT_REMOVAL','node'=>$employeeNode['id'],'department'=>$codeOrId,'message'=>"Department assignment {$codeOrId} is not active and graph-managed for this employee."];
+                }
+            }
+        }
+
         foreach ($approvalStageOrders as $key => $stages) {
             $numbers = array_keys($stages);
             sort($numbers);
