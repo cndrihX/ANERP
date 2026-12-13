@@ -294,7 +294,7 @@ final class OrganizationArchitectureCompilerTest extends TestCase
         try {
             $service->restoreVersion((int) $company->id, (int) $owner->id, (int) $v1['version_id']);
             self::fail('Snapshot restore must require an explicit decision for records absent from the restored graph.');
-        } catch (\\Illuminate\\Validation\\ValidationException $exception) {
+        } catch (\Illuminate\Validation\ValidationException $exception) {
             self::assertArrayHasKey('removal_decisions', $exception->errors());
         }
 
