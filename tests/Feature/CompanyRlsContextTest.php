@@ -55,7 +55,42 @@ final class CompanyRlsContextTest extends TestCase
             'email' => 'rls-' . uniqid() . '@example.test',
             'password' => 'test-password',
         ]);
-        $user->companies()->attach($company->id, ['role_code' => 'viewer', 'is_active' => true]);
+
+        $context = app(CompanyRlsContext::class);
+        $branchIds = $context->runForCompany((int) $company->id, null, function () use ($company, $user): array {
+            $branchOne = (int) DB::table('branches')->insertGetId([
+                'company_id' => $company->id,
+                'code' => 'RLS-BR1',
+                'name' => 'Branch One',
+                'is_active' => true,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+            $branchTwo = (int) DB::table('branches')->insertGetId([
+                'company_id' => $company->id,
+                'code' => 'RLS-BR2',
+                'name' => 'Branch Two',
+                'is_active' => true,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+            DB::table('company_user_roles')->insert([
+                [
+                    'company_id' => $company->id, 'user_id' => $user->id, 'role_code' => 'branch_one_role',
+                    'branch_id' => $branchOne, 'is_primary' => true, 'is_active' => true,
+                    'created_at' => now(), 'updated_at' => now(),
+                ],
+                [
+                    'company_id' => $company->id, 'user_id' => $user->id, 'role_code' => 'branch_two_role',
+                    'branch_id' => $branchTwo, 'is_primary' => false, 'is_active' => true,
+                    'created_at' => now(), 'updated_at' => now(),
+                ],
+            ]);
+            return [$branchOne, $branchTwo];
+        });
+
+        $branchOne = $branchIds[0];
+        $user->companies()->attach($company->id, ['role_code' => 'viewer', 'branch_id' => $branchOne, 'is_active' => true]);
 
         $request = Request::create('/company/organization-architecture');
         $request->setUserResolver(static fn () => $user);
@@ -65,15 +100,6 @@ final class CompanyRlsContextTest extends TestCase
 
         $middleware = app(CompanyRlsContext::class);
         $response = $middleware->handle($request, function () use ($company, $otherCompany) {
-            DB::table('branches')->insert([
-                'company_id' => $company->id,
-                'code' => 'RLS-OWN',
-                'name' => 'Own branch',
-                'is_active' => true,
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
-
             self::assertSame(
                 1,
                 DB::table('branches')->where('company_id', $company->id)->count()
@@ -81,6 +107,14 @@ final class CompanyRlsContextTest extends TestCase
             self::assertSame(
                 0,
                 DB::table('branches')->where('company_id', $otherCompany->id)->count()
+            );
+            self::assertSame(
+                1,
+                DB::table('company_user_roles')->where('role_code', 'branch_one_role')->count()
+            );
+            self::assertSame(
+                0,
+                DB::table('company_user_roles')->where('role_code', 'branch_two_role')->count()
             );
 
             return response('scoped');
