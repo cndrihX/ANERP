@@ -82,21 +82,21 @@ jobs:
           php artisan migrate:fresh --force
           # Use a table-owning runtime role that cannot bypass PostgreSQL RLS.
           psql -h 127.0.0.1 -U postgres -d anerp_test -v ON_ERROR_STOP=1 <<'SQL'
-          DO $ BEGIN
+          DO $anerp$ BEGIN
             IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anerp_test_runtime') THEN
               CREATE ROLE anerp_test_runtime LOGIN PASSWORD 'runtime-test' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
             END IF;
-          END $;
+          END $anerp$;
           GRANT CONNECT, TEMPORARY ON DATABASE anerp_test TO anerp_test_runtime;
           GRANT USAGE, CREATE ON SCHEMA public TO anerp_test_runtime;
-          DO $ DECLARE r RECORD; BEGIN
+          DO $anerp$ DECLARE r RECORD; BEGIN
             FOR r IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' LOOP
               EXECUTE format('ALTER TABLE public.%I OWNER TO anerp_test_runtime', r.tablename);
             END LOOP;
             FOR r IN SELECT sequencename FROM pg_sequences WHERE schemaname = 'public' LOOP
               EXECUTE format('ALTER SEQUENCE public.%I OWNER TO anerp_test_runtime', r.sequencename);
             END LOOP;
-          END $;
+          END $anerp$;
           ALTER SCHEMA public OWNER TO anerp_test_runtime;
           SQL
           if [ -d "$GITHUB_WORKSPACE/tests" ] && find "$GITHUB_WORKSPACE/tests" -type f -name '*Test.php' -print -quit | grep -q .; then

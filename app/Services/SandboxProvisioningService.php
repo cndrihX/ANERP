@@ -6,6 +6,8 @@ use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
+use Illuminate\Support\Facades\Crypt;
+use App\Http\Middleware\CompanyRlsContext;
 use Illuminate\Validation\ValidationException;
 use Illuminate\Support\Carbon;
 
@@ -68,9 +70,9 @@ final class SandboxProvisioningService
     public function authenticate(string $email,string $password): ?string
     {
         $user=User::where('email',strtolower(trim($email)))->first();
-        if (!$user || !Hash::check($password,$user->password) || !$user->must_change_password) return null;
+        if (!$user || !Hash::check($password,$user->password)) return null;
         if ($user->password_expires_at && Carbon::parse($user->password_expires_at)->isPast()) return null;
-        $membership=DB::table('company_user')->where('user_id',$user->id)->where('is_active',true)->first();
+        $membership=DB::table('company_user')->join('companies','companies.id','=','company_user.company_id')->where('company_user.user_id',$user->id)->where('company_user.is_active',true)->where('companies.is_sandbox',true)->where('companies.sandbox_status','active')->where('companies.is_active',true)->whereNull('companies.promoted_at')->where('companies.sandbox_expires_at','>',now())->select('company_user.company_id')->first();
         if (!$membership) return null;
         $company=Company::whereKey($membership->company_id)->where('is_sandbox',true)->where('sandbox_status','active')->where('is_active',true)->whereNull('promoted_at')->where('sandbox_expires_at','>',now())->first();
         return $company ? $this->issuePreviewSession((int)$company->id,(int)$user->id) : null;
@@ -79,24 +81,36 @@ final class SandboxProvisioningService
     {
         $company=Company::whereKey($companyId)->where('is_sandbox',true)->where('sandbox_status','active')->where('is_active',true)->whereNull('promoted_at')->where('sandbox_expires_at','>',now())->firstOrFail();
         abort_unless(DB::table('company_user')->where('company_id',$companyId)->where('user_id',$userId)->where('is_active',true)->exists(),403);
-        $token=rtrim(strtr(base64_encode(random_bytes(48)),'+/','-_'),'=');
-        DB::table('sandbox_preview_sessions')->insert(['company_id'=>$companyId,'user_id'=>$userId,'token_hash'=>hash('sha256',$token),'expires_at'=>now()->addMinutes(max(1,min(480,$ttlMinutes))),'created_at'=>now(),'updated_at'=>now()]);
+        $token=Crypt::encryptString($companyId.':'.rtrim(strtr(base64_encode(random_bytes(48)),'+/','-_'),'='));
+        app(CompanyRlsContext::class)->runForCompany($companyId,null,function () use ($companyId,$userId,$token,$ttlMinutes): void {
+            DB::table('sandbox_preview_sessions')->insert(['company_id'=>$companyId,'user_id'=>$userId,'token_hash'=>hash('sha256',$token),'expires_at'=>now()->addMinutes(max(1,min(480,$ttlMinutes))),'created_at'=>now(),'updated_at'=>now()]);
+        });
         return $token;
     }
     public function validatePreviewSession(string $token): ?array
     {
-        if ($token==='' || strlen($token)>256) return null;
-        $s=DB::table('sandbox_preview_sessions')->where('token_hash',hash('sha256',$token))->whereNull('revoked_at')->where('expires_at','>',now())->first();
-        if (!$s) return null;
-        $company=Company::whereKey($s->company_id)->where('is_sandbox',true)->where('sandbox_status','active')->where('is_active',true)->whereNull('promoted_at')->where('sandbox_expires_at','>',now())->first();
-        if (!$company || !DB::table('company_user')->where('company_id',$company->id)->where('user_id',$s->user_id)->where('is_active',true)->exists()) return null;
-        DB::table('sandbox_preview_sessions')->where('id',$s->id)->update(['last_used_at'=>now(),'updated_at'=>now()]);
-        return ['company_id'=>(int)$company->id,'user_id'=>(int)$s->user_id,'expires_at'=>$s->expires_at,'must_change_password'=>(bool)User::whereKey($s->user_id)->value('must_change_password')];
+        if ($token==='' || strlen($token)>2048) return null;
+        try { $payload=Crypt::decryptString($token); } catch (\\Illuminate\\Contracts\\Encryption\\DecryptException) { return null; }
+        $companyId=(int)strtok($payload,':');
+        if ($companyId<1) return null;
+        return app(CompanyRlsContext::class)->runForCompany($companyId,null,function () use ($companyId,$token): ?array {
+            $s=DB::table('sandbox_preview_sessions')->where('company_id',$companyId)->where('token_hash',hash('sha256',$token))->whereNull('revoked_at')->where('expires_at','>',now())->first();
+            if (!$s) return null;
+            $company=Company::whereKey($companyId)->where('is_sandbox',true)->where('sandbox_status','active')->where('is_active',true)->whereNull('promoted_at')->where('sandbox_expires_at','>',now())->first();
+            if (!$company || !DB::table('company_user')->where('company_id',$companyId)->where('user_id',$s->user_id)->where('is_active',true)->exists()) return null;
+            DB::table('sandbox_preview_sessions')->where('id',$s->id)->update(['last_used_at'=>now(),'updated_at'=>now()]);
+            return ['company_id'=>$companyId,'user_id'=>(int)$s->user_id,'expires_at'=>$s->expires_at,'must_change_password'=>(bool)User::whereKey($s->user_id)->value('must_change_password')];
+        });
     }
     public function revokePreviewSession(string $token): void
     {
         if ($token==='') return;
-        DB::table('sandbox_preview_sessions')->where('token_hash',hash('sha256',$token))->whereNull('revoked_at')->update(['revoked_at'=>now(),'updated_at'=>now()]);
+        try { $payload=Crypt::decryptString($token); } catch (\\Illuminate\\Contracts\\Encryption\\DecryptException) { return; }
+        $companyId=(int)strtok($payload,':');
+        if ($companyId<1) return;
+        app(CompanyRlsContext::class)->runForCompany($companyId,null,function () use ($companyId,$token): void {
+            DB::table('sandbox_preview_sessions')->where('company_id',$companyId)->where('token_hash',hash('sha256',$token))->whereNull('revoked_at')->update(['revoked_at'=>now(),'updated_at'=>now()]);
+        });
     }
     public function changeInitialPassword(int $userId,string $password): void
     {
