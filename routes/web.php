@@ -232,6 +232,7 @@ Route::middleware(['auth', \\App\\Http\\Middleware\\CompanyRlsContext::class, En
     Route::get('/inventory/replenishment', [WarehouseReplenishmentController::class, 'index'])->name('inventory.replenishment.index');
     Route::post('/inventory/replenishment/levels', [WarehouseReplenishmentController::class, 'saveLevel'])->name('inventory.replenishment.levels');
     Route::post('/inventory/replenishment/purchase-order', [WarehouseReplenishmentController::class, 'createPurchaseOrder'])->name('inventory.replenishment.purchase-order');
+    Route::post('/inventory/replenishment/transfer', [WarehouseReplenishmentController::class, 'createTransferFromReplenishment'])->name('inventory.replenishment.transfer');
     Route::get('/inventory/bins', [WarehouseBinController::class, 'index'])->name('inventory.bins.index');
     Route::get('/inventory/bins/balances.csv', [WarehouseBinController::class, 'exportBalances'])->name('inventory.bins.balances.export');
     Route::post('/inventory/bins', [WarehouseBinController::class, 'store'])->name('inventory.bins.store');
