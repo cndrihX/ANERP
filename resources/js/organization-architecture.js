@@ -185,7 +185,10 @@ if (app) {
             if (dragState?.nodeId === node.id) {
                 const moved = dragState.moved;
                 dragState = null;
-                if (moved) renderEdges(nodesInCurrentLayer());
+                if (moved) {
+                    invalidatePreview();
+                    renderEdges(nodesInCurrentLayer());
+                }
             }
         });
         return card;
@@ -598,7 +601,11 @@ if (app) {
                         targetSelect.appendChild(option);
                     });
                     targetSelect.addEventListener('change', () => {
-                        removalDecisions.set(item.node_id, { node_id: item.node_id, action: 'reassign', target_node_id: targetSelect.value });
+                        if (!targetSelect.value) {
+                            removalDecisions.delete(item.node_id);
+                        } else {
+                            removalDecisions.set(item.node_id, { node_id: item.node_id, action: 'reassign', target_node_id: targetSelect.value });
+                        }
                     });
                     controls.append(action, targetSelect);
                     card.appendChild(controls);
