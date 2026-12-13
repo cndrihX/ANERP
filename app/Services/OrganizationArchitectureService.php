@@ -627,7 +627,7 @@ final class OrganizationArchitectureService
                 if ($isPrimary) {
                     $primaryAssignments[$employeeId] = ($primaryAssignments[$employeeId] ?? 0) + 1;
                     if ($primaryAssignments[$employeeId] > 1) throw ValidationException::withMessages(['graph'=>'An employee can have only one primary department assignment.']);
-                    DB::table('employee_org_assignments')->where('company_id',$companyId)->where('employee_id',$employeeId)->update(['is_primary'=>false,'updated_at'=>now()]);
+                    DB::table('employee_org_assignments')->where('company_id',$companyId)->where('employee_id',$employeeId)->whereNull('effective_until')->update(['is_primary'=>false,'updated_at'=>now()]);
                 }
                 DB::table('employee_org_assignments')->updateOrInsert(
                     ['company_id'=>$companyId,'employee_id'=>$employeeId,'department_id'=>$departmentId],
@@ -716,6 +716,7 @@ final class OrganizationArchitectureService
                     }
                     DB::table('company_user')->where('company_id', $companyId)->where('user_id', $employee->user_id)->update([
                         'role_code' => $replacement->role_code,
+                        'branch_id' => $replacement->branch_id,
                         'updated_at' => now(),
                     ]);
                 }
