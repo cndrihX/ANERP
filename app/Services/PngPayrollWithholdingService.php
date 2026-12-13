@@ -35,7 +35,7 @@ class PngPayrollWithholdingService
         $coverageTo = Carbon::parse($coverageEnd)->startOfDay();
         $periodDays = $periodStart->diffInDays($periodEnd) + 1;
 
-        if ($periodDays < 1 || $periodDays > 14 || $coverageFrom->gt($coverageTo)
+        if ($periodEnd->lt($periodStart) || $periodDays < 1 || $periodDays > 14 || $coverageFrom->gt($coverageTo)
             || $coverageFrom->lt($periodStart) || $coverageTo->gt($periodEnd)
             || $currentTaxableGross < 0) {
             throw ValidationException::withMessages([
@@ -45,7 +45,10 @@ class PngPayrollWithholdingService
 
         // Serialize calculations for this employee so concurrent payroll
         // approvals cannot both calculate from the same prior withheld total.
-        $lockedEmployee = Employee::query()->lockForUpdate()->findOrFail($employee->id);
+        $lockedEmployee = Employee::query()
+            ->where('company_id', $companyId)
+            ->lockForUpdate()
+            ->findOrFail($employee->id);
 
         $priorRows = DB::table('payroll_line_withholding_periods as withholding_periods')
             ->join('payroll_lines', 'payroll_lines.id', '=', 'withholding_periods.payroll_line_id')
