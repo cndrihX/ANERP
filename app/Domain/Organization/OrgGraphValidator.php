@@ -193,6 +193,12 @@ final class OrgGraphValidator
             $this->validateFinanceAndLimitFields($companyId, "edges.$index", (string) ($edge['id'] ?? "edges.$index"), $edgeData, $errors);
         }
 
+        foreach ($reports as $employeeNodeId => $managers) {
+            if (count(array_unique($managers)) > 1) {
+                $errors[] = ['code'=>'MULTIPLE_REPORTING_MANAGERS','node'=>$employeeNodeId,'message'=>'An employee may have only one active direct reporting manager. Use ESCALATES_TO for additional escalation routes.'];
+            }
+        }
+
         foreach (['REPORTS_TO'=>$reports,'ESCALATES_TO'=>$escalations,'CONTAINS'=>$contains,'APPROVAL_ROUTE'=>$approvalRoutes] as $type=>$adjacency) {
             if ($this->hasCycle($adjacency)) $errors[] = ['code'=>'RELATIONSHIP_CYCLE','relationship'=>$type,'message'=>"The $type relationship contains a cycle."];
         }
@@ -258,7 +264,7 @@ final class OrgGraphValidator
         }
 
         foreach ($nodes as $employeeNode) {
-            if (($employeeNode['type'] ?? '') !== 'employee' || empty($employeeNode['entity_id'])) continue;
+            if (!is_array($employeeNode) || ($employeeNode['type'] ?? '') !== 'employee' || empty($employeeNode['entity_id'])) continue;
             $employeeId = (int) $employeeNode['entity_id'];
             $employee = DB::table('employees')->where('company_id', $companyId)->where('id', $employeeId)->first();
             if (!$employee || empty($employee->user_id)) continue;
@@ -270,7 +276,10 @@ final class OrgGraphValidator
             if (isset($employeeData['department_removals']) && !is_array($employeeData['department_removals'])) {
                 $errors[] = ['code'=>'INVALID_DEPARTMENT_REMOVALS','node'=>$employeeNode['id'],'message'=>'department_removals must be an array of department codes or IDs.'];
             }
-            $roleRemovals = array_map('strval', array_values(array_unique(is_array($employeeData['role_removals'] ?? null) ? $employeeData['role_removals'] : [])));
+            $roleRemovals = array_map(
+                static fn (string $code): string => strtolower(trim($code)),
+                array_map('strval', array_values(array_unique(is_array($employeeData['role_removals'] ?? null) ? $employeeData['role_removals'] : [])))
+            );
             $departmentRemovals = array_map('strval', array_values(array_unique(is_array($employeeData['department_removals'] ?? null) ? $employeeData['department_removals'] : [])));
             $desiredRoles = [];
             $desiredDepartments = [];
@@ -296,6 +305,12 @@ final class OrgGraphValidator
                     if ($departmentId) $desiredDepartments[] = (int) $departmentId;
                     if ((bool) ($assignmentData['is_primary'] ?? false)) $primaryDepartmentCount++;
                 }
+            }
+            if (count($desiredRoles) !== count(array_unique($desiredRoles))) {
+                $errors[] = ['code'=>'DUPLICATE_ROLE_ASSIGNMENT','node'=>$employeeNode['id'],'message'=>'A user can have only one assignment for each role code in the same company.'];
+            }
+            if (count($desiredDepartments) !== count(array_unique($desiredDepartments))) {
+                $errors[] = ['code'=>'DUPLICATE_DEPARTMENT_ASSIGNMENT','node'=>$employeeNode['id'],'message'=>'An employee can have only one assignment per department.'];
             }
             if ($primaryRoleCount > 1) {
                 $errors[] = ['code'=>'MULTIPLE_PRIMARY_ROLES','node'=>$employeeNode['id'],'message'=>'An employee may have only one primary company role.'];
@@ -386,6 +401,7 @@ final class OrgGraphValidator
         }
 
         foreach ($nodes as $node) {
+            if (!is_array($node)) continue;
             if (($node['type'] ?? '') === 'employee' && empty($node['entity_id'])) {
                 $warnings[] = ['code'=>'UNLINKED_EMPLOYEE','node'=>$node['id'],'message'=>'Employee node must be linked to an existing HR employee before publishing.'];
             }
