@@ -574,6 +574,10 @@ final class ApprovalController extends Controller
 
                 $payload = json_decode(Crypt::decryptString((string) $row->payload_encrypted), true, 64, JSON_THROW_ON_ERROR);
                 abort_unless(is_array($payload), 422, 'The stored approval request payload is invalid.');
+
+                if ($this->enforceApprovalLimitInsideTransaction($request, $row, $payload, $reviewer, $stageRoles, $stageIndex, $note, $approvalResult)) {
+                    return;
+                }
                 $targetId = $row->target_id ? (string) $row->target_id : null;
                 $before = $this->captureEmployeeBefore($row, $targetId);
                 $actor = User::query()->findOrFail($row->initiator_user_id);
@@ -961,5 +965,237 @@ final class ApprovalController extends Controller
             ->where('companies.id', $this->companyId($request))
             ->wherePivot('is_active', true)->first();
         return (string) ($membership?->pivot?->role_code ?? '');
+    }
+
+    private function extractMonetaryAmountAndCurrency(array $payload): ?array
+    {
+        $currency = strtoupper(trim((string) ($payload['currency'] ?? $payload['currency_code'] ?? 'PGK')));
+        if (preg_match('/^[A-Z]{3}$/', $currency) !== 1) {
+            $currency = 'PGK';
+        }
+
+        foreach (['amount', 'total_amount', 'total', 'gross_amount', 'net_amount', 'base_salary'] as $key) {
+            if (array_key_exists($key, $payload) && $payload[$key] !== null && $payload[$key] !== '' && is_numeric($payload[$key])) {
+                return ['amount' => (float) $payload[$key], 'currency' => $currency];
+            }
+        }
+
+        foreach (['lines', 'items'] as $listKey) {
+            if (!empty($payload[$listKey]) && is_array($payload[$listKey])) {
+                $sum = 0.0;
+                $found = false;
+                foreach ($payload[$listKey] as $line) {
+                    if (!is_array($line)) continue;
+                    if (isset($line['amount']) && is_numeric($line['amount'])) {
+                        $sum += (float) $line['amount'];
+                        $found = true;
+                    } elseif (isset($line['quantity'], $line['unit_price']) && is_numeric($line['quantity']) && is_numeric($line['unit_price'])) {
+                        $sum += (float) $line['quantity'] * (float) $line['unit_price'];
+                        $found = true;
+                    }
+                }
+                if ($found) {
+                    return ['amount' => $sum, 'currency' => $currency];
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private function resolveApplicableApprovalLimit(
+        int $companyId,
+        string $moduleKey,
+        string $submoduleKey,
+        string $actionKey,
+        string $currency,
+        ?string $reviewerRole,
+        ?int $reviewerEmployeeId,
+        ?int $departmentId,
+        ?int $branchId
+    ): ?object {
+        if (!Schema::hasTable('company_org_approval_limits')) {
+            return null;
+        }
+
+        $rows = DB::table('company_org_approval_limits')
+            ->where('company_id', $companyId)
+            ->where('module_key', $moduleKey)
+            ->where('submodule_key', $submoduleKey)
+            ->where('action_key', $actionKey)
+            ->where('currency', $currency)
+            ->where('is_active', true)
+            ->get();
+
+        if ($rows->isEmpty()) {
+            return null;
+        }
+
+        $best = null;
+        $bestScore = -1;
+
+        foreach ($rows as $limit) {
+            if ($limit->employee_id !== null && (int) $limit->employee_id !== (int) ($reviewerEmployeeId ?? 0)) continue;
+            if ($limit->department_id !== null && (int) $limit->department_id !== (int) ($departmentId ?? 0)) continue;
+            if ($limit->branch_id !== null && (int) $limit->branch_id !== (int) ($branchId ?? 0)) continue;
+            if ($limit->role_code !== null && $limit->role_code !== '' && (string) $limit->role_code !== (string) ($reviewerRole ?? '')) continue;
+
+            $score = 0;
+            if ($limit->employee_id !== null) $score += 8;
+            if ($limit->department_id !== null) $score += 4;
+            if ($limit->branch_id !== null) $score += 2;
+            if ($limit->role_code !== null && $limit->role_code !== '') $score += 1;
+
+            if ($score > $bestScore) {
+                $bestScore = $score;
+                $best = $limit;
+            }
+        }
+
+        return $best;
+    }
+
+    private function enforceApprovalLimitInsideTransaction(
+        Request $request,
+        object $row,
+        array $payload,
+        object $reviewer,
+        array $stageRoles,
+        int $stageIndex,
+        array $note,
+        ?array &$approvalResult
+    ): bool {
+        $extracted = $this->extractMonetaryAmountAndCurrency($payload);
+        if ($extracted === null) {
+            return false;
+        }
+
+        $amount = (float) $extracted['amount'];
+        $currency = (string) $extracted['currency'];
+        $reviewerRole = $this->currentRole($request);
+        $reviewerEmployeeId = Schema::hasTable('employees')
+            ? DB::table('employees')
+                ->where('company_id', $row->company_id)
+                ->where('user_id', $reviewer->id)
+                ->value('id')
+            : null;
+        $departmentId = isset($payload['department_id']) && is_numeric($payload['department_id'])
+            ? (int) $payload['department_id']
+            : null;
+        $branchId = isset($payload['branch_id']) && is_numeric($payload['branch_id'])
+            ? (int) $payload['branch_id']
+            : null;
+
+        $limit = $this->resolveApplicableApprovalLimit(
+            (int) $row->company_id,
+            (string) $row->module_key,
+            (string) $row->submodule_key,
+            (string) $row->action_key,
+            $currency,
+            $reviewerRole,
+            $reviewerEmployeeId !== null ? (int) $reviewerEmployeeId : null,
+            $departmentId,
+            $branchId
+        );
+
+        $hasConfiguredLimitsForContext = Schema::hasTable('company_org_approval_limits')
+            && DB::table('company_org_approval_limits')
+                ->where('company_id', (int) $row->company_id)
+                ->where('module_key', (string) $row->module_key)
+                ->where('submodule_key', (string) $row->submodule_key)
+                ->where('action_key', (string) $row->action_key)
+                ->where('currency', $currency)
+                ->where('is_active', true)
+                ->exists();
+
+        if ($limit === null) {
+            if (!$hasConfiguredLimitsForContext) {
+                return false;
+            }
+            throw new \RuntimeException(
+                'No matching approval limit configured for ' . $currency . ' ' . number_format($amount, 2, '.', '')
+                . '; request remains unexecuted.'
+            );
+        }
+
+        if ($amount <= (float) $limit->amount_limit) {
+            return false;
+        }
+
+        if ($stageRoles !== [] && $stageIndex < count($stageRoles) - 1) {
+            $nextIndex = $stageIndex + 1;
+            $nextRole = (string) $stageRoles[$nextIndex];
+            $nextLimit = $this->resolveApplicableApprovalLimit(
+                (int) $row->company_id,
+                (string) $row->module_key,
+                (string) $row->submodule_key,
+                (string) $row->action_key,
+                $currency,
+                $nextRole,
+                null,
+                $departmentId,
+                $branchId
+            );
+
+            if ($nextLimit !== null && $amount <= (float) $nextLimit->amount_limit) {
+                $history = $this->jsonArray($row->approval_history ?? null);
+                $history[] = [
+                    'stage' => $stageIndex + 1,
+                    'total_stages' => count($stageRoles),
+                    'required_role_code' => $stageRoles[$stageIndex] ?? null,
+                    'reviewer_role_code' => $reviewerRole,
+                    'reviewer_user_id' => (int) $reviewer->id,
+                    'decision' => 'escalated_for_limit',
+                    'decision_note' => $note['decision_note'] ?? null,
+                    'decided_at' => now()->toIso8601String(),
+                ];
+                DB::table('approval_requests')->where('id', $row->id)->update([
+                    'approval_history' => json_encode($history, JSON_THROW_ON_ERROR),
+                    'approval_stage_index' => $nextIndex,
+                    'assigned_reviewer_user_id' => null,
+                    'reviewed_by' => $reviewer->id,
+                    'decision_note' => $note['decision_note'] ?? null,
+                    'updated_at' => now(),
+                ]);
+                DB::table('audit_events')->insert([
+                    'company_id' => $row->company_id,
+                    'user_id' => $reviewer->id,
+                    'event' => 'APPROVAL STAGE APPROVED - NEXT STAGE PENDING',
+                    'auditable_type' => 'approval_requests',
+                    'auditable_id' => $row->id,
+                    'module_key' => $row->module_key,
+                    'submodule_key' => $row->submodule_key,
+                    'action_key' => 'approve_stage',
+                    'outcome' => 'stage_approved',
+                    'http_method' => 'POST',
+                    'route_name' => 'approvals.approve',
+                    'actor_role_code' => $reviewerRole,
+                    'ip_address' => $request->ip(),
+                    'after_data' => json_encode([
+                        'approval_stage_index' => $nextIndex,
+                        'total_stages' => count($stageRoles),
+                        'next_required_role' => $nextRole,
+                        'amount' => $amount,
+                        'currency' => $currency,
+                        'exceeded_limit' => (float) $limit->amount_limit,
+                    ], JSON_THROW_ON_ERROR),
+                    'created_at' => now(),
+                ]);
+                $approvalResult = [
+                    'id' => (int) $row->id,
+                    'stage_advanced' => true,
+                    'stage_number' => $nextIndex + 1,
+                    'total_stages' => count($stageRoles),
+                    'next_role' => $nextRole,
+                ];
+                return true;
+            }
+        }
+
+        throw new \RuntimeException(
+            'Approval limit exceeded for ' . $currency . ' ' . number_format($amount, 2, '.', '')
+            . ' against limit of ' . number_format((float) $limit->amount_limit, 2, '.', '')
+            . '. No verified eligible stage can execute this amount; request remains unexecuted.'
+        );
     }
 }

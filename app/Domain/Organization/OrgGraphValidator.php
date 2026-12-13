@@ -1,0 +1,213 @@
+<?php
+
+namespace App\Domain\Organization;
+
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+
+final class OrgGraphValidator
+{
+    private const NODE_TYPES = ['company','headquarters','branch','retail_store','warehouse','department','sub_department','cost_center','role','employee','user'];
+    private const EDGE_TYPES = ['CONTAINS','REPORTS_TO','ESCALATES_TO','APPROVAL_ROUTE','TRANSFER_ROUTE','ASSIGNED_TO'];
+    private const ROUTE_NODE_TYPES = ['role','department','sub_department','employee','user'];
+
+    public function validate(int $companyId, array $graph): array
+    {
+        $errors = [];
+        $warnings = [];
+        $nodes = $graph['nodes'] ?? null;
+        $edges = $graph['edges'] ?? null;
+        if (!is_array($nodes) || !is_array($edges)) {
+            return ['valid'=>false,'errors'=>[['code'=>'GRAPH_SHAPE','message'=>'Graph must contain nodes and edges arrays.']],'warnings'=>[]];
+        }
+
+        $byId = [];
+        foreach ($nodes as $index => $node) {
+            if (!is_array($node) || !is_string($node['id'] ?? null) || !is_string($node['type'] ?? null)) {
+                $errors[] = ['code'=>'NODE_SHAPE','path'=>"nodes.$index",'message'=>'Every node needs a string id and type.'];
+                continue;
+            }
+            if (isset($byId[$node['id']])) $errors[] = ['code'=>'DUPLICATE_NODE','node'=>$node['id'],'message'=>'Node identifiers must be unique.'];
+            if (!in_array($node['type'], self::NODE_TYPES, true)) $errors[] = ['code'=>'NODE_TYPE','node'=>$node['id'],'message'=>'Unsupported node type.'];
+            $byId[$node['id']] = $node;
+            $data = $node['data'] ?? [];
+            if (in_array($node['type'], ['warehouse','department','sub_department','cost_center'], true)) {
+                $branchId = $data['branch_id'] ?? $node['branch_id'] ?? null;
+                if ($branchId !== null && !DB::table('branches')->where('company_id',$companyId)->where('id',$branchId)->exists()) {
+                    $errors[] = ['code'=>'CROSS_COMPANY_BRANCH','node'=>$node['id'],'message'=>'Node branch scope must belong to the active company.'];
+                }
+            }
+            if ($node['type'] === 'user') {
+                $userId = (int)($node['entity_id'] ?? $data['user_id'] ?? 0);
+                if ($userId > 0 && !DB::table('company_user')->where('company_id',$companyId)->where('user_id',$userId)->where('is_active',true)->exists()
+                    && !DB::table('employees')->where('company_id',$companyId)->where('user_id',$userId)->exists()) {
+                    $errors[] = ['code'=>'CROSS_COMPANY_USER','node'=>$node['id'],'message'=>'User node must reference an active company member or an employee linked to this company.'];
+                }
+            }
+            if (isset($node['entity_id']) && $node['entity_id'] !== null) {
+                $table = match ($node['type']) {
+                    'branch','retail_store' => 'branches',
+                    'warehouse' => 'warehouses',
+                    'employee' => 'employees',
+                    'role' => 'company_roles',
+                    'department','sub_department' => 'company_departments',
+                    'cost_center' => 'company_cost_centers',
+                    default => null,
+                };
+                if ($table && !$this->entityBelongsToCompany($table, (int)$node['entity_id'], $companyId)) {
+                    $errors[] = ['code'=>'CROSS_COMPANY_ENTITY','node'=>$node['id'],'message'=>'Referenced record does not belong to the active company.'];
+                }
+            }
+
+            $this->validateFinanceAndLimitFields($companyId, "nodes.$index", $node['id'], $data, $errors);
+        }
+
+        $reports = [];
+        $contains = [];
+        $approvalRoutes = [];
+        foreach ($edges as $index => $edge) {
+            if (!is_array($edge) || !isset($edge['source'],$edge['target'],$edge['type'])) {
+                $errors[] = ['code'=>'EDGE_SHAPE','path'=>"edges.$index",'message'=>'Every edge needs source, target and type.'];
+                continue;
+            }
+            if (!isset($byId[$edge['source']], $byId[$edge['target']])) {
+                $errors[] = ['code'=>'DANGLING_EDGE','path'=>"edges.$index",'message'=>'Edge references a node that does not exist.'];
+                continue;
+            }
+            if (!in_array($edge['type'], self::EDGE_TYPES, true)) {
+                $errors[] = ['code'=>'EDGE_TYPE','path'=>"edges.$index",'message'=>'Unsupported edge type.'];
+                continue;
+            }
+            if ($edge['source'] === $edge['target']) $errors[] = ['code'=>'SELF_EDGE','path'=>"edges.$index",'message'=>'A node cannot connect to itself.'];
+            if ($edge['type'] === 'ASSIGNED_TO') {
+                $source = $byId[$edge['source']];
+                $target = $byId[$edge['target']];
+                if (($source['type'] ?? '') !== 'employee' || !in_array(($target['type'] ?? ''), ['department','sub_department','role','user'], true)) {
+                    $errors[] = ['code'=>'ASSIGNMENT_EDGE','path'=>"edges.$index",'message'=>'ASSIGNED_TO must connect an employee to a department, role or linked user.'];
+                }
+                $branchId = $edge['data']['branch_id'] ?? null;
+                if ($branchId !== null && !DB::table('branches')->where('company_id',$companyId)->where('id',$branchId)->exists()) {
+                    $errors[] = ['code'=>'CROSS_COMPANY_ASSIGNMENT_BRANCH','path'=>"edges.$index",'message'=>'Assignment branch scope must belong to the active company.'];
+                }
+            }
+            if ($edge['type'] === 'APPROVAL_ROUTE') {
+                $source = $byId[$edge['source']];
+                $target = $byId[$edge['target']];
+                if (!in_array(($source['type'] ?? ''), self::ROUTE_NODE_TYPES, true) || !in_array(($target['type'] ?? ''), self::ROUTE_NODE_TYPES, true)) {
+                    $errors[] = ['code'=>'APPROVAL_ROUTE_ENDPOINT','path'=>"edges.$index",'message'=>'APPROVAL_ROUTE must connect role, department, sub_department, employee, or user nodes.'];
+                }
+                $approvalRoutes[$edge['source']][] = $edge['target'];
+            }
+            if (in_array($edge['type'], ['REPORTS_TO','ESCALATES_TO'], true)) $reports[$edge['source']][] = $edge['target'];
+            if ($edge['type'] === 'CONTAINS') $contains[$edge['source']][] = $edge['target'];
+
+            $edgeData = is_array($edge['data'] ?? null) ? $edge['data'] : [];
+            $this->validateFinanceAndLimitFields($companyId, "edges.$index", (string) ($edge['id'] ?? "edges.$index"), $edgeData, $errors);
+        }
+
+        foreach (['REPORTS_TO'=>$reports,'CONTAINS'=>$contains,'APPROVAL_ROUTE'=>$approvalRoutes] as $type=>$adjacency) {
+            if ($this->hasCycle($adjacency)) $errors[] = ['code'=>'RELATIONSHIP_CYCLE','relationship'=>$type,'message'=>"The $type relationship contains a cycle."];
+        }
+
+        foreach ($nodes as $node) {
+            if (($node['type'] ?? '') === 'employee' && empty($node['entity_id'])) {
+                $warnings[] = ['code'=>'UNLINKED_EMPLOYEE','node'=>$node['id'],'message'=>'Employee node must be linked to an existing HR employee before publishing.'];
+            }
+            if (in_array(($node['type'] ?? ''), ['department','sub_department'], true) && empty($node['data']['code'] ?? $node['code'] ?? null)) {
+                $errors[] = ['code'=>'DEPARTMENT_CODE','node'=>$node['id'] ?? null,'message'=>'Department nodes require a stable code.'];
+            }
+            if (($node['type'] ?? '') === 'cost_center' && empty($node['data']['code'] ?? $node['code'] ?? null)) {
+                $errors[] = ['code'=>'COST_CENTER_CODE','node'=>$node['id'] ?? null,'message'=>'Cost centre nodes require a stable code.'];
+            }
+        }
+
+        return ['valid'=>$errors === [],'errors'=>$errors,'warnings'=>$warnings];
+    }
+
+    private function validateFinanceAndLimitFields(int $companyId, string $path, string $refId, array $data, array &$errors): void
+    {
+        foreach (['amount_limit', 'max_amount'] as $amountKey) {
+            if (array_key_exists($amountKey, $data) && $data[$amountKey] !== null && $data[$amountKey] !== '') {
+                if (!is_numeric($data[$amountKey]) || (float) $data[$amountKey] < 0) {
+                    $errors[] = ['code'=>'INVALID_LIMIT_AMOUNT','path'=>$path,'node'=>$refId,'message'=>"{$amountKey} must be a non-negative number."];
+                }
+            }
+        }
+
+        foreach (['currency', 'currency_code'] as $currencyKey) {
+            if (array_key_exists($currencyKey, $data) && $data[$currencyKey] !== null && $data[$currencyKey] !== '') {
+                $code = strtoupper(trim((string) $data[$currencyKey]));
+                if (preg_match('/^[A-Z]{3}$/', $code) !== 1) {
+                    $errors[] = ['code'=>'INVALID_CURRENCY','path'=>$path,'node'=>$refId,'message'=>"{$currencyKey} must be a valid 3-letter currency code."];
+                }
+            }
+        }
+
+        if (isset($data['cost_center_id']) && $data['cost_center_id'] !== null && $data['cost_center_id'] !== '') {
+            if (!$this->entityBelongsToCompany('company_cost_centers', (int) $data['cost_center_id'], $companyId)) {
+                $errors[] = ['code'=>'CROSS_COMPANY_COST_CENTER','path'=>$path,'node'=>$refId,'message'=>'Referenced cost centre does not belong to the active company.'];
+            }
+        }
+
+        if (isset($data['department_id']) && $data['department_id'] !== null && $data['department_id'] !== '') {
+            if (!$this->entityBelongsToCompany('company_departments', (int) $data['department_id'], $companyId)) {
+                $errors[] = ['code'=>'CROSS_COMPANY_DEPARTMENT','path'=>$path,'node'=>$refId,'message'=>'Referenced department does not belong to the active company.'];
+            }
+        }
+
+        if (isset($data['employee_id']) && $data['employee_id'] !== null && $data['employee_id'] !== '') {
+            if (!$this->entityBelongsToCompany('employees', (int) $data['employee_id'], $companyId)) {
+                $errors[] = ['code'=>'CROSS_COMPANY_EMPLOYEE','path'=>$path,'node'=>$refId,'message'=>'Referenced employee does not belong to the active company.'];
+            }
+        }
+
+        foreach (['finance_account_id', 'gl_account_id', 'account_id'] as $accountKey) {
+            if (isset($data[$accountKey]) && $data[$accountKey] !== null && $data[$accountKey] !== '') {
+                if (!$this->financeAccountBelongsToCompany((int) $data[$accountKey], $companyId)) {
+                    $errors[] = ['code'=>'CROSS_COMPANY_FINANCE_ACCOUNT','path'=>$path,'node'=>$refId,'message'=>'Referenced finance account does not belong to the active company.'];
+                }
+            }
+        }
+    }
+
+    private function entityBelongsToCompany(string $table, int $id, int $companyId): bool
+    {
+        if (!in_array($table, ['branches','warehouses','employees','company_roles','company_departments','company_cost_centers'], true)) return false;
+        return DB::table($table)->where('id',$id)->where('company_id',$companyId)->exists();
+    }
+
+    private function hasCycle(array $adjacency): bool
+    {
+        $visiting = []; $visited = [];
+        $walk = function(string $id) use (&$walk,&$visiting,&$visited,$adjacency): bool {
+            if (isset($visiting[$id])) return true;
+            if (isset($visited[$id])) return false;
+            $visiting[$id] = true;
+            foreach ($adjacency[$id] ?? [] as $next) if ($walk((string)$next)) return true;
+            unset($visiting[$id]); $visited[$id] = true;
+            return false;
+        };
+        foreach (array_keys($adjacency) as $id) if ($walk((string)$id)) return true;
+        return false;
+    }
+
+    private function financeAccountBelongsToCompany(int $accountId, int $companyId): bool
+    {
+        if ($accountId <= 0) {
+            return false;
+        }
+        foreach (['chart_of_accounts', 'gl_accounts', 'finance_accounts', 'company_accounts'] as $table) {
+            if (!Schema::hasTable($table)) {
+                continue;
+            }
+            if (!Schema::hasColumn($table, 'company_id')) {
+                return false;
+            }
+            return DB::table($table)
+                ->where('id', $accountId)
+                ->where('company_id', $companyId)
+                ->exists();
+        }
+        return false;
+    }
+}

@@ -496,4 +496,112 @@ final class ApprovalWorkflowReplayTest extends TestCase
             'mfa_verified_user_id' => $user->id,
         ];
     }
+
+    public function test_exceeded_approval_limit_blocks_replay_when_no_eligible_stage_exists(): void
+    {
+        $company = Company::create(['name' => 'Limit Guard Co', 'is_active' => true]);
+        $manager = $this->member($company, 'hr_manager', 'limit-hr-manager');
+        $hod = $this->member($company, 'hr_hod', 'limit-hr-hod');
+
+        DB::table('company_org_approval_limits')->insert([
+            'company_id' => $company->id,
+            'role_code' => 'hr_hod',
+            'module_key' => 'hr',
+            'submodule_key' => 'people',
+            'action_key' => 'create',
+            'currency' => 'PGK',
+            'amount_limit' => 1000.00,
+            'is_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $this->actingAs($manager)
+            ->withSession($this->sessionData($company, $manager))
+            ->post(route('hr.employees.store'), [
+                'employee_number' => 'LIMIT-EMP-001',
+                'first_name' => 'OverLimit',
+                'last_name' => 'Employee',
+                'department' => 'Human Resources',
+                'base_salary' => 2500,
+                'pay_frequency' => 'fortnightly',
+                'tax_residency' => 'resident',
+            ])
+            ->assertRedirect(route('approvals.index'));
+
+        $approval = DB::table('approval_requests')
+            ->where('company_id', $company->id)
+            ->where('initiator_user_id', $manager->id)
+            ->where('module_key', 'hr')
+            ->where('submodule_key', 'people')
+            ->where('action_key', 'create')
+            ->firstOrFail();
+
+        $this->actingAs($hod)
+            ->withSession($this->sessionData($company, $hod))
+            ->post(route('approvals.approve', $approval->id))
+            ->assertRedirect()
+            ->assertSessionHasErrors('approval');
+
+        $this->assertDatabaseMissing('employees', [
+            'company_id' => $company->id,
+            'employee_number' => 'LIMIT-EMP-001',
+        ]);
+        $this->assertDatabaseHas('approval_requests', [
+            'id' => $approval->id,
+            'status' => 'execution_failed',
+        ]);
+    }
+
+    public function test_unmatched_configured_approval_limit_blocks_replay(): void
+    {
+        $company = Company::create(['name' => 'Unmatched Limit Co', 'is_active' => true]);
+        $manager = $this->member($company, 'hr_manager', 'unmatched-hr-manager');
+        $hod = $this->member($company, 'hr_hod', 'unmatched-hr-hod');
+
+        DB::table('company_org_approval_limits')->insert([
+            'company_id' => $company->id,
+            'role_code' => 'finance_approver',
+            'module_key' => 'hr',
+            'submodule_key' => 'people',
+            'action_key' => 'create',
+            'currency' => 'PGK',
+            'amount_limit' => 50000.00,
+            'is_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $this->actingAs($manager)
+            ->withSession($this->sessionData($company, $manager))
+            ->post(route('hr.employees.store'), [
+                'employee_number' => 'UNMATCHED-EMP-001',
+                'first_name' => 'Unmatched',
+                'last_name' => 'Employee',
+                'department' => 'Human Resources',
+                'base_salary' => 1500,
+                'pay_frequency' => 'fortnightly',
+                'tax_residency' => 'resident',
+            ])
+            ->assertRedirect(route('approvals.index'));
+
+        $approval = DB::table('approval_requests')
+            ->where('company_id', $company->id)
+            ->where('initiator_user_id', $manager->id)
+            ->where('module_key', 'hr')
+            ->where('submodule_key', 'people')
+            ->where('action_key', 'create')
+            ->firstOrFail();
+
+        $this->actingAs($hod)
+            ->withSession($this->sessionData($company, $hod))
+            ->post(route('approvals.approve', $approval->id))
+            ->assertRedirect()
+            ->assertSessionHasErrors('approval');
+
+        $this->assertDatabaseMissing('employees', [
+            'company_id' => $company->id,
+            'employee_number' => 'UNMATCHED-EMP-001',
+        ]);
+    }
 }

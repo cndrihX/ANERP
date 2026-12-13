@@ -55,7 +55,9 @@ If you discover a security vulnerability within Laravel, please send an e-mail t
 
 ## License
 
-<<<<<<< HEAD
+HEAD
+The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+HEAD
 ## 4. Local company roles and permission model
 
 The OVA's company roles are defined in `app/Support/CompanyPermissionMap.php`. Membership is attached to a company; the selected company is validated by `EnsureCompanyAccess`. A user's operating-location assignment further scopes records where a branch/location restriction applies. Company-wide administration is distinct from branch-scoped operating access.
@@ -1260,6 +1262,10 @@ Read this README before every OVA work session. Update this ledger in the same c
 - Scanner migration/controller/routes and scanner-specific Laravel feature tests are committed. The CI workflow provisions an ephemeral PostgreSQL 17 test database and runs the Laravel migrations before tests, but the latest run never reached those steps. No successful test-database migration or appliance acceptance is claimed.
 - Previous ESXi mock checks do not satisfy real hypervisor export/import/boot and recovery acceptance.
 - External statutory, payment-provider, messaging, penetration-test and customer sign-off gates remain open until evidence is attached.
-=======
+
 The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
->>>>>>> 3c2b10b (Fix remaining test suite issues and database/session/scanner bugs)
+3c2b10b (Fix remaining test suite issues and database/session/scanner bugs)
+main
+
+### Visual Organization Architecture (Phase 2)
+- Implemented `APPROVAL_ROUTE` graph validation/compilation, transactional `company_org_approval_limits` enforcement before approval replay, and `reverseDiff()` / `restoreVersion()` snapshot restoration with audit logging.
