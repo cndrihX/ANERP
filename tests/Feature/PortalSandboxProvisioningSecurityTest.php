@@ -1,0 +1,170 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Company;
+use App\Models\User;
+use App\Services\PortalSandboxProvisioningService;
+use App\Services\SandboxProvisioningService;
+use Illuminate\Database\QueryException;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
+use Symfony\Component\HttpKernel\Exception\HttpException;
+use Tests\TestCase;
+
+final class PortalSandboxProvisioningSecurityTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['anerp.portal_provisioning_secret' => str_repeat('p', 48)]);
+    }
+
+    public function test_signed_provisioning_rejects_a_stale_timestamp_before_provisioning(): void
+    {
+        $payload = [
+            'portal_subject' => 'portal-user-001',
+            'portal_company_ref' => 'portal-company-001',
+            'name' => 'Replay Guard Preview',
+        ];
+        $body = json_encode($payload, JSON_THROW_ON_ERROR);
+        $timestamp = (string) now()->subMinutes(6)->timestamp;
+        $requestId = (string) Str::uuid();
+        $signature = hash_hmac(
+            'sha256',
+            $timestamp . "\n" . $requestId . "\n" . hash('sha256', $body),
+            (string) config('anerp.portal_provisioning_secret')
+        );
+
+        $this->expectException(HttpException::class);
+        app(PortalSandboxProvisioningService::class)->provision(
+            $payload,
+            $body,
+            $timestamp,
+            $requestId,
+            $signature
+        );
+    }
+
+    public function test_signed_provisioning_rejects_an_invalid_signature(): void
+    {
+        $payload = [
+            'portal_subject' => 'portal-user-002',
+            'portal_company_ref' => 'portal-company-002',
+            'name' => 'Signature Guard Preview',
+        ];
+        $body = json_encode($payload, JSON_THROW_ON_ERROR);
+
+        $this->expectException(HttpException::class);
+        app(PortalSandboxProvisioningService::class)->provision(
+            $payload,
+            $body,
+            (string) now()->timestamp,
+            (string) Str::uuid(),
+            str_repeat('0', 64)
+        );
+    }
+
+    public function test_a_successful_request_id_cannot_be_replayed(): void
+    {
+        $company = Company::create(['name' => 'Request Owner', 'is_active' => true]);
+        $payload = [
+            'portal_subject' => 'portal-user-003',
+            'portal_company_ref' => 'portal-company-003',
+            'name' => 'Signed Preview',
+        ];
+        $body = json_encode($payload, JSON_THROW_ON_ERROR);
+        $timestamp = (string) now()->timestamp;
+        $requestId = (string) Str::uuid();
+        $signature = hash_hmac(
+            'sha256',
+            $timestamp . "\n" . $requestId . "\n" . hash('sha256', $body),
+            (string) config('anerp.portal_provisioning_secret')
+        );
+
+        $provisioner = \Mockery::mock(SandboxProvisioningService::class);
+        $provisioner->shouldReceive('provision')
+            ->once()
+            ->with($payload, 'portal-user-003', 'portal-company-003')
+            ->andReturn(['company_id' => $company->id, 'preview_domain' => 'signed.test']);
+        $this->app->instance(SandboxProvisioningService::class, $provisioner);
+
+        $service = app(PortalSandboxProvisioningService::class);
+        self::assertSame(
+            $company->id,
+            $service->provision($payload, $body, $timestamp, $requestId, $signature)['company_id']
+        );
+        self::assertDatabaseHas('portal_provisioning_requests', [
+            'request_id' => $requestId,
+            'portal_company_ref' => 'portal-company-003',
+            'company_id' => $company->id,
+            'payload_sha256' => hash('sha256', $body),
+        ]);
+
+        try {
+            $service->provision($payload, $body, $timestamp, $requestId, $signature);
+            self::fail('A previously accepted request ID must be rejected.');
+        } catch (HttpException $exception) {
+            self::assertSame(409, $exception->getStatusCode());
+        }
+    }
+
+    public function test_postgres_rejects_test_users_from_live_company_memberships(): void
+    {
+        if (\Illuminate\Support\Facades\DB::connection()->getDriverName() !== 'pgsql') {
+            $this->markTestSkipped('The database trigger is PostgreSQL-specific.');
+        }
+
+        $company = Company::create(['name' => 'Live Membership Guard', 'is_active' => true, 'is_sandbox' => false]);
+        $user = User::create([
+            'name' => 'Preview User',
+            'email' => 'member@live-guard.test',
+            'password' => 'initial-password',
+        ]);
+
+        try {
+            \Illuminate\Support\Facades\DB::table('company_user')->insert([
+                'company_id' => $company->id,
+                'user_id' => $user->id,
+                'role_code' => 'staff',
+                'is_active' => true,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+            self::fail('A .test user must not join a live company.');
+        } catch (QueryException $exception) {
+            self::assertStringContainsString('anerp_test_user_live_company_guard', $exception->getMessage());
+        }
+    }
+
+    public function test_postgres_allows_test_users_in_sandbox_companies(): void
+    {
+        if (\Illuminate\Support\Facades\DB::connection()->getDriverName() !== 'pgsql') {
+            $this->markTestSkipped('The database trigger is PostgreSQL-specific.');
+        }
+
+        $company = Company::create(['name' => 'Sandbox Membership Guard', 'is_active' => true, 'is_sandbox' => true]);
+        $user = User::create([
+            'name' => 'Preview User',
+            'email' => 'member@sandbox-guard.test',
+            'password' => 'initial-password',
+        ]);
+
+        \Illuminate\Support\Facades\DB::table('company_user')->insert([
+            'company_id' => $company->id,
+            'user_id' => $user->id,
+            'role_code' => 'staff',
+            'is_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        self::assertDatabaseHas('company_user', [
+            'company_id' => $company->id,
+            'user_id' => $user->id,
+            'is_active' => true,
+        ]);
+    }
+}

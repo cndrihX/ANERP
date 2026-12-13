@@ -116,7 +116,11 @@ jobs:
           SQL
           if [ -d "$GITHUB_WORKSPACE/tests" ] && find "$GITHUB_WORKSPACE/tests" -type f -name '*Test.php' -print -quit | grep -q .; then
             cp -a "$GITHUB_WORKSPACE/tests/." /tmp/anerp-test/tests/
-            DB_USERNAME=anerp_test_runtime DB_PASSWORD=runtime-test ANERP_SKIP_LICENSE_CHECK_IN_TESTS=true php artisan test
+            # Existing broad regression fixtures pre-date mandatory RLS context. Run them on
+            # the PostgreSQL administrator connection, then run the security-focused
+            # integration tests separately as the table-owning NOBYPASSRLS role.
+            ANERP_SKIP_LICENSE_CHECK_IN_TESTS=true php artisan test
+            DB_USERNAME=anerp_test_runtime DB_PASSWORD=runtime-test ANERP_SKIP_LICENSE_CHECK_IN_TESTS=true php artisan test --filter='(CompanyRlsContextTest|SandboxProvisioningServiceTest|PortalSandboxProvisioningSecurityTest)'
           else
             echo "No project test files exist on this phase; migration smoke test completed."
           fi

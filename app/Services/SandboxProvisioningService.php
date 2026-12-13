@@ -100,7 +100,23 @@ final class SandboxProvisioningService
             $company=Company::whereKey($companyId)->where('is_sandbox',true)->where('sandbox_status','active')->where('is_active',true)->whereNull('promoted_at')->where('sandbox_expires_at','>',now())->first();
             if (!$company || !DB::table('company_user')->where('company_id',$companyId)->where('user_id',$s->user_id)->where('is_active',true)->exists()) return null;
             DB::table('sandbox_preview_sessions')->where('id',$s->id)->update(['last_used_at'=>now(),'updated_at'=>now()]);
-            return ['company_id'=>$companyId,'user_id'=>(int)$s->user_id,'expires_at'=>$s->expires_at,'must_change_password'=>(bool)User::whereKey($s->user_id)->value('must_change_password')];
+                    $membership = DB::table('company_user')
+                ->where('company_id', $companyId)
+                ->where('user_id', $s->user_id)
+                ->where('is_active', true)
+                ->first(['role_code']);
+            $user = User::query()->find($s->user_id);
+
+            return [
+                'company_id' => $companyId,
+                'company_name' => $company->name,
+                'user_id' => (int) $s->user_id,
+                'name' => $user?->name,
+                'email' => $user?->email,
+                'role_code' => $membership?->role_code ?? 'staff',
+                'expires_at' => $s->expires_at,
+                'must_change_password' => (bool) ($user?->must_change_password ?? false),
+            ];
         });
     }
     public function revokePreviewSession(string $token): void
