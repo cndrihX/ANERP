@@ -60,7 +60,7 @@ class EnsureCompanyPermission
         // matrix. Keep separate business permissions for approval/posting,
         // leave decisions, reconciliation and other controlled workflow actions.
         $crudScope = CompanyModuleCatalog::moduleScopeForPath($path);
-        $controlledOperation = preg_match('~/(approve|post|finalise|finalize|authorise|authorize|decision|reject|reverse|void|cancel|reconcile|refund|verify|activate|revoke|dispatch|fulfill|fulfil|receive|submit|match|run|rotate-endpoint|certify)(/|$)~i', $path) === 1;
+        $controlledOperation = preg_match('~/(approve|post|finalise|finalize|authorise|authorize|decision|reject|reverse|void|cancel|reconcile|refund|verify|activate|revoke|dispatch|fulfill|fulfil|receive|transfer|transfers|submit|match|run|rotate-endpoint|certify)(/|$)~i', $path) === 1;
         if ($crudScope && !$controlledOperation && !str_contains($path, '/leave')) {
             return null;
         }
