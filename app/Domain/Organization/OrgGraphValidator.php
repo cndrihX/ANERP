@@ -243,8 +243,14 @@ final class OrgGraphValidator
             if (!$employee || empty($employee->user_id)) continue;
 
             $employeeData = is_array($employeeNode['data'] ?? null) ? $employeeNode['data'] : [];
-            $roleRemovals = array_map('strval', array_values(array_unique($employeeData['role_removals'] ?? [])));
-            $departmentRemovals = array_map('strval', array_values(array_unique($employeeData['department_removals'] ?? [])));
+            if (isset($employeeData['role_removals']) && !is_array($employeeData['role_removals'])) {
+                $errors[] = ['code'=>'INVALID_ROLE_REMOVALS','node'=>$employeeNode['id'],'message'=>'role_removals must be an array of role codes.'];
+            }
+            if (isset($employeeData['department_removals']) && !is_array($employeeData['department_removals'])) {
+                $errors[] = ['code'=>'INVALID_DEPARTMENT_REMOVALS','node'=>$employeeNode['id'],'message'=>'department_removals must be an array of department codes or IDs.'];
+            }
+            $roleRemovals = array_map('strval', array_values(array_unique(is_array($employeeData['role_removals'] ?? null) ? $employeeData['role_removals'] : [])));
+            $departmentRemovals = array_map('strval', array_values(array_unique(is_array($employeeData['department_removals'] ?? null) ? $employeeData['department_removals'] : [])));
             $desiredRoles = [];
             $desiredDepartments = [];
             $primaryRoleCount = 0;
@@ -274,6 +280,25 @@ final class OrgGraphValidator
             }
             if ($primaryDepartmentCount > 1) {
                 $errors[] = ['code'=>'MULTIPLE_PRIMARY_DEPARTMENTS','node'=>$employeeNode['id'],'message'=>'An employee may have only one primary department assignment.'];
+            }
+            foreach ($roleRemovals as $removedRoleCode) {
+                if (in_array($removedRoleCode, $desiredRoles, true)) {
+                    $errors[] = ['code'=>'CONFLICTING_ROLE_REMOVAL','node'=>$employeeNode['id'],'role_code'=>$removedRoleCode,'message'=>'A role cannot be assigned and removed in the same graph publication.'];
+                }
+            }
+            $desiredDepartmentCodes = [];
+            foreach ($edges as $assignmentEdge) {
+                if (($assignmentEdge['type'] ?? '') !== 'ASSIGNED_TO' || (string) ($assignmentEdge['source'] ?? '') !== (string) $employeeNode['id']) continue;
+                $assignmentTarget = $byId[(string) ($assignmentEdge['target'] ?? '')] ?? null;
+                if (!in_array(($assignmentTarget['type'] ?? ''), ['department','sub_department'], true)) continue;
+                $assignmentData = is_array($assignmentTarget['data'] ?? null) ? $assignmentTarget['data'] : [];
+                $desiredDepartmentCodes[] = strtoupper(trim((string) ($assignmentData['code'] ?? $assignmentTarget['code'] ?? '')));
+            }
+            foreach ($departmentRemovals as $removedDepartment) {
+                if (in_array(strtoupper($removedDepartment), $desiredDepartmentCodes, true)
+                    || (ctype_digit($removedDepartment) && in_array((int) $removedDepartment, $desiredDepartments, true))) {
+                    $errors[] = ['code'=>'CONFLICTING_DEPARTMENT_REMOVAL','node'=>$employeeNode['id'],'department'=>$removedDepartment,'message'=>'A department cannot be assigned and removed in the same graph publication.'];
+                }
             }
 
             if (Schema::hasTable('company_user_roles')) {
@@ -317,7 +342,7 @@ final class OrgGraphValidator
                     if (!in_array($code, $departmentRemovals, true) && !in_array((string) $departmentId, $departmentRemovals, true)) {
                         $errors[] = ['code'=>'STALE_DEPARTMENT_ASSIGNMENT','node'=>$employeeNode['id'],'department_code'=>$code,'message'=>"Department assignment {$code} must remain connected or be listed in department_removals before publishing."];
                     } elseif ((bool) $existingDepartment->is_primary && $primaryDepartmentCount !== 1
-                        && count(array_filter($existingDepartments->all(), static fn ($row): bool => !in_array((int) $row->department_id, $desiredDepartments, true) && !in_array((string) $row->code, $departmentRemovals, true))) > 0) {
+                        && ($desiredDepartments !== [] || $existingDepartments->count() > count($departmentRemovals))) {
                         $errors[] = ['code'=>'PRIMARY_DEPARTMENT_REPLACEMENT_REQUIRED','node'=>$employeeNode['id'],'message'=>'Removing the primary department while other assignments remain requires exactly one replacement primary department.'];
                     }
                 }
