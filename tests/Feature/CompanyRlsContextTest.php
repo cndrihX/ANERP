@@ -53,11 +53,10 @@ final class CompanyRlsContextTest extends TestCase
         );
         self::assertTrue((bool) $eventPolicy->relrowsecurity);
         self::assertTrue((bool) $eventPolicy->relforcerowsecurity);
-        self::assertSame(1, (int) DB::table('pg_policies')
-            ->where('schemaname', DB::getDatabaseName())
-            ->where('tablename', 'company_org_escalation_events')
-            ->where('policyname', 'anerp_escalation_events_scope')
-            ->count());
+        $policyCount = DB::selectOne(
+            "SELECT COUNT(*) AS aggregate FROM pg_policies WHERE schemaname = current_schema() AND tablename = 'company_org_escalation_events' AND policyname = 'anerp_escalation_events_scope'"
+        );
+        self::assertSame(1, (int) $policyCount->aggregate);
 
         $company = \App\Models\Company::create(['name' => 'RLS scoped company', 'is_active' => true]);
         $otherCompany = \App\Models\Company::create(['name' => 'RLS foreign company', 'is_active' => true]);
