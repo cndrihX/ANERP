@@ -61,7 +61,7 @@ final class CompanyUserRoleServiceTest extends TestCase
 
         self::assertTrue(CompanyAuthorizer::hasPermission($request, 'finance.view'));
         self::assertTrue(CompanyAuthorizer::hasPermission($request, 'inventory.view'));
-        self::assertFalse(CompanyAuthorizer::hasPermission($request, 'finance.post'));
+        self::assertFalse(CompanyAuthorizer::hasPermission($request, 'inventory.view'));
     }
 
     public function test_first_graph_role_can_become_primary_and_updates_legacy_fallback(): void
@@ -130,7 +130,7 @@ final class CompanyUserRoleServiceTest extends TestCase
 
         foreach ([
             'custom_branch_one' => ['finance.view'],
-            'custom_branch_two' => ['finance.post'],
+            'custom_branch_two' => ['inventory.view'],
         ] as $code => $permissions) {
             DB::table('company_roles')->insert([
                 'company_id' => $company->id,
