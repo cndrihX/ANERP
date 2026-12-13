@@ -12,16 +12,25 @@ final class CompanyUserRoleService
      * The legacy company_user.role_code remains the primary-role fallback.
      * Additional active roles are unioned only for ordinary permission checks.
      */
-    public function roleCodes(int $companyId, int $userId, ?string $fallbackRole = null): array
-    {
+    public function roleCodes(
+        int $companyId,
+        int $userId,
+        ?string $fallbackRole = null,
+        ?int $membershipBranchId = null
+    ): array {
         $roles = [];
         if (Schema::hasTable('company_user_roles')) {
-            $roles = DB::table('company_user_roles')
+            $query = DB::table('company_user_roles')
                 ->where('company_id', $companyId)
                 ->where('user_id', $userId)
                 ->where('is_active', true)
-                ->orderByDesc('is_primary')
-                ->pluck('role_code')
+                ->where(function ($scope) use ($membershipBranchId): void {
+                    $scope->whereNull('branch_id');
+                    if ($membershipBranchId !== null) $scope->orWhere('branch_id', $membershipBranchId);
+                })
+                ->orderByDesc('is_primary');
+
+            $roles = $query->pluck('role_code')
                 ->map(static fn ($code): string => (string) $code)
                 ->all();
         }
@@ -30,7 +39,19 @@ final class CompanyUserRoleService
             array_unshift($roles, $fallbackRole);
         }
 
-        return array_values(array_unique(array_filter($roles, static fn (string $code): bool => $code !== '')));
+        $roles = array_values(array_unique(array_filter($roles, static fn (string $code): bool => $code !== '')));
+        if ($roles === [] || !Schema::hasTable('company_roles')) return $roles;
+
+        // A deactivated tenant role must stop authorizing immediately even if
+        // an old membership assignment row remains for audit/history.
+        $existing = DB::table('company_roles')
+            ->where('company_id', $companyId)
+            ->whereIn('role_code', $roles)
+            ->pluck('is_active', 'role_code');
+
+        return array_values(array_filter($roles, static function (string $code) use ($existing): bool {
+            return !$existing->has($code) || (bool) $existing->get($code);
+        }));
     }
 
     public function assign(
