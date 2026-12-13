@@ -32,6 +32,30 @@ final class CompanyOrganizationArchitectureController extends Controller
         ]);
     }
 
+    public function versions(Request $request, OrganizationArchitectureService $service)
+    {
+        [, $companyId] = $this->authorize($request);
+        return response()->json(['versions' => $service->versions($companyId)]);
+    }
+
+    public function versionDiff(Request $request, int $version, OrganizationArchitectureService $service)
+    {
+        [, $companyId] = $this->authorize($request);
+        $data = $request->validate(['from_version_id' => ['nullable', 'integer', 'min:1']]);
+        return response()->json($service->reverseDiff(
+            $companyId,
+            $version,
+            isset($data['from_version_id']) ? (int) $data['from_version_id'] : null
+        ));
+    }
+
+    public function restoreVersion(Request $request, int $version, OrganizationArchitectureService $service)
+    {
+        [, $companyId] = $this->authorize($request);
+        $request->validate(['confirmed' => ['required', 'accepted']]);
+        return response()->json($service->restoreVersion($companyId, (int) $request->user()->id, $version));
+    }
+
     public function save(Request $request, OrganizationArchitectureService $service)
     {
         [, $companyId]=$this->authorize($request);
