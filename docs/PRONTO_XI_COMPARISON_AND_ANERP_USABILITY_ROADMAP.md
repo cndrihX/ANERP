@@ -88,6 +88,40 @@ The interface should make the next correct action obvious and reduce repeated na
 - CRM, customer portal and e-commerce integrations when sales workflows demand them.
 - Add mobile-first service/field operations only after the underlying asset/work-order lifecycle exists.
 
+## Phase 2 — visual organization, workflow controls and daily usability
+
+Phase 2 is being developed on `feat/visual-org-phase-2`; it is not merged to `main`. The source implementation and automated tests below describe the branch state, not production acceptance. The PR head and workflow results are the release evidence to consult.
+
+### Organization model and access
+
+- The graph has a Company root with exactly one explicit Headquarters site beneath it. Other sites/branches use `branches.site_type`.
+- Employees/users may hold multiple active roles and department assignments concurrently within the same company. The legacy `company_user.role_code` remains the primary-role compatibility field; permission evaluation unions active, branch-eligible roles. Owner/Admin global privilege is not granted by secondary-role assignment.
+- Company-wide department definitions can be mapped to sites/branches, and sub-departments remain nested below departments.
+- Permission changes are not merely visual: graph-managed role links are deactivated on explicit removal; stale graph-managed per-user grants are changed to deny while preserving the audit row. Legacy per-user grant lists are preserved when the graph does not contain an explicit permissions field.
+
+### Operational relationship behavior
+
+- `REPORTS_TO` writes effective-dated employee reporting lines.
+- `ESCALATES_TO` is executed by a minute-scheduled runner. It finds pending approvals that exceed the configured delay, matches the source endpoint against the approval initiator/current stage, resolves active recipients from target users/roles/departments/employees (including secondary roles), and creates a notification. An event ledger makes delivery idempotent. Escalation notifications do not approve transactions.
+- `TRANSFER_ROUTE` compiles a directed warehouse-to-warehouse route. Stock-transfer creation and dispatch, plus replenishment-created transfers, require an active published route. A separate role permission, `inventory.transfer.route.override`, explicitly authorizes bypass and is not grantable through per-user overrides. Route checks are repeated at dispatch.
+- `APPROVAL_ROUTE` supports ordered role stages in addition to amount-limit policies. Approval stage sequence and active-role checks are enforced in the approval path.
+
+### Reversible organization publishing
+
+The organization editor includes validation, preview diffs, immutable version history, version diff and restore preview. Restore proposals compare the current published graph with the selected historical snapshot and require a server-validated `retain`, `reassign` or `deactivate` decision for each provisioned ERP record omitted from the target snapshot. Reassignment is constrained to active same-company records of a compatible type. Deactivation is soft; historical records are not hard-deleted.
+
+### Canvas and workspace interaction
+
+The Blade/Tailwind/Vanilla-JS editor supports three-layer drill-down through company/site, department/sub-department/employee and employee-linked user/assignment views. Breadcrumbs/back navigation preserve hierarchy context. Nodes expose both a visible `⋮` action menu and a right-click context menu; selecting a node updates the inspector without remounting the canvas so double-click drill-down remains available. This deliberately stays within the existing Blade, Tailwind CSS 4 and Vite/Vanilla-JS architecture rather than introducing a React-based graph dependency.
+
+### PostgreSQL and background processing boundary
+
+PostgreSQL RLS is enabled/forced for company-owned tables with company scope and optional branch filtering; SQLite skips PostgreSQL policy SQL. The escalation event table has its own company RLS policy. `companies` and `company_user` remain Laravel-controlled bootstrap tables because membership discovery/company selection must happen before a tenant context exists; Laravel active-company and branch middleware continue to authorize them. Tenant-scoped scheduled work uses `CompanyRlsContext::runForCompany()`; the audited Phase 2 tree contained no application `app/Jobs` classes.
+
+### Phase 2 test evidence
+
+The branch adds feature coverage for escalation execution/idempotency, warehouse route enforcement and override, replenishment transfer gating, restore-time dependency-aware deactivation, stale per-user grant pruning, SQLite wrapper/migration behavior and conditional PostgreSQL RLS policy behavior. The PostgreSQL-specific enforcement test intentionally skips when the test database role bypasses RLS. These tests and the four GitHub Actions workflows must pass on the final PR head; neither source presence nor a passing SQLite suite alone proves PostgreSQL production enforcement or OVA acceptance.
+
 ## 5. Non-negotiable product principles
 
 - **One source of truth:** every operational posting must reconcile to inventory, subledger and general ledger.
