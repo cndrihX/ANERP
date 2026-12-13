@@ -33,7 +33,13 @@
         <h2 class="mb-4 font-semibold">Create draft payroll run</h2>
         <form method="POST" action="{{ route('payroll.store') }}" class="space-y-5">
             @csrf
-            <div class="grid gap-3 md:grid-cols-5">
+            <div class="grid gap-3 md:grid-cols-7">
+                <label class="text-sm">Run type
+                    <select name="run_type" class="mt-1 block w-full rounded-xl bg-slate-100 p-3">
+                        <option value="regular" @selected(old('run_type', 'regular') === 'regular')>Regular</option>
+                        <option value="supplementary" @selected(old('run_type') === 'supplementary')>Supplementary</option>
+                    </select>
+                </label>
                 <label class="text-sm">Frequency
                     <select name="pay_frequency" class="mt-1 block w-full rounded-xl bg-slate-100 p-3">
                         <option value="monthly" @selected(old('pay_frequency') === 'monthly')>Monthly</option>
@@ -50,6 +56,9 @@
                 <label class="text-sm">Payment date
                     <input name="payment_date" type="date" value="{{ old('payment_date') }}" class="mt-1 block w-full rounded-xl bg-slate-100 p-3">
                 </label>
+                <label class="text-sm">Withholding fortnight start
+                    <input name="withholding_period_start" type="date" value="{{ old('withholding_period_start') }}" class="mt-1 block w-full rounded-xl bg-slate-100 p-3">
+                </label>
                 <button class="self-end rounded-full bg-blue-600 p-3 font-semibold text-white">Generate draft</button>
             </div>
 
@@ -57,7 +66,8 @@
                 <summary class="cursor-pointer font-semibold">Itemize additional taxable earnings (optional)</summary>
                 <p class="mt-2 text-xs text-slate-500">
                     Enter only amounts payable in this selected payroll period. Leave unused cells blank.
-                    All values below are added to employment income for PAYE. Earnings entered for an employee outside the selected frequency, company or branch are rejected.
+                    Regular runs include base salary; supplementary runs pay only the itemized amounts and do not generate base salary.
+                    For weekly runs, use the same withholding-fortnight start on both weekly payrolls in the 14-day cycle. A supplementary payment must select the same fortnight start as the regular run it supplements. Monthly runs continue using their existing clause 5 allocation and cannot yet be cross-linked to supplementary payments.
                 </p>
 
                 @if($employees->isEmpty())
@@ -119,7 +129,7 @@
                         <h2 class="font-semibold">{{ $run->run_number }}</h2>
                         <p class="text-sm text-slate-500">
                             {{ $run->period_start?->format('d M Y') }} – {{ $run->period_end?->format('d M Y') }}
-                            · {{ ucfirst($run->pay_frequency ?? 'monthly') }} · {{ $run->status }}
+                            · {{ ucfirst($run->pay_frequency ?? 'monthly') }} · {{ ucfirst($run->run_type ?? 'regular') }} · {{ $run->status }}
                         </p>
                     </div>
                     @if($run->status === 'draft')
