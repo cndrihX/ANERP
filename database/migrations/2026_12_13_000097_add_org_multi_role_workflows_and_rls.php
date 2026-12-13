@@ -65,6 +65,12 @@ return new class extends Migration {
             });
         }
 
+        if (Schema::hasTable('company_approval_policies') && !Schema::hasColumn('company_approval_policies', 'org_graph_managed')) {
+            Schema::table('company_approval_policies', function (Blueprint $table): void {
+                $table->boolean('org_graph_managed')->default(false);
+            });
+        }
+
         $this->enablePostgresTenantPolicies();
     }
 
@@ -124,6 +130,12 @@ return new class extends Migration {
                 DB::statement("ALTER TABLE {$wrappedTable} NO FORCE ROW LEVEL SECURITY");
                 DB::statement("ALTER TABLE {$wrappedTable} DISABLE ROW LEVEL SECURITY");
             }
+        }
+
+        if (Schema::hasColumn('company_approval_policies', 'org_graph_managed')) {
+            Schema::table('company_approval_policies', function (Blueprint $table): void {
+                $table->dropColumn('org_graph_managed');
+            });
         }
 
         Schema::dropIfExists('company_org_escalation_routes');
