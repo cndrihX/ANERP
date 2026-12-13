@@ -357,8 +357,10 @@ class PayrollController extends Controller
         );
     }
 
-    public function approve(Request $request, PayrollRun $run, PayrollLedgerPoster $ledgerPoster, PngPayrollCalculator $calculator, PngPayrollWithholdingService $withholdingService)
+    public function approve(Request $request, PayrollRun $run, PayrollLedgerPoster $ledgerPoster)
     {
+        $calculator = app(PngPayrollCalculator::class);
+        $withholdingService = app(PngPayrollWithholdingService::class);
         $companyId = CompanyAuthorizer::activeCompanyId($request);
 
         DB::transaction(function () use ($run, $request, $ledgerPoster, $companyId, $calculator, $withholdingService) {
