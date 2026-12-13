@@ -124,6 +124,12 @@ final class OrganizationWorkflowCompiler
             }
 
             if ($type === 'APPROVAL_ROUTE') {
+                $hasStageOrder = array_key_exists('stage_order', $data) || array_key_exists('stage', $data);
+                if (!$hasStageOrder) {
+                    // Amount-limit-only approval edges are compiled by the
+                    // existing amount-limit compiler in OrganizationArchitectureService.
+                    continue;
+                }
                 $roleCode = $this->roleCode($target);
                 $module = strtolower(trim((string) ($data['module_key'] ?? '')));
                 $submodule = strtolower(trim((string) ($data['submodule_key'] ?? '')));
