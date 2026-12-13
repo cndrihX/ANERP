@@ -223,7 +223,7 @@ final class OrgGraphValidator
                         }
                     }
                     foreach ($removals as $permission) {
-                        if (!is_string($permission) || !\\App\\Support\\CompanyPermissionMap::isUserGrantable($permission)) {
+                        if (!is_string($permission) || !\App\Support\CompanyPermissionMap::isUserGrantable($permission)) {
                             $errors[] = ['code'=>'INVALID_USER_PERMISSION_REMOVAL','node'=>$node['id'],'message'=>'Only known, non-protected per-user grants can be explicitly removed.'];
                         }
                     }
