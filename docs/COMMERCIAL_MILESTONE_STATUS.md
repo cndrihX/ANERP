@@ -21,6 +21,6 @@ The current increment does not claim sandbox creation, employee credential gener
 
 - Laravel tests: php artisan test
 - Blueprint publication: php artisan db:seed --class="Database\\Seeders\\IndustryBlueprintSeeder"
-- Sandbox cleanup is not a dry-run. Execute it only after reviewing sandbox records: php artisan anerр:sandboxes-cleanup --limit=100
+- Sandbox cleanup is not a dry-run. Execute it only after reviewing sandbox records: php artisan anerp:sandboxes-cleanup --limit=100
 - PostgreSQL RLS must be exercised using a non-superuser role without BYPASSRLS; a superuser test pass does not prove tenant isolation.
 - OVA boot, offline signature verification and ESXi deployment require release-environment validation and are not covered by web CI alone.
