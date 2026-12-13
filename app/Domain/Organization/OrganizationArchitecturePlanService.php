@@ -100,10 +100,9 @@ final class OrganizationArchitecturePlanService
                 }
                 $targetNode = collect($plan['_next_nodes'] ?? [])->firstWhere('id', $targetNodeId);
                 // The internal plan payload is optional; resolve by caller data in applyDecisions.
-                $targetRecord = $decision['target_record'] ?? null;
-                if (!$targetRecord) {
-                    $targetRecord = $this->resolveTargetFromNodeId($companyId, $targetNodeId, $targetNode ?? ($decision['target_node'] ?? null));
-                }
+                // Never trust caller-supplied target records. Resolve the target
+                // exclusively from the server-side preview graph and active tenant.
+                $targetRecord = $this->resolveTargetFromNodeId($companyId, $targetNodeId, $targetNode);
                 if (!$targetRecord || $targetRecord['table'] !== $item['_table'] || (int) $targetRecord['id'] === (int) $item['record_id']) {
                     throw ValidationException::withMessages(['removal_decisions' => "Replacement for {$nodeId} must be a different active record of the same ERP type and company."]);
                 }
@@ -218,6 +217,7 @@ final class OrganizationArchitecturePlanService
             'id' => (int) $row->id,
             'code' => (string) ($row->code ?? $row->role_code ?? ''),
             'name' => (string) ($row->name ?? $row->employee_number ?? $node['label'] ?? $type),
+            'is_system' => (bool) ($row->is_system ?? false),
             '_table' => $table,
         ];
     }
@@ -272,8 +272,10 @@ final class OrganizationArchitecturePlanService
         $total = array_sum($dependencies);
         return match ($record['table']) {
             'branches','company_departments' => $total > 0 ? ['retain', 'reassign'] : ['retain', 'reassign', 'deactivate'],
-            'company_roles' => ($dependencies['company_user_roles.role_code'] ?? 0) + ($dependencies['company_user.role_code'] ?? 0) > 0
-                ? ['retain', 'reassign'] : ['retain', 'deactivate'],
+            'company_roles' => !empty($record['is_system']) || in_array((string) $record['code'], ['owner', 'admin'], true)
+                ? ['retain']
+                : ((($dependencies['company_user_roles.role_code'] ?? 0) + ($dependencies['company_user.role_code'] ?? 0) > 0)
+                    ? ['retain', 'reassign'] : ['retain', 'deactivate']),
             'warehouses','company_cost_centers' => $total > 0 ? ['retain'] : ['retain', 'deactivate'],
             default => ['retain'],
         };
