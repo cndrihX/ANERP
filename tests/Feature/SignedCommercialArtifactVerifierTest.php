@@ -42,6 +42,19 @@ final class SignedCommercialArtifactVerifierTest extends TestCase
         self::assertSame($pair['manifest']['payload']['blueprint']['blueprint_code'], $verified['manifest']['blueprint']['blueprint_code']);
     }
 
+    public function test_empty_json_objects_are_canonicalized_as_objects_before_payload_normalization(): void
+    {
+        $payload = [
+            'licenseId' => '00000000-0000-4000-8000-000000000030',
+            'companyId' => '00000000-0000-4000-8000-000000000010',
+            'metadata' => new \\stdClass(),
+        ];
+        $envelope = $this->signEnvelope('license', $payload);
+        $verified = app(SignedCommercialArtifactVerifier::class)->verifyEnvelope($envelope, 'license');
+
+        self::assertSame([], $verified['metadata']);
+    }
+
     public function test_tampered_license_payload_is_rejected(): void
     {
         $pair = $this->validPair();

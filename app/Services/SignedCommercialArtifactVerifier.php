@@ -6,12 +6,24 @@ use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use RuntimeException;
+use stdClass;
 use Throwable;
 
 final class SignedCommercialArtifactVerifier
 {
     private function canonicalJson(mixed $value): string
     {
+        if ($value instanceof stdClass) {
+            $members = get_object_vars($value);
+            ksort($members, SORT_STRING);
+            $parts = [];
+            foreach ($members as $key => $item) {
+                $parts[] = json_encode((string) $key, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)
+                    . ':' . $this->canonicalJson($item);
+            }
+            return '{' . implode(',', $parts) . '}';
+        }
+
         if (is_array($value)) {
             if (array_is_list($value)) {
                 return '[' . implode(',', array_map(fn ($item) => $this->canonicalJson($item), $value)) . ']';
@@ -43,6 +55,21 @@ final class SignedCommercialArtifactVerifier
         return $key;
     }
 
+    private function normaliseJsonValue(mixed $value): mixed
+    {
+        if ($value instanceof stdClass) {
+            $value = get_object_vars($value);
+        }
+        if (is_array($value)) {
+            $normalised = [];
+            foreach ($value as $key => $item) {
+                $normalised[$key] = $this->normaliseJsonValue($item);
+            }
+            return $normalised;
+        }
+        return $value;
+    }
+
     public function verifyEnvelope(array $envelope, string $expectedKind): array
     {
         if (($envelope['format'] ?? null) !== 'anerp-signed-artifact'
@@ -50,7 +77,7 @@ final class SignedCommercialArtifactVerifier
             || ($envelope['kind'] ?? null) !== $expectedKind
             || ($envelope['algorithm'] ?? null) !== 'RS256'
             || ($envelope['keyId'] ?? null) !== 'anerp-license-v1'
-            || !is_array($envelope['payload'] ?? null)
+            || (!is_array($envelope['payload'] ?? null) && !($envelope['payload'] ?? null) instanceof stdClass)
             || !is_string($envelope['signature'] ?? null)) {
             throw new RuntimeException("The {$expectedKind} artifact envelope is invalid or unsupported.");
         }
@@ -70,7 +97,11 @@ final class SignedCommercialArtifactVerifier
         }
         if ($verified !== 1) throw new RuntimeException("The {$expectedKind} artifact signature is invalid.");
 
-        return $envelope['payload'];
+        $payload = $this->normaliseJsonValue($envelope['payload']);
+        if (!is_array($payload)) {
+            throw new RuntimeException("The {$expectedKind} artifact payload must be a JSON object.");
+        }
+        return $payload;
     }
 
     public function verifyPair(array $licenseArtifact, array $blueprintManifest): array

@@ -45,11 +45,15 @@ final class CommercialSetupController extends Controller
         }
 
         try {
-            $licenseArtifact = json_decode($data['license_artifact']->getContent(), true, 64, JSON_THROW_ON_ERROR);
-            $blueprintManifest = json_decode($data['blueprint_manifest']->getContent(), true, 64, JSON_THROW_ON_ERROR);
-            if (!is_array($licenseArtifact) || !is_array($blueprintManifest)) {
-                throw new RuntimeException('Upload valid anerp-license.json and anerp-blueprint-manifest.json files.');
+            $licenseObject = json_decode($data['license_artifact']->getContent(), false, 64, JSON_THROW_ON_ERROR);
+            $manifestObject = json_decode($data['blueprint_manifest']->getContent(), false, 64, JSON_THROW_ON_ERROR);
+            if (!$licenseObject instanceof \\stdClass || !$manifestObject instanceof \\stdClass) {
+                throw new RuntimeException('Upload valid anerp-license.json and anerp-blueprint-manifest.json JSON objects.');
             }
+            // Keep nested stdClass values intact until RS256 canonicalization so
+            // an empty JSON object ({}) never turns into an empty array ([]).
+            $licenseArtifact = (array) $licenseObject;
+            $blueprintManifest = (array) $manifestObject;
             $verified = $verifier->verifyPair($licenseArtifact, $blueprintManifest);
         } catch (Throwable $exception) {
             throw ValidationException::withMessages(['artifacts' => $exception->getMessage()]);
