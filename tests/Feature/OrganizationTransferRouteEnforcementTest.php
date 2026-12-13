@@ -208,12 +208,6 @@ final class OrganizationTransferRouteEnforcementTest extends TestCase
             'email' => 'warehouse-operator-' . uniqid() . '@example.test',
             'password' => 'test-password',
         ]);
-        $user->companies()->attach($company->id, [
-            'role_code' => 'viewer',
-            'branch_id' => $branch->id,
-            'is_active' => true,
-        ]);
-
         $roleCode = 'warehouse_operator_' . strtolower(bin2hex(random_bytes(3)));
         DB::table('company_roles')->insert([
             'company_id' => $company->id,
@@ -225,12 +219,17 @@ final class OrganizationTransferRouteEnforcementTest extends TestCase
             'created_at' => now(),
             'updated_at' => now(),
         ]);
+        $user->companies()->attach($company->id, [
+            'role_code' => $roleCode,
+            'branch_id' => $branch->id,
+            'is_active' => true,
+        ]);
         DB::table('company_user_roles')->insert([
             'company_id' => $company->id,
             'user_id' => $user->id,
             'role_code' => $roleCode,
             'branch_id' => $branch->id,
-            'is_primary' => false,
+            'is_primary' => true,
             'is_active' => true,
             'org_graph_managed' => false,
             'assigned_by' => null,
