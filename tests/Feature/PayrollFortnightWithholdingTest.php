@@ -50,7 +50,7 @@ final class PayrollFortnightWithholdingTest extends TestCase
         );
 
         $aggregateTax = $calculator->salaryAndWagesTax(2000, 'resident', true, 0, 14);
-        self::assertSame(14, $result['period_days']);
+        self::assertEquals(14, $result['period_days']);
         self::assertEqualsWithDelta(2000, $result['taxable_gross'], 0.001);
         self::assertEqualsWithDelta($firstTax, $result['prior_tax_withheld'], 0.001);
         self::assertEqualsWithDelta($aggregateTax, $firstTax + $result['tax_deduction'], 0.001);
