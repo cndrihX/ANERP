@@ -4,6 +4,7 @@ return [
     'license_url' => rtrim(env('ANERP_LICENSE_URL', 'https://anerp-preview.vercel.app'), '/'),
     'license_public_key_path' => env('ANERP_LICENSE_PUBLIC_KEY', base_path('config/anerp-license-public-key.pem')),
     'validation_interval_seconds' => (int) env('ANERP_LICENSE_VALIDATION_INTERVAL', 21600),
+    'sandbox_ttl_days' => max(1, (int) env('ANERP_SANDBOX_TTL_DAYS', 14)),
     'offline_grace_hours' => 72,
     'account_archive_external_path' => env('ANERP_ACCOUNT_ARCHIVE_EXTERNAL_PATH', '/var/anerp-account-archives'),
     'terms_version' => '2026-12-09',
