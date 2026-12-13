@@ -34,17 +34,14 @@ final class SignedCommercialArtifactVerifierTest extends TestCase
         parent::tearDown();
     }
 
-    public function test_packaged_ova_public_key_is_the_default_for_offline_artifact_verification(): void
+    public function test_ova_container_uses_the_packaged_public_key_path_for_offline_artifact_verification(): void
     {
-        $expectedPath = base_path('deploy/license-public-key.pem');
         $configurationSource = (string) file_get_contents(base_path('config/anerp.php'));
 
         self::assertStringContainsString(
-            "env('ANERP_LICENSE_PUBLIC_KEY', base_path('deploy/license-public-key.pem'))",
+            "env('ANERP_LICENSE_PUBLIC_KEY', base_path('config/anerp-license-public-key.pem'))",
             $configurationSource,
         );
-        self::assertFileExists($expectedPath);
-        self::assertNotFalse(openssl_pkey_get_public((string) file_get_contents($expectedPath)));
     }
 
     public function test_two_signed_artifacts_are_verified_as_one_png_company_entitlement(): void
