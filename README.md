@@ -1287,3 +1287,5 @@ The manual [Oracle final staging inventory and hardening review](.github/workflo
 The manual [Oracle controlled host hardening workflow](.github/workflows/oracle-controlled-hardening.yml) provides read-only audit by default and explicit, backup-first hardening options with an automatic rollback timer and a manual restore operation. It preserves the restricted deployment account and does not activate ANERP services.
 
 The manual [Oracle post-hardening verification workflow](.github/workflows/oracle-post-hardening-verification.yml) independently checks the resulting Oracle firewall, SSH policy, rpcbind state, SELinux mode and listening sockets without changing the host. See [post-hardening verification instructions](docs/ORACLE_POST_HARDENING_VERIFICATION.md).
+
+The Oracle post-hardening verification workflow also inventories IPv4/IPv6 TCP and UDP listeners using `ss` plus `/proc/net` fallback. Its documentation includes the manual [OCI ingress acceptance checklist](docs/ORACLE_POST_HARDENING_VERIFICATION.md#oci-cloud-ingress--manual-console-evidence-required); cloud rules are not claimed verified until reviewed in the OCI Console.
