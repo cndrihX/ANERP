@@ -1,0 +1,94 @@
+name: Oracle Cloud SSH preflight
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: oracle-cloud-ssh-preflight
+  cancel-in-progress: false
+
+jobs:
+  ssh-preflight:
+    name: Verify Oracle SSH access and host capacity
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require repository SSH secrets
+        shell: bash
+        env:
+          ORACLE_SSH_HOST: ${{ secrets.ORACLE_SSH_HOST }}
+          ORACLE_SSH_USER: ${{ secrets.ORACLE_SSH_USER }}
+          ORACLE_SSH_PRIVATE_KEY: ${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
+          ORACLE_SSH_KNOWN_HOSTS: ${{ secrets.ORACLE_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          missing=()
+          [[ -n "$ORACLE_SSH_HOST" ]] || missing+=(ORACLE_SSH_HOST)
+          [[ -n "$ORACLE_SSH_USER" ]] || missing+=(ORACLE_SSH_USER)
+          [[ -n "$ORACLE_SSH_PRIVATE_KEY" ]] || missing+=(ORACLE_SSH_PRIVATE_KEY)
+          [[ -n "$ORACLE_SSH_KNOWN_HOSTS" ]] || missing+=(ORACLE_SSH_KNOWN_HOSTS)
+          if (( ${#missing[@]} )); then
+            printf 'Missing repository Actions secrets: %s\n' "${missing[*]}" >&2
+            exit 1
+          fi
+          if [[ ! "$ORACLE_SSH_HOST" =~ ^[A-Za-z0-9.-]+$ ]]; then
+            echo "ORACLE_SSH_HOST must be a hostname or IPv4 address without a scheme or port." >&2
+            exit 1
+          fi
+          if [[ ! "$ORACLE_SSH_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]; then
+            echo "ORACLE_SSH_USER has an invalid format." >&2
+            exit 1
+          fi
+
+      - name: Configure ephemeral SSH identity and pinned host key
+        shell: bash
+        env:
+          ORACLE_SSH_HOST: ${{ secrets.ORACLE_SSH_HOST }}
+          ORACLE_SSH_PRIVATE_KEY: ${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
+          ORACLE_SSH_KNOWN_HOSTS: ${{ secrets.ORACLE_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          install -m 700 -d "$HOME/.ssh"
+          printf '%s\n' "$ORACLE_SSH_PRIVATE_KEY" | tr -d '\r' > "$HOME/.ssh/oracle_ci_key"
+          printf '%s\n' "$ORACLE_SSH_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/oracle_ci_key" "$HOME/.ssh/known_hosts"
+          ssh-keygen -F "$ORACLE_SSH_HOST" -f "$HOME/.ssh/known_hosts" >/dev/null || {
+            echo "ORACLE_SSH_KNOWN_HOSTS does not contain a matching entry for ORACLE_SSH_HOST." >&2
+            exit 1
+          }
+
+      - name: Verify SSH and report non-sensitive host diagnostics
+        shell: bash
+        env:
+          ORACLE_SSH_HOST: ${{ secrets.ORACLE_SSH_HOST }}
+          ORACLE_SSH_USER: ${{ secrets.ORACLE_SSH_USER }}
+        run: |
+          set -euo pipefail
+          trap 'rm -f "$HOME/.ssh/oracle_ci_key"' EXIT
+          ssh \
+            -i "$HOME/.ssh/oracle_ci_key" \
+            -p 22 \
+            -o BatchMode=yes \
+            -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+            -o ConnectTimeout=20 \
+            "$ORACLE_SSH_USER@$ORACLE_SSH_HOST" \
+            'set -eu
+             echo "SSH_CONNECTION=OK"
+             echo "HOSTNAME=$(hostname)"
+             if [[ -f /etc/rocky-release ]]; then cat /etc/rocky-release; else cat /etc/os-release | head -n 3; fi
+             echo "ARCH=$(uname -m)"
+             echo "CPU_COUNT=$(nproc)"
+             echo "MEMORY="; free -h
+             echo "ROOT_FILESYSTEM="; df -h /
+             if command -v docker >/dev/null 2>&1; then
+               echo "DOCKER_INSTALLED=$(docker --version)"
+               docker compose version 2>/dev/null || echo "DOCKER_COMPOSE=NOT_INSTALLED"
+             else
+               echo "DOCKER=NOT_INSTALLED"
+             fi'
+          echo "Oracle SSH preflight completed. No packages, files, containers, or application data were changed."
