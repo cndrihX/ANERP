@@ -58,7 +58,10 @@ if [[ ! -e "$ENV_FILE" && ! -L "$ENV_FILE" ]]; then
   DB_SECRET="$(openssl rand -hex 32)"
   APP_KEY_VALUE="base64:$(openssl rand -base64 32 | tr -d '\n')"
   export DB_SECRET APP_KEY_VALUE ENV_FILE RELEASE_DIR
-  install -d -o root -g root -m 0700 "$ROOT"
+  [[ -d "$ROOT" && ! -L "$ROOT" ]] || {
+    echo "Expected existing deployment root $ROOT; refusing to create or change it." >&2
+    exit 4
+  }
   python3 <<'PY'
 import os
 from pathlib import Path

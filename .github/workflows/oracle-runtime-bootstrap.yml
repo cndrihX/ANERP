@@ -70,6 +70,63 @@ jobs:
           ssh-keygen -y -f "$HOME/.ssh/anerp_deploy_key" >/dev/null
           ssh-keygen -F "$HOST" -f "$HOME/.ssh/known_hosts" >/dev/null
 
+      - name: Configure administrator SSH identity
+        shell: bash
+        env:
+          HOST: ${{ secrets.ORACLE_SSH_HOST }}
+          USER: ${{ secrets.ORACLE_SSH_USER }}
+          PRIVATE_KEY: ${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.ORACLE_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          [[ "$USER" == "rocky" && -n "$HOST" && -n "$PRIVATE_KEY" && -n "$KNOWN_HOSTS" ]]
+          install -m 700 -d "$HOME/.ssh"
+          printf '%s\n' "$PRIVATE_KEY" | tr -d '\r' > "$HOME/.ssh/oracle_admin_key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$HOME/.ssh/oracle_admin_known_hosts"
+          chmod 600 "$HOME/.ssh/oracle_admin_key" "$HOME/.ssh/oracle_admin_known_hosts"
+          ssh-keygen -y -f "$HOME/.ssh/oracle_admin_key" >/dev/null
+          ssh-keygen -F "$HOST" -f "$HOME/.ssh/oracle_admin_known_hosts" >/dev/null
+
+      - name: Restore verified deployment-root permissions for release upload
+        shell: bash
+        env:
+          HOST: ${{ secrets.ORACLE_SSH_HOST }}
+          USER: ${{ secrets.ORACLE_SSH_USER }}
+        run: |
+          set -euo pipefail
+          [[ "$USER" == "rocky" && -n "$HOST" ]]
+          ssh -i "$HOME/.ssh/oracle_admin_key" -p 22 \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \
+            -o UserKnownHostsFile="$HOME/.ssh/oracle_admin_known_hosts" -o ConnectTimeout=20 \
+            "$USER@$HOST" "sudo -n bash -s" <<'REMOTE'
+          set -euo pipefail
+          root="/opt/anerp"
+          [[ -d "$root" && ! -L "$root" ]]
+          state="$(stat -c '%U:%G:%a' "$root")"
+          case "$state" in
+            root:root:700)
+              chown rocky:anerp-deploy "$root"
+              chmod 2775 "$root"
+              ;;
+            rocky:anerp-deploy:2775)
+              ;;
+            *)
+              echo "Unexpected deployment-root ownership/mode: $state" >&2
+              exit 1
+              ;;
+          esac
+          releases_state="$(stat -c '%U:%G:%a' "$root/releases")"
+          [[ "$releases_state" == "rocky:anerp-deploy:2775" ]] || {
+            echo "Unexpected releases-directory ownership/mode: $releases_state" >&2
+            exit 1
+          }
+          runuser -u anerp-deploy -- test -x "$root"
+          runuser -u anerp-deploy -- test -w "$root/releases"
+          echo "DEPLOYMENT_ROOT_ACCESS=RESTORED"
+          echo "RELEASES_DIRECTORY_ACCESS=WRITABLE_BY_DEPLOY_ACCOUNT"
+          REMOTE
+
       - name: Transfer and install immutable release
         shell: bash
         env:
@@ -128,23 +185,6 @@ jobs:
           fi
           REMOTE
           echo "Immutable source release delivered. The application is not yet activated."
-
-      - name: Configure administrator SSH identity
-        shell: bash
-        env:
-          HOST: ${{ secrets.ORACLE_SSH_HOST }}
-          USER: ${{ secrets.ORACLE_SSH_USER }}
-          PRIVATE_KEY: ${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
-          KNOWN_HOSTS: ${{ secrets.ORACLE_SSH_KNOWN_HOSTS }}
-        run: |
-          set -euo pipefail
-          [[ "$USER" == "rocky" && -n "$HOST" && -n "$PRIVATE_KEY" && -n "$KNOWN_HOSTS" ]]
-          install -m 700 -d "$HOME/.ssh"
-          printf '%s\n' "$PRIVATE_KEY" | tr -d '\r' > "$HOME/.ssh/oracle_admin_key"
-          printf '%s\n' "$KNOWN_HOSTS" > "$HOME/.ssh/oracle_admin_known_hosts"
-          chmod 600 "$HOME/.ssh/oracle_admin_key" "$HOME/.ssh/oracle_admin_known_hosts"
-          ssh-keygen -y -f "$HOME/.ssh/oracle_admin_key" >/dev/null
-          ssh-keygen -F "$HOST" -f "$HOME/.ssh/oracle_admin_known_hosts" >/dev/null
 
       - name: Prepare persistent directories, PostgreSQL, Redis and images
         shell: bash
