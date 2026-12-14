@@ -212,7 +212,7 @@ jobs:
             -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
             -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \
             -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=20 \
-            "$USER@$HOST" "sudo -n bash -s -- '$RPCBIND' '$WEB_SERVICES' '$X11_FORWARDING' '$TCP_FORWARDING' '$ROOT_LOGIN'" | tee "$RUNNER_TEMP/anerp-hardening-apply.log" <<'REMOTE'
+            "$USER@$HOST" "sudo -n bash -s -- '$RPCBIND' '$WEB_SERVICES' '$X11_FORWARDING' '$TCP_FORWARDING' '$ROOT_LOGIN'" <<'REMOTE' | tee "$RUNNER_TEMP/anerp-hardening-apply.log"
           set -euo pipefail
           rpcbind_choice="$1"
           web_choice="$2"
