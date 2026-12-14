@@ -16,6 +16,7 @@ RUN composer create-project laravel/laravel:^13.0 . --no-interaction --prefer-di
 COPY app/ app/
 COPY config/anerp.php config/anerp.php
 COPY deploy/license-public-key.pem config/anerp-license-public-key.pem
+COPY deploy/license-staging-public-key.pem config/anerp-license-staging-public-key.pem
 COPY routes/ routes/
 COPY database/ database/
 COPY resources/ resources/
