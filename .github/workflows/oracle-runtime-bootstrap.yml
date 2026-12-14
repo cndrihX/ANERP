@@ -45,9 +45,11 @@ jobs:
           runs=data.get("check_runs",[])
           required={"Phase 2 SQLite migrations and workflow tests","Reporting and tenant-isolation tests","Secret scanning","Container vulnerability scan","PHP dependency audit","Build deployment image","build"}
           selected={}
+          # GitHub returns check runs newest-first. Keep the newest attempt per name.
           for run in runs:
-              if run.get("name") in required:
-                  selected[run["name"]]=run
+              name=run.get("name")
+              if name in required and name not in selected:
+                  selected[name]=run
           missing=required-set(selected)
           if missing:
               print("WAIT")
