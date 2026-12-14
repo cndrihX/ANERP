@@ -1269,3 +1269,8 @@ main
 
 ### Visual Organization Architecture (Phase 2)
 - Implemented `APPROVAL_ROUTE` graph validation/compilation, transactional `company_org_approval_limits` enforcement before approval replay, and `reverseDiff()` / `restoreVersion()` snapshot restoration with audit logging.
+
+
+## Oracle Cloud deployment helper
+
+The restricted Oracle Cloud deployment account and its GitHub Actions connectivity preflight are documented in [Oracle Cloud deployment account preflight](docs/ORACLE_CLOUD_DEPLOYMENT.md). The manual workflow `.github/workflows/oracle-deploy-preflight.yml` verifies the dedicated `anerp-deploy` identity and write access to `/opt/anerp/releases`; it does not deploy or start the ERP. The approximately 1 GiB Oracle VM remains a lightweight automation target, not a full ANERP runtime or ESXi host.
