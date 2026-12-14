@@ -20,7 +20,7 @@ The OVA image build copies the public key to `/var/www/html/config/anerp-license
 
 Fingerprint algorithm: SHA-256 over DER-encoded SubjectPublicKeyInfo (SPKI).
 
-`70630a718ca9c3ed3428b3430ee3d7382f57081cf93aaa24fa95f622695e607c`
+`18c9bd172825e8ee27b9b3d904a8be7db3c011a71e254071768393e39ae36444`
 
 The private/public pair was checked locally with an RSA-3072 challenge signature. The Web Preview build validation also derives the public key from the Vercel-held private key, checks the fingerprint against this value, and verifies a fresh signing challenge.
 
