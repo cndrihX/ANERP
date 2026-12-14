@@ -1282,3 +1282,6 @@ The separate [Oracle administrator read-only Docker audit](.github/workflows/ora
 
 
 The manual [Oracle final staging inventory and hardening review](.github/workflows/oracle-final-staging-review.yml) provides a read-only administrator audit of Docker metadata and port bindings, Docker networks, firewalld, listening sockets, SELinux, selected SSH daemon settings and host resources. It does not change host or application state; OCI network security lists/NSGs remain a separate console-side review.
+
+
+The manual [Oracle controlled host hardening workflow](.github/workflows/oracle-controlled-hardening.yml) provides read-only audit by default and explicit, backup-first hardening options with an automatic rollback timer and a manual restore operation. It preserves the restricted deployment account and does not activate ANERP services.
