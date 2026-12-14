@@ -92,11 +92,28 @@ jobs:
           echo "PERSISTENT_PATHS=PASS"
 
           echo "=== Docker Compose runtime and private database/cache connectivity ==="
-          [[ -L "$CURRENT" && -f "$CURRENT/docker-compose.yml" && -f "$CURRENT/docker-compose.oracle.yml" ]]
-          RELEASE="$(readlink -f "$CURRENT")"
-          case "$RELEASE" in "$ROOT"/releases/*) ;; *) echo "Current release points outside releases." >&2; exit 1 ;; esac
+          echo "CURRENT_RELEASE_LINK_METADATA:"
+          sudo -n ls -ld "$CURRENT" "$ROOT/releases"
+          if [[ ! -L "$CURRENT" ]]; then
+            echo "CURRENT_RELEASE_LINK=MISSING_OR_NOT_SYMLINK" >&2
+            exit 1
+          fi
+          RELEASE="$(sudo -n readlink -f "$CURRENT" || true)"
+          echo "CURRENT_RELEASE_TARGET=$RELEASE"
+          case "$RELEASE" in "$ROOT"/releases/*) ;; *) echo "Current release points outside releases or is broken." >&2; exit 1 ;; esac
+          for required in docker-compose.yml docker-compose.oracle.yml manifest.json; do
+            if ! sudo -n test -f "$RELEASE/$required"; then
+              echo "CURRENT_RELEASE_FILE_MISSING=$RELEASE/$required" >&2
+              exit 1
+            fi
+            echo "CURRENT_RELEASE_FILE_OK=$required"
+          done
           COMPOSE=(sudo -n docker compose --project-name anerp --project-directory "$RELEASE" --env-file "$ENV_FILE" --file "$RELEASE/docker-compose.yml" --file "$RELEASE/docker-compose.oracle.yml")
-          "${COMPOSE[@]}" config --quiet
+          if ! "${COMPOSE[@]}" config --quiet; then
+            echo "DOCKER_COMPOSE_CONFIG=FAILED" >&2
+            exit 1
+          fi
+          echo "DOCKER_COMPOSE_CONFIG=PASS"
           DB_ID="$("${COMPOSE[@]}" ps -q db)"
           REDIS_ID="$("${COMPOSE[@]}" ps -q redis)"
           [[ -n "$DB_ID" && -n "$REDIS_ID" ]]
