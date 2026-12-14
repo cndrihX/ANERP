@@ -208,6 +208,15 @@ jobs:
           incoming="$releases/.incoming-$release_id-$run_id.tar.gz"
           target="$releases/$release_id"
           [[ "$(id -un)" == "anerp-deploy" ]]
+          shared_env="$root/.env"
+          [[ -f "$shared_env" && ! -L "$shared_env" ]] || {
+            echo "Protected shared environment file is missing or is not a regular file." >&2
+            exit 1
+          }
+          [[ "$(stat -c '%U:%G:%a' "$shared_env")" == "root:root:600" ]] || {
+            echo "Shared environment file must remain root:root mode 600." >&2
+            exit 1
+          }
           [[ "$release_id" =~ ^[0-9a-f]{12}$ && "$commit" =~ ^[0-9a-f]{40}$ && "$expected_checksum" =~ ^[0-9a-f]{64}$ ]]
           [[ -f "$incoming" && -w "$releases" ]]
           if [[ -e "$target" ]]; then
@@ -228,14 +237,24 @@ jobs:
           if manifest.get("commit") != sys.argv[2]:
               raise SystemExit("Manifest commit does not match requested release.")
           PY
+          # Never copy credentials into release archives. Link every
+          # immutable release to the protected root-owned shared environment.
+          [[ ! -e "$staging/.env" && ! -L "$staging/.env" ]] || {
+            echo "Release archive contains an unexpected .env path." >&2
+            exit 1
+          }
+          ln -s "$shared_env" "$staging/.env"
           mv "$staging" "$target"
+          echo "RELEASE_ENV_LINK=$target/.env"
+          echo "SHARED_ENV_TARGET=$shared_env"
+          echo "SHARED_ENV_PERMISSIONS=ROOT_600"
           echo "RELEASE_INSTALLED=$release_id"
           echo "RELEASE_COMMIT=$commit"
           echo "RELEASE_SHA256=$expected_checksum"
           echo "RELEASE_PATH=$target"
           echo "ACTIVATION=NOT_CHANGED"
           REMOTE
-          echo "Release transferred, checksum verified and installed. No activation or service changes performed."
+          echo "Release transferred, checksum verified, protected shared environment linked, and installed. No activation or service changes performed."
 
   control:
     if: inputs.operation == 'activate' || inputs.operation == 'rollback'
