@@ -19,10 +19,10 @@ jobs:
       - name: Validate administrator SSH secrets
         shell: bash
         env:
-          HOST: \${{ secrets.ORACLE_SSH_HOST }}
-          USER: \${{ secrets.ORACLE_SSH_USER }}
-          PRIVATE_KEY: \${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
-          KNOWN_HOSTS: \${{ secrets.ORACLE_SSH_KNOWN_HOSTS }}
+          HOST: ${{ secrets.ORACLE_SSH_HOST }}
+          USER: ${{ secrets.ORACLE_SSH_USER }}
+          PRIVATE_KEY: ${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.ORACLE_SSH_KNOWN_HOSTS }}
         run: |
           set -euo pipefail
           [[ -n "$HOST" && -n "$USER" && -n "$PRIVATE_KEY" && -n "$KNOWN_HOSTS" ]] || exit 1
@@ -32,9 +32,9 @@ jobs:
       - name: Configure pinned SSH identity
         shell: bash
         env:
-          HOST: \${{ secrets.ORACLE_SSH_HOST }}
-          PRIVATE_KEY: \${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
-          KNOWN_HOSTS: \${{ secrets.ORACLE_SSH_KNOWN_HOSTS }}
+          HOST: ${{ secrets.ORACLE_SSH_HOST }}
+          PRIVATE_KEY: ${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.ORACLE_SSH_KNOWN_HOSTS }}
         run: |
           set -euo pipefail
           install -m 700 -d "$HOME/.ssh"
@@ -49,8 +49,8 @@ jobs:
       - name: Run independent read-only host acceptance checks
         shell: bash
         env:
-          HOST: \${{ secrets.ORACLE_SSH_HOST }}
-          USER: \${{ secrets.ORACLE_SSH_USER }}
+          HOST: ${{ secrets.ORACLE_SSH_HOST }}
+          USER: ${{ secrets.ORACLE_SSH_USER }}
         run: |
           set -euo pipefail
           ssh -i "$HOME/.ssh/oracle_admin_key" -p 22 \
@@ -80,20 +80,20 @@ jobs:
             [[ "$scope" == permanent ]] && flag=(--permanent)
             ssh_service=no
             ssh_port=no
-            firewall-cmd "\${flag[@]}" --zone=public --query-service=ssh >/dev/null 2>&1 && ssh_service=yes
-            firewall-cmd "\${flag[@]}" --zone=public --query-port=22/tcp >/dev/null 2>&1 && ssh_port=yes
-            echo "SSH_FIREWALL_\${scope^^}=service:$ssh_service port22:$ssh_port"
-            if [[ "$ssh_service" == yes || "$ssh_port" == yes ]]; then pass "SSH_FIREWALL_\${scope^^}"; else fail "SSH_FIREWALL_\${scope^^}"; fi
+            firewall-cmd "${flag[@]}" --zone=public --query-service=ssh >/dev/null 2>&1 && ssh_service=yes
+            firewall-cmd "${flag[@]}" --zone=public --query-port=22/tcp >/dev/null 2>&1 && ssh_port=yes
+            echo "SSH_FIREWALL_${scope^^}=service:$ssh_service port22:$ssh_port"
+            if [[ "$ssh_service" == yes || "$ssh_port" == yes ]]; then pass "SSH_FIREWALL_${scope^^}"; else fail "SSH_FIREWALL_${scope^^}"; fi
 
             for item in "http:80/tcp" "https:443/tcp"; do
-              service="\${item%%:*}"
-              port="\${item#*:}"
+              service="${item%%:*}"
+              port="${item#*:}"
               service_open=no
               port_open=no
-              firewall-cmd "\${flag[@]}" --zone=public --query-service="$service" >/dev/null 2>&1 && service_open=yes
-              firewall-cmd "\${flag[@]}" --zone=public --query-port="$port" >/dev/null 2>&1 && port_open=yes
-              echo "PUBLIC_\${service^^}_\${scope^^}=service:$service_open port:$port_open"
-              if [[ "$service_open" == no && "$port_open" == no ]]; then pass "PUBLIC_\${service^^}_\${scope^^}_CLOSED"; else fail "PUBLIC_\${service^^}_\${scope^^}_CLOSED"; fi
+              firewall-cmd "${flag[@]}" --zone=public --query-service="$service" >/dev/null 2>&1 && service_open=yes
+              firewall-cmd "${flag[@]}" --zone=public --query-port="$port" >/dev/null 2>&1 && port_open=yes
+              echo "PUBLIC_${service^^}_${scope^^}=service:$service_open port:$port_open"
+              if [[ "$service_open" == no && "$port_open" == no ]]; then pass "PUBLIC_${service^^}_${scope^^}_CLOSED"; else fail "PUBLIC_${service^^}_${scope^^}_CLOSED"; fi
             done
           done
 
@@ -112,7 +112,7 @@ jobs:
             systemctl is-active --quiet "$unit" && active=active || active=inactive
             systemctl is-enabled --quiet "$unit" && enabled=enabled || enabled="$(systemctl is-enabled "$unit" 2>/dev/null || echo disabled)"
             echo "$unit active=$active enabled=$enabled"
-            [[ "$active" == active && "$enabled" == enabled ]] && pass "\${unit//./_}_PRESERVED" || fail "\${unit//./_}_PRESERVED"
+            [[ "$active" == active && "$enabled" == enabled ]] && pass "${unit//./_}_PRESERVED" || fail "${unit//./_}_PRESERVED"
           done
 
           selinux="$(getenforce 2>/dev/null || echo unavailable)"
