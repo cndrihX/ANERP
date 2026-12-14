@@ -16,6 +16,12 @@ ANERP_LICENSE_KEY_ID=anerp-license-staging-v1
 
 The OVA image build copies the public key to `/var/www/html/config/anerp-license-staging-public-key.pem`. The private key is never committed or returned by an endpoint. It is generated inside the designated Web Preview build, encrypted with the Preview-only AES-256-GCM licence-encryption key, and persisted in the isolated staging Neon database. The Preview runtime decrypts it only in memory for entitlement signing.
 
+## Protected Preview issuer access
+
+The Preview branch keeps Vercel Authentication enabled. Do not disable Deployment Protection to make the OVA connect.
+
+Create a project **Protection Bypass for Automation** secret in Vercel for the ANERP-WEB project, then place it only in the Oracle host's root-owned `/opt/anerp/.env` as `ANERP_LICENSE_PROTECTION_BYPASS_SECRET`. The OVA adds the `x-vercel-protection-bypass` request header only when `ANERP_LICENSE_KEY_ID=anerp-license-staging-v1`. It fails closed if the staging secret is missing or malformed and never sends the header to the production issuer. Never put the secret in Git, deployment manifests, a workflow input, or a client-side setting. Rebuild/redeploy the protected Preview if Vercel requires its automation bypass secret to be regenerated, and keep the bypass credential scoped to the staging OVA only.
+
 ## Public-key fingerprint
 
 Fingerprint algorithm: SHA-256 over DER-encoded SubjectPublicKeyInfo (SPKI).
