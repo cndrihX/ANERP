@@ -21,14 +21,14 @@ Never commit the private key, paste it into chat, or store it in a normal reposi
 
 A `known_hosts` entry is required; the workflow deliberately uses `StrictHostKeyChecking=yes` and does not trust a key discovered during the workflow run.
 
-From a trusted terminal, collect the Ed25519 host key:
+From a trusted terminal, collect the ECDSA host key:
 
 ```bash
-ssh-keyscan -t ed25519 -H 137.23.26.15 > oracle_known_hosts
+ssh-keyscan -t ecdsa -H 137.23.26.15 > oracle_known_hosts
 ssh-keygen -lf oracle_known_hosts -E sha256
 ```
 
-Before saving the file contents as `ORACLE_SSH_KNOWN_HOSTS`, verify the displayed SHA256 fingerprint against the instance's actual `/etc/ssh/ssh_host_ed25519_key.pub` fingerprint using a trusted OCI console/serial-console session or another already-authenticated administration path. `ssh-keyscan` by itself is not an authenticated verification method. If the instance public IP changes, repeat the pinning and update the secret.
+Before saving the file contents as `ORACLE_SSH_KNOWN_HOSTS`, verify the displayed SHA256 fingerprint against the instance's actual `/etc/ssh/ssh_host_ecdsa_key.pub` fingerprint using a trusted OCI console/serial-console session or another already-authenticated administration path. `ssh-keyscan` by itself is not an authenticated verification method. If the instance public IP changes, repeat the pinning and update the secret.
 
 ## Run the check
 
