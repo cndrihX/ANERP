@@ -25,6 +25,7 @@ tar -czf "$PACKAGE/redis-data.tar.gz" -C "$TMP_ROOT/redis" .
 tar -czf "$PACKAGE/source-code.tar.gz" -C "$TMP_ROOT/source" .
 printf 'APP_KEY=encrypted-in-real-package\n' > "$PACKAGE/deployment.env"
 printf 'services: {}\n' > "$PACKAGE/docker-compose.yml"
+printf 'volumes: {}\n' > "$PACKAGE/docker-compose.oracle.yml"
 printf 'created_at_utc=2026-12-11T00:00:00Z\n' > "$PACKAGE/release.txt"
 (
   cd "$PACKAGE"

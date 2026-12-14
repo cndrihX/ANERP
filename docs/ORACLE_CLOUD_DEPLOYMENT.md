@@ -79,3 +79,102 @@ services, run migrations or provision licences.
 - `.github/workflows/oracle-database-storage-audit.yml`: read-only service, database, bind-mount and volume inventory.
 
 Passing a preflight is not application acceptance or recovery evidence.
+
+
+## Replacement VM off-host backup — remaining setup gate
+
+The replacement VM has a verified PostgreSQL-only boot-volume backup. That is
+not an independent recovery copy. The encrypted whole-appliance backup is prepared
+but intentionally remains disabled until a separate Oracle Block Volume is mounted
+and an age public recipient is configured.
+
+### 1. Attach a dedicated Oracle Block Volume
+
+Create a new Block Volume in the same availability domain as the replacement VM.
+Attach it to the replacement instance with Read/Write access. For this VM, choose
+Paravirtualized / Recommended when available; OCI connects a paravirtualized
+attachment automatically, while iSCSI requires an explicit connection step. See
+the official [OCI attachment guide](https://docs.oracle.com/en-us/iaas/Content/Block/Tasks/attach-compute-volume-attachment.htm)
+and [connection guide](https://docs.oracle.com/en-us/iaas/Content/Block/Tasks/connectingtoavolume.htm).
+
+After attaching, inspect the device before formatting anything:
+
+    lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINTS,MODEL
+    sudo blkid
+    sudo wipefs -n /dev/<confirmed-new-device>
+
+Do not run mkfs on a guessed device. Verify that the selected device is the new,
+empty backup volume and contains no filesystem/data you need. Once verified,
+create an XFS filesystem, mount it at /mnt/anerp-backups, and retrieve its UUID
+with blkid. Persist the mount by UUID—not a volatile /dev/sdX name. OCI documents
+the _netdev,nofail options for Linux volume mounts; a traditional fstab entry has
+this form:
+
+    UUID=<confirmed-volume-uuid> /mnt/anerp-backups xfs defaults,_netdev,nofail 0 2
+
+Then run sudo mount -a and verify:
+
+    findmnt -T /mnt/anerp-backups
+    df -hT /mnt/anerp-backups
+
+See [OCI's fstab guidance](https://docs.oracle.com/en-us/iaas/Content/Block/References/fstaboptions.htm).
+The backup preflight refuses to accept a directory that resolves to the root
+filesystem. The backup volume is used only for encrypted packages, not as the
+live PostgreSQL data directory.
+
+### 2. Generate the age recovery identity off the VM
+
+On a trusted administration workstation, generate an age identity and retain the
+private file in an offline or separately protected recovery vault:
+
+    age-keygen -o "$HOME/anerp-backup-identity.txt"
+
+The command prints a public recipient line beginning with age1. Copy only the
+public recipient to the Oracle VM. Never copy the private identity file to the VM,
+GitHub Secrets, this repository, or the backup volume.
+
+On the VM create /etc/anerp/backup.env with root-only permissions and these
+plain KEY=value settings:
+
+    ANERP_BACKUP_DESTINATION=/mnt/anerp-backups
+    ANERP_BACKUP_AGE_RECIPIENT=age1<your-public-recipient>
+    ANERP_BACKUP_KEEP_DAYS=30
+    ANERP_BACKUP_ARCHIVE_CONTAINER_PATH=/var/anerp-account-archives
+
+Install the age command on Rocky Linux and protect the file:
+
+    sudo install -d -o root -g root -m 0700 /etc/anerp
+    sudo chown root:root /etc/anerp/backup.env
+    sudo chmod 0600 /etc/anerp/backup.env
+
+The off-host preflight checks the mounted filesystem, recipient validity,
+configuration-file permissions, live app/database/Redis health and Compose
+configuration. It does not print the recipient, read a private key, or enable a
+timer. It refuses to proceed while the app services are still stopped.
+
+### 3. Preflight and enable the encrypted backup
+
+Open the [Oracle off-host backup workflow](https://github.com/cndrihX/ANERP/actions/workflows/oracle-offhost-backup-setup.yml).
+Run it first with Install and run = false to perform the remote preflight. Only
+after that passes, run again with Install and run = true to install the systemd
+service/timer and create the first encrypted backup. The initial package must
+pass its SHA-256 verification before the workflow reports success.
+
+The timer is set to 15:00 UTC (01:00 Papua New Guinea time), after the application's
+00:00 PNG database backup schedule. The timer and service use /opt/anerp/current,
+so release symlink changes do not leave the unit pointing at an obsolete release
+directory.
+
+### 4. Perform an isolated recovery verification
+
+On a trusted recovery workstation or a separate disposable Linux VM, use
+deploy/restore-appliance-backup.sh against the encrypted package and the offline
+age private identity. The verifier checks the package checksum, decrypts into a
+private temporary directory, verifies each component, and restores PostgreSQL
+inside a disposable container with --network none. It never overwrites the live
+replacement VM database. Preserve the verification report and record the backup
+timestamp, checksum, restore duration and validation result.
+
+A passing archive checksum alone is not a recovery test. Do not cut over or
+terminate the old VM until the encrypted off-host package has passed isolated
+restore verification and business-data checks.

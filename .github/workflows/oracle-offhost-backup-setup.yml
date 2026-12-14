@@ -1,0 +1,64 @@
+name: Oracle off-host backup preflight and setup
+
+on:
+  workflow_dispatch:
+    inputs:
+      install_and_run:
+        description: "Install and enable the backup timer, then create and verify the first encrypted backup"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: oracle-offhost-backup-setup
+  cancel-in-progress: false
+
+jobs:
+  backup-setup:
+    name: Validate external backup prerequisites
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Configure pinned administrator SSH identity
+        shell: bash
+        env:
+          HOST: \${{ secrets.ORACLE_SSH_HOST }}
+          USER: \${{ secrets.ORACLE_SSH_USER }}
+          PRIVATE_KEY: \${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: \${{ secrets.ORACLE_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          [[ "$HOST" =~ ^[A-Za-z0-9.-]+$ && "$USER" == rocky ]]
+          [[ -n "$PRIVATE_KEY" && -n "$KNOWN_HOSTS" ]]
+          install -m 700 -d "$HOME/.ssh"
+          printf '%s\n' "$PRIVATE_KEY" | tr -d '\r' > "$HOME/.ssh/oracle_admin_key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/oracle_admin_key" "$HOME/.ssh/known_hosts"
+          ssh-keygen -y -f "$HOME/.ssh/oracle_admin_key" >/dev/null
+          ssh-keygen -F "$HOST" -f "$HOME/.ssh/known_hosts" >/dev/null
+
+      - name: Run read-only preflight or explicitly approved installation
+        shell: bash
+        env:
+          HOST: \${{ secrets.ORACLE_SSH_HOST }}
+          USER: \${{ secrets.ORACLE_SSH_USER }}
+          INSTALL_AND_RUN: \${{ inputs.install_and_run }}
+        run: |
+          set -euo pipefail
+          trap 'rm -f "$HOME/.ssh/oracle_admin_key"' EXIT
+          ssh -i "$HOME/.ssh/oracle_admin_key" -p 22 \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=20 \
+            "$USER@$HOST" "sudo -n bash -s -- '$INSTALL_AND_RUN'" <<'REMOTE'
+          set -Eeuo pipefail
+          install_and_run="$1"
+          if [[ "$install_and_run" == "true" ]]; then
+            bash /opt/anerp/current/deploy/install-offhost-backup.sh
+          else
+            bash /opt/anerp/current/deploy/offhost-backup-preflight.sh
+          fi
+          REMOTE

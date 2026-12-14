@@ -25,6 +25,9 @@ jobs:
           bash -n deploy/oracle-prepare-runtime.sh
           bash -n deploy/oracle-postgres-backup.sh
           bash -n deploy/tests/oracle-runtime-config-smoke.sh
+          bash deploy/tests/offhost-backup-config-smoke.sh
+          bash deploy/tests/appliance-backup-smoke.sh
+          bash deploy/tests/appliance-restore-smoke.sh
       - name: PHP syntax check
         run: |
           docker run --rm -v "$PWD":/workspace -w /workspace php:8.4-cli sh -lc 'find app routes database -name "*.php" -print0 | xargs -0 -n1 php -l'

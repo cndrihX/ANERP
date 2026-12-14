@@ -15,6 +15,8 @@ mkdir -p "$PROJECT/deploy" "$PROJECT/config" "$MOCK_BIN" "$STORAGE_FIXTURE/app/p
 cp "$SOURCE_ROOT/deploy/backup-appliance.sh" "$PROJECT/deploy/backup-appliance.sh"
 printf 'APP_KEY=base64:ci-only-placeholder\nDB_PASSWORD=ci-only-password\n' > "$PROJECT/.env"
 printf 'services: {}\n' > "$PROJECT/docker-compose.yml"
+printf 'volumes: {}\n' > "$PROJECT/docker-compose.oracle.yml"
+printf '{"repository":"cndrihX/ANERP","commit":"0123456789abcdef0123456789abcdef01234567"}\n' > "$PROJECT/manifest.json"
 printf 'public-key-test-only\n' > "$PROJECT/config/anerp-license-public-key.pem"
 printf 'uploaded QA document\n' > "$STORAGE_FIXTURE/app/public/qa-document.txt"
 printf 'redis snapshot fixture\n' > "$REDIS_FIXTURE/dump.rdb"
@@ -90,6 +92,17 @@ grep -q '^storage.tar.gz$' "$TMP_ROOT/archive-contents.txt"
 grep -q '^account-archives.tar.gz$' "$TMP_ROOT/archive-contents.txt"
 grep -q '^redis-data.tar.gz$' "$TMP_ROOT/archive-contents.txt"
 grep -q '^source-code.tar.gz$' "$TMP_ROOT/archive-contents.txt"
-grep -q '^deployment.env$' "$TMP_ROOT/archive-contents.txt"
+grep -q '^deployment.env
+grep -q '^SHA256SUMS$' "$TMP_ROOT/archive-contents.txt"
+echo "Appliance backup packaging smoke test passed (mock Docker and age; no real encryption or external transfer)."
+ "$TMP_ROOT/archive-contents.txt"
+grep -q '^docker-compose.oracle.yml
+grep -q '^SHA256SUMS$' "$TMP_ROOT/archive-contents.txt"
+echo "Appliance backup packaging smoke test passed (mock Docker and age; no real encryption or external transfer)."
+ "$TMP_ROOT/archive-contents.txt"
+tar -xOzf "$BACKUP" release.txt | grep -q '^git_commit=0123456789abcdef0123456789abcdef01234567
+grep -q '^SHA256SUMS$' "$TMP_ROOT/archive-contents.txt"
+echo "Appliance backup packaging smoke test passed (mock Docker and age; no real encryption or external transfer)."
+
 grep -q '^SHA256SUMS$' "$TMP_ROOT/archive-contents.txt"
 echo "Appliance backup packaging smoke test passed (mock Docker and age; no real encryption or external transfer)."

@@ -13,6 +13,10 @@ done
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$PROJECT_DIR"
 [[ -s "$PROJECT_DIR/.env" ]] || { echo "The OVA .env file is missing or empty." >&2; exit 1; }
+[[ -s "$PROJECT_DIR/docker-compose.oracle.yml" ]] || {
+  echo "The Oracle Compose overlay is missing; refusing an incomplete recovery package." >&2
+  exit 1
+}
 
 DESTINATION="$(mkdir -p "$ANERP_BACKUP_DESTINATION" && realpath "$ANERP_BACKUP_DESTINATION")"
 [[ -d "$DESTINATION" && ! -L "$ANERP_BACKUP_DESTINATION" && -w "$DESTINATION" ]] || {
@@ -91,8 +95,9 @@ docker compose exec -T redis tar -czf - -C /data . > "$WORK_DIR/redis-data.tar.g
 
 install -m 0600 "$PROJECT_DIR/.env" "$WORK_DIR/deployment.env"
 install -m 0600 "$PROJECT_DIR/docker-compose.yml" "$WORK_DIR/docker-compose.yml"
+install -m 0600 "$PROJECT_DIR/docker-compose.oracle.yml" "$WORK_DIR/docker-compose.oracle.yml"
 SOURCE_PATHS=()
-for relative in app artisan bootstrap config database deploy public resources routes tests composer.json composer.lock docker-compose.yml README.md; do
+for relative in app artisan bootstrap config database deploy public resources routes tests composer.json composer.lock docker-compose.yml docker-compose.oracle.yml .env.example manifest.json README.md; do
   [[ -e "$PROJECT_DIR/$relative" ]] && SOURCE_PATHS+=("$relative")
 done
 if [[ "${#SOURCE_PATHS[@]}" -eq 0 ]]; then
@@ -100,12 +105,18 @@ if [[ "${#SOURCE_PATHS[@]}" -eq 0 ]]; then
   exit 5
 fi
 tar -czf "$WORK_DIR/source-code.tar.gz" -C "$PROJECT_DIR" "${SOURCE_PATHS[@]}"
-printf 'created_at_utc=%s\nhost=%s\ngit_commit=%s\n' "$STAMP" "$HOST" "$(git -C "$PROJECT_DIR" rev-parse HEAD 2>/dev/null || echo unknown)" > "$WORK_DIR/release.txt"
+GIT_COMMIT="$(git -C "$PROJECT_DIR" rev-parse HEAD 2>/dev/null || true)"
+if [[ -s "$PROJECT_DIR/manifest.json" ]]; then
+  RELEASE_COMMIT="$(sed -n 's/.*"commit"[[:space:]]*:[[:space:]]*"\([0-9a-f]\{40\}\)".*/\1/p' "$PROJECT_DIR/manifest.json" | head -n1)"
+  [[ -z "$RELEASE_COMMIT" ]] || GIT_COMMIT="$RELEASE_COMMIT"
+fi
+GIT_COMMIT="${GIT_COMMIT:-unknown}"
+printf 'created_at_utc=%s\nhost=%s\ngit_commit=%s\n' "$STAMP" "$HOST" "$GIT_COMMIT" > "$WORK_DIR/release.txt"
 (
   cd "$WORK_DIR"
   sha256sum postgres.dump storage.tar.gz account-archives.tar.gz redis-data.tar.gz source-code.tar.gz deployment.env docker-compose.yml release.txt > SHA256SUMS
 )
-tar -czf "$WORK_DIR/$BASENAME.tar.gz" -C "$WORK_DIR" postgres.dump storage.tar.gz account-archives.tar.gz redis-data.tar.gz source-code.tar.gz deployment.env docker-compose.yml release.txt SHA256SUMS
+tar -czf "$WORK_DIR/$BASENAME.tar.gz" -C "$WORK_DIR" postgres.dump storage.tar.gz account-archives.tar.gz redis-data.tar.gz source-code.tar.gz deployment.env docker-compose.yml docker-compose.oracle.yml release.txt SHA256SUMS
 tar -tzf "$WORK_DIR/$BASENAME.tar.gz" >/dev/null
 
 echo "Encrypting backup with the configured age recipient..."

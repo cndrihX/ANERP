@@ -45,7 +45,7 @@ age -d -i "$IDENTITY" -o "$WORK_DIR/appliance.tar.gz" "$BACKUP"
 tar -tzf "$WORK_DIR/appliance.tar.gz" >/dev/null
 tar -xzf "$WORK_DIR/appliance.tar.gz" -C "$WORK_DIR"
 cd "$WORK_DIR"
-[[ -s postgres.dump && -s storage.tar.gz && -s account-archives.tar.gz && -s redis-data.tar.gz && -s source-code.tar.gz && -s deployment.env && -s docker-compose.yml && -s SHA256SUMS ]] || {
+[[ -s postgres.dump && -s storage.tar.gz && -s account-archives.tar.gz && -s redis-data.tar.gz && -s source-code.tar.gz && -s deployment.env && -s docker-compose.yml && -s docker-compose.oracle.yml && -s SHA256SUMS ]] || {
   echo "The package is missing one or more required appliance backup components." >&2
   exit 4
 }
