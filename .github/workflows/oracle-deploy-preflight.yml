@@ -1,0 +1,88 @@
+name: Oracle deployment account preflight
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: oracle-deploy-preflight
+  cancel-in-progress: false
+
+jobs:
+  deploy-account-preflight:
+    name: Verify restricted deployment SSH account
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require deployment secrets
+        shell: bash
+        env:
+          HOST: ${{ secrets.ANERP_DEPLOY_HOST }}
+          USER: ${{ secrets.ANERP_DEPLOY_USER }}
+          PRIVATE_KEY: ${{ secrets.ANERP_DEPLOY_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.ANERP_DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          missing=()
+          [[ -n "$HOST" ]] || missing+=(ANERP_DEPLOY_HOST)
+          [[ -n "$USER" ]] || missing+=(ANERP_DEPLOY_USER)
+          [[ -n "$PRIVATE_KEY" ]] || missing+=(ANERP_DEPLOY_PRIVATE_KEY)
+          [[ -n "$KNOWN_HOSTS" ]] || missing+=(ANERP_DEPLOY_KNOWN_HOSTS)
+          if (( ${#missing[@]} )); then
+            printf 'Missing repository Actions secrets: %s\n' "${missing[*]}" >&2
+            exit 1
+          fi
+          [[ "$HOST" =~ ^[A-Za-z0-9.-]+$ ]] || { echo "Invalid deployment host format." >&2; exit 1; }
+          [[ "$USER" == "anerp-deploy" ]] || { echo "Deployment user must be anerp-deploy." >&2; exit 1; }
+
+      - name: Configure temporary SSH identity and pinned host key
+        shell: bash
+        env:
+          HOST: ${{ secrets.ANERP_DEPLOY_HOST }}
+          PRIVATE_KEY: ${{ secrets.ANERP_DEPLOY_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.ANERP_DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          install -m 700 -d "$HOME/.ssh"
+          printf '%s\n' "$PRIVATE_KEY" | tr -d '\r' > "$HOME/.ssh/anerp_deploy_key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/anerp_deploy_key" "$HOME/.ssh/known_hosts"
+          ssh-keygen -y -f "$HOME/.ssh/anerp_deploy_key" >/dev/null
+          ssh-keygen -F "$HOST" -f "$HOME/.ssh/known_hosts" >/dev/null || {
+            echo "Pinned known_hosts entry does not match ANERP_DEPLOY_HOST." >&2
+            exit 1
+          }
+
+      - name: Verify restricted SSH identity and release-directory write access
+        shell: bash
+        env:
+          HOST: ${{ secrets.ANERP_DEPLOY_HOST }}
+          USER: ${{ secrets.ANERP_DEPLOY_USER }}
+        run: |
+          set -euo pipefail
+          trap 'rm -f "$HOME/.ssh/anerp_deploy_key"' EXIT
+          ssh \
+            -i "$HOME/.ssh/anerp_deploy_key" \
+            -p 22 \
+            -o BatchMode=yes \
+            -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes \
+            -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+            -o ConnectTimeout=20 \
+            "$USER@$HOST" \
+            'set -eu
+             test "$(id -un)" = "anerp-deploy"
+             test -d /opt/anerp/releases
+             test -w /opt/anerp/releases
+             probe="$(mktemp /opt/anerp/releases/.gha-preflight.XXXXXX)"
+             rm -f "$probe"
+             echo "DEPLOY_USER=$(id -un)"
+             echo "DEPLOY_UID=$(id -u)"
+             echo "RELEASE_DIRECTORY_WRITABLE=YES"
+             echo "HOSTNAME=$(hostname)"
+             echo "MEMORY="; free -h
+             echo "ROOT_FILESYSTEM="; df -h /'
+          echo "Deployment-account preflight passed. No application files or services were changed."
