@@ -121,6 +121,7 @@ final class LicenseOfflineGraceTest extends TestCase
     public function test_staging_issuer_fails_closed_when_the_bypass_secret_is_missing(): void
     {
         Config::set('anerp.license_key_id', 'anerp-license-staging-v1');
+        Config::set('anerp.license_url', 'https://anerp-web-git-feat-sandbox-session-lifecycle-casndrih.vercel.app');
         Config::set('anerp.license_protection_bypass_secret', '');
 
         try {
