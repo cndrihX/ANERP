@@ -74,6 +74,7 @@ jobs:
             -o BatchMode=yes \
             -o IdentitiesOnly=yes \
             -o StrictHostKeyChecking=yes \
+            -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \
             -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
             -o ConnectTimeout=20 \
             "$ORACLE_SSH_USER@$ORACLE_SSH_HOST" \
