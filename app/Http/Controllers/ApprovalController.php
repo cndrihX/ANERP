@@ -64,14 +64,14 @@ final class ApprovalController extends Controller
         if ($stageRoles !== []) {
             $requiredRole = $stageRoles[$stageIndex] ?? null;
             return is_string($requiredRole)
-                && $role === $requiredRole
+                && CompanyAuthorizer::hasRole($request, $requiredRole)
                 && CompanyAuthorizer::hasPermission($request, 'approval.manage.' . $row->module_key);
         }
 
         if (in_array($role, ['owner', 'admin'], true)) return true;
 
         $allowedRoles = $this->jsonArray($row->approver_role_codes);
-        return in_array($role, $allowedRoles, true)
+        return CompanyAuthorizer::hasAnyRole($request, $allowedRoles)
             && CompanyAuthorizer::hasPermission($request, 'approval.manage.' . $row->module_key);
     }
 
@@ -83,7 +83,7 @@ final class ApprovalController extends Controller
         if (in_array($role, ['owner', 'admin'], true)) return true;
 
         $stageRoles = $this->jsonArray($row->approval_stage_role_codes ?? null);
-        return ($stageRoles !== [] && in_array($role, $stageRoles, true)
+        return ($stageRoles !== [] && CompanyAuthorizer::hasAnyRole($request, $stageRoles)
                 && CompanyAuthorizer::hasPermission($request, 'approval.manage.' . $row->module_key))
             || $this->canReview($request, $row);
     }

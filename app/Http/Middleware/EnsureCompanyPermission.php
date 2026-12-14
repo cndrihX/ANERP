@@ -60,7 +60,7 @@ class EnsureCompanyPermission
         // matrix. Keep separate business permissions for approval/posting,
         // leave decisions, reconciliation and other controlled workflow actions.
         $crudScope = CompanyModuleCatalog::moduleScopeForPath($path);
-        $controlledOperation = preg_match('~/(approve|post|finalise|finalize|authorise|authorize|decision|reject|reverse|void|cancel|reconcile|refund|verify|activate|revoke|dispatch|fulfill|fulfil|receive|submit|match|run|rotate-endpoint|certify)(/|$)~i', $path) === 1;
+        $controlledOperation = preg_match('~/(approve|post|finalise|finalize|authorise|authorize|decision|reject|reverse|void|cancel|reconcile|refund|verify|activate|revoke|dispatch|fulfill|fulfil|receive|transfer|transfers|submit|match|run|rotate-endpoint|certify)(/|$)~i', $path) === 1;
         if ($crudScope && !$controlledOperation && !str_contains($path, '/leave')) {
             return null;
         }
@@ -177,7 +177,17 @@ class EnsureCompanyPermission
         // permission in their controller. Do not pre-empt that tenant-safe
         // lookup with a generic CRUD denial (which would leak existence via
         // inconsistent 403/404 responses).
-        if (in_array($routeName, ['finance.journals.post', 'payroll.approve'], true)) {
+        if (in_array($routeName, [
+            'finance.journals.post',
+            'payroll.approve',
+            'inventory.movements.transfer',
+            'inventory.transfers.dispatch',
+            'inventory.transfers.receive',
+            'inventory.replenishment.transfer',
+        ], true)) {
+            // Warehouse transfer lifecycle actions are governed by the
+            // dedicated inventory.transfer grant and their controller-level
+            // company/branch checks; do not require a second generic CRUD grant.
             return $next($request);
         }
 

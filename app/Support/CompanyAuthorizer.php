@@ -92,6 +92,49 @@ class CompanyAuthorizer
         );
     }
 
+    /**
+     * All effective role codes for this company membership. The legacy pivot
+     * role_code is always included as a compatibility fallback and primary
+     * security role.
+     *
+     * @return list<string>
+     */
+    public static function activeRoleCodes(Request $request): array
+    {
+        $companyId = self::activeCompanyId($request);
+        $membership = $request->user()->companies()
+            ->where('companies.id', $companyId)
+            ->wherePivot('is_active', true)
+            ->first();
+        abort_unless($membership, 403, 'Active company membership is required.');
+
+        $fallback = (string) ($membership->pivot->role_code ?? '');
+        $codes = app(\App\Services\CompanyUserRoleService::class)
+            ->roleCodes(
+                $companyId,
+                (int) $request->user()->id,
+                $fallback,
+                $membership->pivot->branch_id === null ? null : (int) $membership->pivot->branch_id
+            );
+
+        // Owner/Admin elevation is only available through the legacy primary
+        // role. A secondary assignment can never grant global administration.
+        return array_values(array_filter($codes, static fn (string $code): bool =>
+            !in_array($code, ['owner', 'admin'], true) || $code === $fallback
+        ));
+    }
+
+    public static function hasRole(Request $request, string $roleCode): bool
+    {
+        return in_array($roleCode, self::activeRoleCodes($request), true);
+    }
+
+    /** @param list<string> $roleCodes */
+    public static function hasAnyRole(Request $request, array $roleCodes): bool
+    {
+        return array_intersect(self::activeRoleCodes($request), $roleCodes) !== [];
+    }
+
     public static function hasPermission(Request $request, string $permission): bool
     {
         $user = $request->user();
@@ -113,6 +156,9 @@ class CompanyAuthorizer
             return true;
         }
 
+        $roleCodes = self::activeRoleCodes($request);
+        $rolePermissions = CompanyRoleService::effectivePermissionsForRoles($companyId, $roleCodes);
+
         $override = DB::table('company_user_permissions')
             ->where('company_id', $companyId)
             ->where('user_id', $user->id)
@@ -127,7 +173,7 @@ class CompanyAuthorizer
             return true;
         }
 
-        if (CompanyPermissionMap::allows($role, $permission, $companyId)) {
+        if (in_array('*', $rolePermissions, true) || in_array($permission, $rolePermissions, true)) {
             return true;
         }
 
@@ -136,7 +182,6 @@ class CompanyAuthorizer
         // controllers and links, so one role checkbox controls both checks.
         $readAlias = self::readPermissionAlias($permission);
         if ($readAlias !== null) {
-            $rolePermissions = CompanyRoleService::effectivePermissions($companyId, (string) $role);
             if (in_array('*', $rolePermissions, true) || in_array($readAlias, $rolePermissions, true)) {
                 return true;
             }
@@ -152,7 +197,7 @@ class CompanyAuthorizer
         $module = $moduleMap[$legacyModule] ?? $legacyModule;
         if (!in_array($module, ['inventory','procurement','finance','sales','hr','payroll','reports','merchandising'], true)) return false;
 
-        $permissions = CompanyRoleService::effectivePermissions($companyId, (string) $role);
+        $permissions = $rolePermissions;
         if (in_array('*', $permissions, true)) return true;
         $actions = match ($verb) {
             'view' => ['read'],

@@ -55,14 +55,6 @@ final class CompanyModuleCatalog
                 ],
             ],
             [
-                'key' => 'merchandising',
-                'name' => 'Merchandising',
-                'description' => 'Campaign planning, product assortments, promotional placement and controlled approvals.',
-                'submodules' => [
-                    ['key' => 'campaigns', 'name' => 'Campaigns & assortment plans', 'route' => 'merchandising.campaigns.index', 'view' => ['merchandising.view'], 'legacyView' => ['merchandising.view'], 'permissions' => ['merchandising.view', 'merchandising.create', 'merchandising.manage', 'merchandising.approve', 'approval.manage.merchandising']],
-                ],
-            ],
-            [
                 'key' => 'finance',
                 'name' => 'Finance & Accounting',
                 'description' => 'General ledger, accounts payable/receivable, banking and PNG tax workflows.',
@@ -209,6 +201,11 @@ final class CompanyModuleCatalog
             'company.organization-architecture.index',
             'company.organization-architecture.save',
             'company.organization-architecture.validate',
+            'company.organization-architecture.preview',
+            'company.organization-architecture.versions',
+            'company.organization-architecture.versions.diff',
+            'company.organization-architecture.versions.restore-preview',
+            'company.organization-architecture.versions.restore',
             'company.organization-architecture.publish',
             'company.governance.index',
             'company.governance.custom-fields.request',

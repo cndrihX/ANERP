@@ -61,6 +61,7 @@ use App\Http\Controllers\ImportAssessmentController;
 use App\Http\Controllers\SupplierCreditNoteController;
 use App\Http\Controllers\WarehouseController;
 use App\Http\Controllers\WarehouseBinController;
+use App\Http\Controllers\WarehouseReplenishmentController;
 use App\Http\Middleware\AuditCompanyActivity;
 use App\Http\Middleware\EnsureMfaVerified;
 use App\Http\Middleware\EnsureCompanyAccess;
@@ -129,7 +130,7 @@ Route::middleware(['auth', EnsureCompanyAccess::class, EnsureMfaVerified::class]
 
 Route::middleware(['auth', EnsureCompanyAccess::class, EnsureMfaVerified::class])->get('/help', [CompanyHelpController::class, 'index'])->name('help.index');
 
-Route::middleware(['auth', EnsureCompanyAccess::class, EnforceCompanySessionLimit::class, EnsureMfaVerified::class, EnsureLicenseActive::class, ApplyCompanyMailSettings::class, EnsureCompanyPermission::class, ApprovalWorkflowMiddleware::class, AuditCompanyActivity::class])->group(function () {
+Route::middleware(['auth', \App\Http\Middleware\CompanyRlsContext::class, EnsureCompanyAccess::class, EnforceCompanySessionLimit::class, EnsureMfaVerified::class, EnsureLicenseActive::class, ApplyCompanyMailSettings::class, EnsureCompanyPermission::class, ApprovalWorkflowMiddleware::class, AuditCompanyActivity::class])->group(function () {
     Route::get('/security/mfa', [MfaController::class, 'settings'])->name('mfa.settings');
     Route::post('/security/mfa/setup', [MfaController::class, 'setup'])->name('mfa.setup');
     Route::post('/security/mfa/confirm', [MfaController::class, 'confirm'])->name('mfa.confirm');
@@ -151,6 +152,11 @@ Route::middleware(['auth', EnsureCompanyAccess::class, EnforceCompanySessionLimi
     Route::get('/company/organization-architecture', [CompanyOrganizationArchitectureController::class, 'index'])->name('company.organization-architecture.index');
     Route::post('/company/organization-architecture/draft', [CompanyOrganizationArchitectureController::class, 'save'])->name('company.organization-architecture.save');
     Route::post('/company/organization-architecture/validate', [CompanyOrganizationArchitectureController::class, 'validateGraph'])->name('company.organization-architecture.validate');
+    Route::post('/company/organization-architecture/preview', [CompanyOrganizationArchitectureController::class, 'preview'])->name('company.organization-architecture.preview');
+    Route::get('/company/organization-architecture/versions', [CompanyOrganizationArchitectureController::class, 'versions'])->name('company.organization-architecture.versions');
+    Route::get('/company/organization-architecture/versions/{version}/diff', [CompanyOrganizationArchitectureController::class, 'versionDiff'])->whereNumber('version')->name('company.organization-architecture.versions.diff');
+    Route::get('/company/organization-architecture/versions/{version}/restore-preview', [CompanyOrganizationArchitectureController::class, 'previewRestore'])->whereNumber('version')->name('company.organization-architecture.versions.restore-preview');
+    Route::post('/company/organization-architecture/versions/{version}/restore', [CompanyOrganizationArchitectureController::class, 'restoreVersion'])->whereNumber('version')->name('company.organization-architecture.versions.restore');
     Route::post('/company/organization-architecture/publish', [CompanyOrganizationArchitectureController::class, 'publish'])->name('company.organization-architecture.publish');
     Route::post('/exports/bulk', [BulkExportController::class, 'export'])->name('exports.bulk');
     Route::get('/company/governance', [CompanyGovernanceController::class, 'index'])->name('company.governance.index');
@@ -228,6 +234,7 @@ Route::middleware(['auth', EnsureCompanyAccess::class, EnforceCompanySessionLimi
     Route::get('/inventory/replenishment', [WarehouseReplenishmentController::class, 'index'])->name('inventory.replenishment.index');
     Route::post('/inventory/replenishment/levels', [WarehouseReplenishmentController::class, 'saveLevel'])->name('inventory.replenishment.levels');
     Route::post('/inventory/replenishment/purchase-order', [WarehouseReplenishmentController::class, 'createPurchaseOrder'])->name('inventory.replenishment.purchase-order');
+    Route::post('/inventory/replenishment/transfer', [WarehouseReplenishmentController::class, 'createTransferFromReplenishment'])->name('inventory.replenishment.transfer');
     Route::get('/inventory/bins', [WarehouseBinController::class, 'index'])->name('inventory.bins.index');
     Route::get('/inventory/bins/balances.csv', [WarehouseBinController::class, 'exportBalances'])->name('inventory.bins.balances.export');
     Route::post('/inventory/bins', [WarehouseBinController::class, 'store'])->name('inventory.bins.store');

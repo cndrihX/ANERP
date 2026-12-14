@@ -19,7 +19,8 @@ final class MerchandisingCatalogRegistrationTest extends TestCase
         $this->assertNotNull($campaigns);
         $this->assertSame('merchandising.campaigns.index', $campaigns['route']);
         $this->assertTrue(Route::has('merchandising.campaigns.index'));
-        $this->assertContains('merchandising.view', $campaigns['view']);
+        $this->assertContains('crud.merchandising.campaigns.read', $campaigns['view']);
+        $this->assertContains('merchandising.view', $campaigns['legacyView']);
         $this->assertContains('merchandising.approve', $campaigns['permissions']);
         $this->assertContains('approval.manage.merchandising', $campaigns['permissions']);
     }

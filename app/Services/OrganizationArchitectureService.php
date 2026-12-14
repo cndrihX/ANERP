@@ -13,17 +13,118 @@ final class OrganizationArchitectureService
 
     public function load(int $companyId): array
     {
-        $row = DB::table('company_org_architectures')->where('company_id',$companyId)->first();
+        $row = DB::table('company_org_architectures')->where('company_id', $companyId)->first();
         if (!$row) {
             $graph = $this->starterGraph($companyId);
             DB::table('company_org_architectures')->insert([
-                'company_id'=>$companyId,'draft_graph'=>json_encode($graph,JSON_THROW_ON_ERROR),
-                'revision'=>1,'created_at'=>now(),'updated_at'=>now(),
+                'company_id' => $companyId,
+                'draft_graph' => json_encode($graph, JSON_THROW_ON_ERROR),
+                'revision' => 1,
+                'created_at' => now(),
+                'updated_at' => now(),
             ]);
-            return ['graph'=>$graph,'revision'=>1,'published_version_id'=>null];
+            return ['graph' => $graph, 'revision' => 1, 'published_version_id' => null];
         }
-        return ['graph'=>is_array($row->draft_graph) ? $row->draft_graph : (json_decode((string)$row->draft_graph,true) ?: []),
-            'revision'=>(int)$row->revision,'published_version_id'=>$row->published_version_id];
+
+        $graph = is_array($row->draft_graph)
+            ? $row->draft_graph
+            : (json_decode((string) $row->draft_graph, true) ?: []);
+        $graph = $this->upgradeLegacyGraph($companyId, $graph);
+        $revision = (int) $row->revision;
+        if ($graph !== (is_array($row->draft_graph) ? $row->draft_graph : (json_decode((string) $row->draft_graph, true) ?: []))) {
+            $revision++;
+            DB::table('company_org_architectures')->where('id', $row->id)->update([
+                'draft_graph' => json_encode($graph, JSON_THROW_ON_ERROR),
+                'revision' => $revision,
+                'updated_at' => now(),
+            ]);
+        }
+
+        return [
+            'graph' => $graph,
+            'revision' => $revision,
+            'published_version_id' => $row->published_version_id,
+        ];
+    }
+
+    private function upgradeLegacyGraph(int $companyId, array $graph): array
+    {
+        $graph['schema_version'] = (int) ($graph['schema_version'] ?? 1);
+        $graph['nodes'] = is_array($graph['nodes'] ?? null) ? $graph['nodes'] : [];
+        $graph['edges'] = is_array($graph['edges'] ?? null) ? $graph['edges'] : [];
+
+        $company = DB::table('companies')->where('id', $companyId)->first();
+        $root = null;
+        foreach ($graph['nodes'] as $node) {
+            if (($node['type'] ?? '') === 'company') {
+                $root = $node;
+                break;
+            }
+        }
+        if (!$root) {
+            $root = [
+                'id' => 'company-' . $companyId,
+                'type' => 'company',
+                'label' => $company?->name ?? 'Company',
+                'position' => ['x' => 520, 'y' => 55],
+                'data' => [],
+            ];
+            $graph['nodes'][] = $root;
+        }
+
+        $headquarters = null;
+        foreach ($graph['nodes'] as &$node) {
+            if (($node['type'] ?? '') === 'headquarters') {
+                $headquarters = $node;
+                break;
+            }
+            if (($node['type'] ?? '') === 'branch'
+                && strtoupper((string) ($node['data']['code'] ?? $node['code'] ?? '')) === 'HQ') {
+                $node['type'] = 'headquarters';
+                $headquarters = $node;
+                break;
+            }
+        }
+        unset($node);
+
+        if (!$headquarters) {
+            $usedCodes = [];
+            foreach ($graph['nodes'] as $node) {
+                $code = strtoupper((string) ($node['data']['code'] ?? $node['code'] ?? ''));
+                if ($code !== '') $usedCodes[] = $code;
+            }
+            $hqCode = in_array('HQ', $usedCodes, true) ? 'HEADQUARTERS' : 'HQ';
+            $headquarters = [
+                'id' => 'headquarters-' . $companyId,
+                'type' => 'headquarters',
+                'label' => 'Headquarters',
+                'position' => ['x' => 520, 'y' => 230],
+                'data' => ['code' => $hqCode, 'name' => 'Headquarters'],
+            ];
+            $graph['nodes'][] = $headquarters;
+        }
+
+        $rootId = (string) $root['id'];
+        $headquartersId = (string) $headquarters['id'];
+        $hasHeadquartersEdge = false;
+        foreach ($graph['edges'] as $edge) {
+            if (($edge['type'] ?? '') === 'CONTAINS'
+                && (string) ($edge['source'] ?? '') === $rootId
+                && (string) ($edge['target'] ?? '') === $headquartersId) {
+                $hasHeadquartersEdge = true;
+                break;
+            }
+        }
+        if (!$hasHeadquartersEdge) {
+            $graph['edges'][] = [
+                'id' => 'edge-' . $headquartersId,
+                'source' => $rootId,
+                'target' => $headquartersId,
+                'type' => 'CONTAINS',
+            ];
+        }
+
+        return $graph;
     }
 
     public function saveDraft(int $companyId, int $userId, int $revision, array $graph): array
@@ -43,15 +144,27 @@ final class OrganizationArchitectureService
         return $this->validator->validate($companyId,$graph);
     }
 
-    public function publish(int $companyId, int $userId, int $revision, array $graph): array
+    public function preview(int $companyId, array $graph): array
+    {
+        $validation = $this->validator->validate($companyId, $graph);
+        $plan = app(\App\Domain\Organization\OrganizationArchitecturePlanService::class)->preview($companyId, $graph);
+
+        return ['validation' => $validation, 'plan' => $plan];
+    }
+
+    public function publish(int $companyId, int $userId, int $revision, array $graph, array $removalDecisions = []): array
     {
         $validation = $this->validator->validate($companyId,$graph);
         if (!$validation['valid']) throw ValidationException::withMessages(['graph'=>$validation['errors'][0]['message']]);
 
-        return DB::transaction(function () use ($companyId,$userId,$revision,$graph,$validation): array {
+        return DB::transaction(function () use ($companyId,$userId,$revision,$graph,$validation,$removalDecisions): array {
             $architecture = DB::table('company_org_architectures')->where('company_id',$companyId)->lockForUpdate()->first();
             abort_unless($architecture && (int)$architecture->revision === $revision,409,'The draft changed. Reload and preview again.');
+            $planner = app(\App\Domain\Organization\OrganizationArchitecturePlanService::class);
+            $plan = $planner->preview($companyId, $graph);
+            $normalizedDecisions = $planner->assertDecisions($companyId, $plan, $removalDecisions);
             $manifest = $this->compileEntities($companyId,$userId,$graph);
+            $manifest['removed_nodes'] = $planner->applyDecisions($companyId, $userId, $normalizedDecisions);
             $version = (int)DB::table('company_org_architecture_versions')->where('company_id',$companyId)->max('version_number') + 1;
             $versionId = DB::table('company_org_architecture_versions')->insertGetId([
                 'company_id'=>$companyId,'version_number'=>$version,'schema_version'=>1,
@@ -71,6 +184,24 @@ final class OrganizationArchitectureService
             ]);
             return ['version_id'=>$versionId,'version_number'=>$version,'manifest'=>$manifest,'validation'=>$validation];
         });
+    }
+
+    public function versions(int $companyId): array
+    {
+        return DB::table('company_org_architecture_versions')
+            ->where('company_id', $companyId)
+            ->orderByDesc('version_number')
+            ->limit(100)
+            ->get(['id', 'version_number', 'schema_version', 'published_by', 'published_at', 'created_at'])
+            ->map(static fn (object $row): array => [
+                'id' => (int) $row->id,
+                'version_number' => (int) $row->version_number,
+                'schema_version' => (int) $row->schema_version,
+                'published_by' => $row->published_by === null ? null : (int) $row->published_by,
+                'published_at' => $row->published_at,
+                'created_at' => $row->created_at,
+            ])
+            ->all();
     }
 
     public function reverseDiff(int $companyId, int $targetVersionId, ?int $fromVersionId = null): array
@@ -153,9 +284,39 @@ final class OrganizationArchitectureService
         ];
     }
 
-    public function restoreVersion(int $companyId, int $userId, int $targetVersionId): array
+    public function previewRestore(int $companyId, int $targetVersionId): array
     {
-        return DB::transaction(function () use ($companyId, $userId, $targetVersionId): array {
+        $targetRow = DB::table('company_org_architecture_versions')
+            ->where('company_id', $companyId)
+            ->where('id', $targetVersionId)
+            ->first();
+        abort_unless($targetRow !== null, 404, 'Target architecture version was not found for this company.');
+
+        $graph = $this->decodeGraph($targetRow->graph_json);
+        $validation = $this->validator->validate($companyId, $graph);
+        if (!$validation['valid']) {
+            throw ValidationException::withMessages(['graph' => $validation['errors'][0]['message']]);
+        }
+
+        $plan = app(\App\Domain\Organization\OrganizationArchitecturePlanService::class)
+            ->preview($companyId, $graph);
+
+        return [
+            'target_version_id' => (int) $targetRow->id,
+            'target_version_number' => (int) $targetRow->version_number,
+            'validation' => $validation,
+            'plan' => $plan,
+        ];
+    }
+
+    public function restoreVersion(
+        int $companyId,
+        int $userId,
+        int $targetVersionId,
+        array $removalDecisions = []
+    ): array
+    {
+        return DB::transaction(function () use ($companyId, $userId, $targetVersionId, $removalDecisions): array {
             $architecture = DB::table('company_org_architectures')
                 ->where('company_id', $companyId)
                 ->lockForUpdate()
@@ -175,7 +336,14 @@ final class OrganizationArchitectureService
             }
 
             $diff = $this->reverseDiff($companyId, $targetVersionId, $architecture->published_version_id !== null ? (int) $architecture->published_version_id : null);
+            $planner = app(\App\Domain\Organization\OrganizationArchitecturePlanService::class);
+            // The active published graph is the source of removals. Every ERP
+            // record absent from the restored snapshot must pass the same
+            // retain/reassign/deactivate dependency-aware decision gate as publish.
+            $restorePlan = $planner->preview($companyId, $restoredGraph);
+            $normalizedDecisions = $planner->assertDecisions($companyId, $restorePlan, $removalDecisions);
             $manifest = $this->compileEntities($companyId, $userId, $restoredGraph);
+            $manifest['removed_nodes'] = $planner->applyDecisions($companyId, $userId, $normalizedDecisions);
             $nextVersionNumber = (int) DB::table('company_org_architecture_versions')
                 ->where('company_id', $companyId)
                 ->max('version_number') + 1;
@@ -249,7 +417,7 @@ final class OrganizationArchitectureService
         $nodeIds = [];
         foreach ($graph['nodes'] as $node) $nodeIds[$node['id']] = $node;
         $orderedNodes = $graph['nodes'];
-        $priority = ['branch'=>0,'retail_store'=>0,'warehouse'=>1,'department'=>2,'sub_department'=>2,'cost_center'=>3,'role'=>4];
+        $priority = ['branch'=>0,'headquarters'=>0,'retail_store'=>0,'warehouse'=>1,'department'=>2,'sub_department'=>2,'cost_center'=>3,'role'=>4];
         $depth = function (string $id, array $seen = []) use (&$depth, $nodeIds, $graph): int {
             if (isset($seen[$id])) return 0;
             $seen[$id] = true;
@@ -269,13 +437,13 @@ final class OrganizationArchitectureService
             $type = $node['type'];
             $data = $node['data'] ?? $node;
             $entityId = $node['entity_id'] ?? null;
-            if (in_array($type,['branch','retail_store'],true)) {
+            if (in_array($type,['branch','headquarters','retail_store'],true)) {
                 $code=strtoupper(trim((string)($data['code'] ?? $node['code'] ?? '')));
                 $name=trim((string)($data['name'] ?? $node['label'] ?? ''));
                 if ($code === '' || $name === '') continue;
                 $existing=DB::table('branches')->where('company_id',$companyId)->where('code',$code)->first();
-                $values=['name'=>$name,'province'=>$data['province'] ?? null,'district'=>$data['district'] ?? null,
-                    'address'=>$data['address'] ?? null,'site_type'=>$type === 'retail_store' ? 'retail_store' : 'branch','is_active'=>true,'updated_at'=>now()];
+                $values=['code'=>$code,'name'=>$name,'province'=>$data['province'] ?? null,'district'=>$data['district'] ?? null,
+                    'address'=>$data['address'] ?? null,'site_type'=>$type === 'retail_store' ? 'retail_store' : ($type === 'headquarters' ? 'headquarters' : 'branch'),'is_active'=>true,'updated_at'=>now()];
                 if ($existing) {
                     DB::table('branches')->where('id',$existing->id)->update($values);
                     $manifest['updated'][]=['type'=>$type,'code'=>$code,'id'=>$existing->id];
@@ -362,6 +530,8 @@ final class OrganizationArchitectureService
         }
         $this->compileAssignments($companyId, $userId, $graph, $nodeIds, $manifest);
         $this->compileApprovalRoutes($companyId, $userId, $graph, $nodeIds, $manifest);
+        $manifest['workflows'] = app(\App\Domain\Organization\OrganizationWorkflowCompiler::class)
+            ->compile($companyId, $userId, $graph);
         return $manifest;
     }
 
@@ -403,6 +573,7 @@ final class OrganizationArchitectureService
                     [
                         'amount_limit' => (float) $limitAmount,
                         'is_active' => true,
+                        'org_graph_managed' => true,
                         'updated_by' => $actorUserId,
                         'updated_at' => now(),
                         'created_at' => now(),
@@ -425,6 +596,12 @@ final class OrganizationArchitectureService
         $actorMembership = DB::table('company_user')->where('company_id',$companyId)->where('user_id',$actorUserId)->where('is_active',true)->first();
         if (!$actorMembership) throw ValidationException::withMessages(['graph'=>'Publishing user has no active company membership.']);
         $actorRole = (string)$actorMembership->role_code;
+        $actorRoleCodes = app(\App\Services\CompanyUserRoleService::class)->roleCodes(
+            $companyId,
+            $actorUserId,
+            $actorRole,
+            $actorMembership->branch_id === null ? null : (int) $actorMembership->branch_id
+        );
 
         foreach ($graph['nodes'] as $node) {
             if (($node['type'] ?? '') !== 'role') continue;
@@ -459,7 +636,7 @@ final class OrganizationArchitectureService
                      'updated_at'=>now(),'created_at'=>$existing->created_at ?? now()]
                 );
             }
-            if (!\App\Support\CompanyRoleService::canDelegateRole($companyId,$actorRole,$code)) {
+            if (!\App\Support\CompanyRoleService::canDelegateRoleForRoles($companyId,$actorRoleCodes,$code)) {
                 throw ValidationException::withMessages(['graph'=>"Role {$code} exceeds the publishing user's delegation authority."]);
             }
             $manifest['updated'][]=['type'=>'role','role_code'=>$code];
@@ -487,19 +664,20 @@ final class OrganizationArchitectureService
                 if ($isPrimary) {
                     $primaryAssignments[$employeeId] = ($primaryAssignments[$employeeId] ?? 0) + 1;
                     if ($primaryAssignments[$employeeId] > 1) throw ValidationException::withMessages(['graph'=>'An employee can have only one primary department assignment.']);
-                    DB::table('employee_org_assignments')->where('company_id',$companyId)->where('employee_id',$employeeId)->update(['is_primary'=>false,'updated_at'=>now()]);
+                    DB::table('employee_org_assignments')->where('company_id',$companyId)->where('employee_id',$employeeId)->whereNull('effective_until')->update(['is_primary'=>false,'updated_at'=>now()]);
                 }
                 DB::table('employee_org_assignments')->updateOrInsert(
                     ['company_id'=>$companyId,'employee_id'=>$employeeId,'department_id'=>$departmentId],
                     ['branch_id'=>$branchId,'role_code'=>$edge['data']['role_code'] ?? null,
                      'position_title'=>$edge['data']['position_title'] ?? null,'is_primary'=>$isPrimary,
+                     'effective_until'=>null,'org_graph_managed'=>true,
                      'assigned_by'=>$actorUserId,'updated_at'=>now(),'created_at'=>now()]
                 );
                 $manifest['updated'][]=['type'=>'employee_org_assignment','employee_id'=>$employeeId,'department_id'=>(int)$departmentId,'primary'=>$isPrimary];
             } elseif (($target['type'] ?? '') === 'role') {
                 $roleCode = strtolower((string)($target['data']['role_code'] ?? $target['data']['code'] ?? ''));
                 if (!$employee->user_id) throw ValidationException::withMessages(['graph'=>'Role assignment requires an employee linked to a user account.']);
-                if (!\App\Support\CompanyRoleService::canDelegateRole($companyId,$actorRole,$roleCode)) {
+                if (!\App\Support\CompanyRoleService::canDelegateRoleForRoles($companyId,$actorRoleCodes,$roleCode)) {
                     throw ValidationException::withMessages(['graph'=>"The publishing user cannot delegate role {$roleCode}."]);
                 }
                 $existingMembership = DB::table('company_user')->where('company_id',$companyId)->where('user_id',$employee->user_id)->first();
@@ -515,16 +693,94 @@ final class OrganizationArchitectureService
                         || ($existingMembership->branch_id !== null && (int)$existingMembership->branch_id !== (int)$branchId))) {
                     throw ValidationException::withMessages(['graph'=>'Changing or widening an existing membership branch scope requires owner or admin authority.']);
                 }
-                DB::table('company_user')->updateOrInsert(
-                    ['company_id'=>$companyId,'user_id'=>$employee->user_id],
-                    ['role_code'=>$roleCode,'branch_id'=>$branchId,'is_active'=>true,'updated_at'=>now(),'created_at'=>now()]
+                $edgeData = is_array($edge['data'] ?? null) ? $edge['data'] : [];
+                $makePrimary = array_key_exists('is_primary', $edgeData)
+                    ? (bool) $edgeData['is_primary']
+                    : in_array((string) ($existingMembership?->role_code ?? ''), ['viewer', 'employee'], true);
+                app(\App\Services\CompanyUserRoleService::class)->assign(
+                    $companyId,
+                    (int) $employee->user_id,
+                    $roleCode,
+                    $branchId === null ? null : (int) $branchId,
+                    $actorUserId,
+                    $makePrimary
                 );
-                $manifest['updated'][]=['type'=>'company_membership','employee_id'=>$employeeId,'user_id'=>(int)$employee->user_id,'role_code'=>$roleCode,'branch_id'=>$branchId];
+                $manifest['updated'][]=['type'=>'company_membership_role','employee_id'=>$employeeId,'user_id'=>(int)$employee->user_id,'role_code'=>$roleCode,'branch_id'=>$branchId,'is_primary'=>$makePrimary];
             } elseif (($target['type'] ?? '') === 'user') {
                 $targetUserId = (int)($target['entity_id'] ?? $target['data']['user_id'] ?? 0);
                 if (!$employee->user_id || (int)$employee->user_id !== $targetUserId) {
                     throw ValidationException::withMessages(['graph'=>'Employee-to-user assignment must match the existing employee.user_id link.']);
                 }
+            }
+        }
+
+        // Explicit removals end graph-managed assignments while preserving
+        // the source rows and historical effective dates.
+        foreach ($graph['nodes'] as $employeeNode) {
+            if (($employeeNode['type'] ?? '') !== 'employee' || empty($employeeNode['entity_id'])) continue;
+            $employeeId = (int) $employeeNode['entity_id'];
+            $employee = DB::table('employees')->where('company_id', $companyId)->where('id', $employeeId)->first();
+            if (!$employee) continue;
+            $employeeData = is_array($employeeNode['data'] ?? null) ? $employeeNode['data'] : [];
+
+            if ($employee->user_id && Schema::hasTable('company_user_roles')) {
+                $roleRemovals = array_values(array_unique(array_map('strval', $employeeData['role_removals'] ?? [])));
+                foreach ($roleRemovals as $roleCode) {
+                    DB::table('company_user_roles')
+                        ->where('company_id', $companyId)
+                        ->where('user_id', $employee->user_id)
+                        ->where('role_code', $roleCode)
+                        ->where('org_graph_managed', true)
+                        ->where('is_active', true)
+                        ->update(['is_active' => false, 'is_primary' => false, 'updated_at' => now()]);
+                }
+
+                $membership = DB::table('company_user')
+                    ->where('company_id', $companyId)
+                    ->where('user_id', $employee->user_id)
+                    ->where('is_active', true)
+                    ->first();
+                if ($membership && in_array((string) $membership->role_code, $roleRemovals, true)) {
+                    $replacement = DB::table('company_user_roles')
+                        ->where('company_id', $companyId)
+                        ->where('user_id', $employee->user_id)
+                        ->where('is_active', true)
+                        ->where('is_primary', true)
+                        ->orderBy('id')
+                        ->first();
+                    if (!$replacement) {
+                        throw ValidationException::withMessages(['graph' => 'Removing a primary company role requires a replacement primary role.']);
+                    }
+                    DB::table('company_user')->where('company_id', $companyId)->where('user_id', $employee->user_id)->update([
+                        'role_code' => $replacement->role_code,
+                        'branch_id' => $replacement->branch_id,
+                        'updated_at' => now(),
+                    ]);
+                }
+
+                foreach ($roleRemovals as $roleCode) {
+                    $manifest['updated'][] = ['type' => 'company_membership_role_removed', 'employee_id' => $employeeId, 'user_id' => (int) $employee->user_id, 'role_code' => $roleCode];
+                }
+            }
+
+            $departmentRemovals = array_values(array_unique(array_map('strval', $employeeData['department_removals'] ?? [])));
+            foreach ($departmentRemovals as $codeOrId) {
+                $departmentId = ctype_digit($codeOrId)
+                    ? (int) $codeOrId
+                    : (int) DB::table('company_departments')->where('company_id', $companyId)->where('code', strtoupper($codeOrId))->value('id');
+                if ($departmentId <= 0) continue;
+                DB::table('employee_org_assignments')
+                    ->where('company_id', $companyId)
+                    ->where('employee_id', $employeeId)
+                    ->where('department_id', $departmentId)
+                    ->where('org_graph_managed', true)
+                    ->whereNull('effective_until')
+                    ->update([
+                        'effective_until' => now()->toDateString(),
+                        'is_primary' => false,
+                        'updated_at' => now(),
+                    ]);
+                $manifest['updated'][] = ['type' => 'employee_department_assignment_ended', 'employee_id' => $employeeId, 'department_id' => $departmentId];
             }
         }
 
@@ -536,16 +792,61 @@ final class OrganizationArchitectureService
                 if (!empty($node['data']['permissions'])) throw ValidationException::withMessages(['graph'=>'User overrides require an active membership in the active company.']);
                 continue;
             }
-            if (!\App\Support\CompanyRoleService::canDelegateRole($companyId,$actorRole,(string)$membership->role_code)) {
+            if (!\App\Support\CompanyRoleService::canDelegateRoleForRoles($companyId,$actorRoleCodes,(string)$membership->role_code)) {
                 throw ValidationException::withMessages(['graph'=>'The publishing user cannot administer overrides for this membership role.']);
             }
-            foreach (($node['data']['permissions'] ?? []) as $permission) {
+            $userData = is_array($node['data'] ?? null) ? $node['data'] : [];
+            $permissionsAreExplicit = array_key_exists('permissions', $userData);
+            $requestedPermissions = array_values(array_unique($userData['permissions'] ?? []));
+            // Graph-owned grants are an explicit allow-list only when the
+            // graph actually carries that field. Missing legacy fields do not
+            // revoke user grants. When an explicit list drops a prior allow,
+            // retain the audit row but convert the stale allow to deny.
+            if ($permissionsAreExplicit) {
+                $managedAllows = DB::table('company_user_permissions')
+                    ->where('company_id', $companyId)
+                    ->where('user_id', $userId)
+                    ->where('org_graph_managed', true)
+                    ->where('effect', 'allow')
+                    ->pluck('permission_code')
+                    ->map(static fn ($permission): string => (string) $permission)
+                    ->all();
+                $stalePermissions = array_values(array_diff($managedAllows, $requestedPermissions));
+                foreach ($stalePermissions as $stalePermission) {
+                    DB::table('company_user_permissions')
+                        ->where('company_id', $companyId)
+                        ->where('user_id', $userId)
+                        ->where('permission_code', $stalePermission)
+                        ->where('org_graph_managed', true)
+                        ->update([
+                            'effect' => 'deny',
+                            'granted_by' => $actorUserId,
+                            'updated_at' => now(),
+                        ]);
+                    $manifest['updated'][] = [
+                        'type' => 'user_permission_pruned',
+                        'user_id' => $userId,
+                        'permission_code' => $stalePermission,
+                    ];
+                }
+            }
+
+            foreach ($requestedPermissions as $permission) {
                 if (!is_string($permission) || !\App\Support\CompanyPermissionMap::isUserGrantable($permission)) {
                     throw ValidationException::withMessages(['graph'=>'Per-user overrides may only grant known, non-protected permissions.']);
                 }
                 DB::table('company_user_permissions')->updateOrInsert(
                     ['company_id'=>$companyId,'user_id'=>$userId,'permission_code'=>$permission],
-                    ['effect'=>'allow','granted_by'=>$actorUserId,'updated_at'=>now(),'created_at'=>now()]
+                    ['effect'=>'allow','org_graph_managed'=>true,'granted_by'=>$actorUserId,'updated_at'=>now(),'created_at'=>now()]
+                );
+            }
+            foreach (array_values(array_unique($node['data']['permission_removals'] ?? [])) as $permission) {
+                if (!is_string($permission) || !\App\Support\CompanyPermissionMap::isUserGrantable($permission)) {
+                    throw ValidationException::withMessages(['graph'=>'Only known, non-protected user grants can be removed.']);
+                }
+                DB::table('company_user_permissions')->updateOrInsert(
+                    ['company_id'=>$companyId,'user_id'=>$userId,'permission_code'=>$permission],
+                    ['effect'=>'deny','org_graph_managed'=>true,'granted_by'=>$actorUserId,'updated_at'=>now(),'created_at'=>now()]
                 );
             }
         }
@@ -553,13 +854,63 @@ final class OrganizationArchitectureService
 
     private function starterGraph(int $companyId): array
     {
-        $company=DB::table('companies')->where('id',$companyId)->first();
-        $nodes=[['id'=>'company-'.$companyId,'type'=>'company','label'=>$company?->name ?? 'Company','position'=>['x'=>360,'y'=>60],'data'=>[]]];
-        foreach(DB::table('branches')->where('company_id',$companyId)->where('is_active',true)->get() as $i=>$branch) {
-            $nodes[]=['id'=>'branch-'.$branch->id,'type'=>'branch','entity_id'=>$branch->id,'label'=>$branch->name,'position'=>['x'=>100+($i*300),'y'=>230],'data'=>['code'=>$branch->code]];
+        $company = DB::table('companies')->where('id', $companyId)->first();
+        $rootId = 'company-' . $companyId;
+        $nodes = [[
+            'id' => $rootId,
+            'type' => 'company',
+            'label' => $company?->name ?? 'Company',
+            'position' => ['x' => 520, 'y' => 55],
+            'data' => [],
+        ]];
+
+        $sites = DB::table('branches')
+            ->where('company_id', $companyId)
+            ->where('is_active', true)
+            ->orderBy('site_type')
+            ->orderBy('name')
+            ->get();
+        $hasHeadquarters = false;
+        foreach ($sites as $index => $site) {
+            $type = match ((string) ($site->site_type ?? 'branch')) {
+                'headquarters' => 'headquarters',
+                'retail_store' => 'retail_store',
+                default => strtoupper((string) $site->code) === 'HQ' ? 'headquarters' : 'branch',
+            };
+            if ($type === 'headquarters') $hasHeadquarters = true;
+            $nodes[] = [
+                'id' => 'site-' . $site->id,
+                'type' => $type,
+                'entity_id' => (int) $site->id,
+                'label' => (string) $site->name,
+                'position' => ['x' => 150 + (($index % 4) * 280), 'y' => 230 + (intdiv($index, 4) * 170)],
+                'data' => ['code' => (string) $site->code, 'name' => (string) $site->name],
+            ];
         }
-        $edges=[];
-        foreach($nodes as $node) if($node['type']==='branch') $edges[]=['id'=>'edge-'.$node['id'],'source'=>'company-'.$companyId,'target'=>$node['id'],'type'=>'CONTAINS'];
-        return ['schema_version'=>1,'nodes'=>$nodes,'edges'=>$edges];
+
+        if (!$hasHeadquarters) {
+            $usedCodes = $sites->pluck('code')->map(static fn ($code): string => strtoupper((string) $code))->all();
+            $nodes[] = [
+                'id' => 'headquarters-' . $companyId,
+                'type' => 'headquarters',
+                'label' => 'Headquarters',
+                'position' => ['x' => 520, 'y' => 230],
+                'data' => ['code' => in_array('HQ', $usedCodes, true) ? 'HEADQUARTERS' : 'HQ', 'name' => 'Headquarters'],
+            ];
+        }
+
+        $edges = [];
+        foreach ($nodes as $node) {
+            if (in_array($node['type'], ['headquarters', 'branch', 'retail_store'], true)) {
+                $edges[] = [
+                    'id' => 'edge-' . $node['id'],
+                    'source' => $rootId,
+                    'target' => $node['id'],
+                    'type' => 'CONTAINS',
+                ];
+            }
+        }
+
+        return ['schema_version' => 1, 'nodes' => $nodes, 'edges' => $edges];
     }
 }

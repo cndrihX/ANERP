@@ -69,6 +69,23 @@ jobs:
           extensions: mbstring, intl, pdo_pgsql
           coverage: none
 
+      - name: Create a restricted PostgreSQL role and isolated RLS database
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          psql --host 127.0.0.1 --port 5432 --username postgres --dbname anerp_test --set ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE anerp_ci LOGIN PASSWORD 'anerp-ci-only-for-actions'
+            NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
+          CREATE DATABASE anerp_rls_test OWNER anerp_ci;
+          SQL
+          role_flags="$(PGPASSWORD='anerp-ci-only-for-actions' psql --host 127.0.0.1 --port 5432 --username anerp_ci --dbname anerp_rls_test --set ON_ERROR_STOP=1 --tuples-only --no-align \
+            --command="SELECT rolsuper::text || ':' || rolbypassrls::text FROM pg_roles WHERE rolname=current_user")"
+          [[ "$role_flags" == "false:false" ]] || {
+            echo "PostgreSQL RLS test role must be non-superuser and NOBYPASSRLS; observed flags: $role_flags" >&2
+            exit 1
+          }
+
       - name: Bootstrap Laravel test harness
         run: |
           composer create-project laravel/laravel:^13.0 /tmp/anerp-test --no-interaction --no-security-blocking
@@ -84,6 +101,26 @@ jobs:
             echo "No project test files exist on this phase; migration smoke test completed."
           fi
 
+      - name: Run focused PostgreSQL RLS integration tests as NOBYPASSRLS
+        env:
+          DB_CONNECTION: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 5432
+          DB_DATABASE: anerp_rls_test
+          DB_USERNAME: anerp_ci
+          DB_PASSWORD: anerp-ci-only-for-actions
+          ANERP_SKIP_LICENSE_CHECK_IN_TESTS: 'true'
+        run: |
+          set -euo pipefail
+          composer create-project laravel/laravel:^13.0 /tmp/anerp-rls-test --no-interaction --no-security-blocking
+          cp -a app routes database resources /tmp/anerp-rls-test/
+          cp config/anerp.php /tmp/anerp-rls-test/config/anerp.php
+          rm -f /tmp/anerp-rls-test/tests/Feature/ExampleTest.php /tmp/anerp-rls-test/tests/Unit/ExampleTest.php
+          cp -a "$GITHUB_WORKSPACE/tests/." /tmp/anerp-rls-test/tests/
+          cd /tmp/anerp-rls-test
+          php artisan migrate:fresh --force
+          php artisan test --filter=CompanyRlsContextTest
+
   container-build:
     name: Build deployment image
     runs-on: ubuntu-latest
@@ -93,3 +130,37 @@ jobs:
 
       - name: Build ANERP image
         run: docker build --file deploy/Dockerfile --tag anerp:ci .
+
+  sqlite-phase-2-compatibility:
+    name: Phase 2 SQLite migrations and workflow tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: mbstring, intl, pdo_sqlite
+          coverage: none
+
+      - name: Bootstrap Laravel SQLite test harness
+        run: |
+          composer create-project laravel/laravel:^13.0 /tmp/anerp-sqlite-test --no-interaction --no-security-blocking
+          cp -a app routes database resources /tmp/anerp-sqlite-test/
+          cp config/anerp.php /tmp/anerp-sqlite-test/config/anerp.php
+          rm -f /tmp/anerp-sqlite-test/tests/Feature/ExampleTest.php /tmp/anerp-sqlite-test/tests/Unit/ExampleTest.php
+          cd /tmp/anerp-sqlite-test
+          touch /tmp/anerp-phase2.sqlite
+          DB_CONNECTION=sqlite DB_DATABASE=/tmp/anerp-phase2.sqlite php artisan migrate:fresh --force
+          cp -a "$GITHUB_WORKSPACE/tests/." /tmp/anerp-sqlite-test/tests/
+
+      - name: Run Phase 2 organization, workflow and tenant-context tests on SQLite
+        working-directory: /tmp/anerp-sqlite-test
+        env:
+          ANERP_SKIP_LICENSE_CHECK_IN_TESTS: 'true'
+          DB_CONNECTION: sqlite
+          DB_DATABASE: /tmp/anerp-phase2.sqlite
+        run: |
+          php artisan test --filter='(CompanyRlsContextTest|OrganizationEscalationRunnerTest|OrganizationTransferRouteEnforcementTest|OrganizationArchitectureCompilerTest|OrganizationWorkflowCompilerTest|OrganizationArchitecturePlanServiceTest|CompanyUserRoleServiceTest|OrgGraphValidatorTest)'

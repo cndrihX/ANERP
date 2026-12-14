@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Models\Customer;
 use App\Models\CustomerInvoice;
+use App\Http\Middleware\CompanyRlsContext;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
@@ -19,8 +20,31 @@ class SendCustomerOverdueReminders extends Command
         $date = $this->option('date')
             ? \Illuminate\Support\Carbon::parse($this->option('date'))->toDateString()
             : now()->toDateString();
+        $context = app(CompanyRlsContext::class);
+        $totals = ['sent' => 0, 'skipped' => 0, 'failed' => 0];
 
+        // The companies directory is a deliberate bootstrap table exemption.
+        // Every receivables query is executed inside its tenant RLS context.
+        foreach (DB::table('companies')->where('is_active', true)->orderBy('id')->pluck('id') as $companyId) {
+            $result = $context->runForCompany(
+                (int) $companyId,
+                null,
+                fn (): array => $this->sendCompanyReminders((int) $companyId, $date)
+            );
+            foreach ($totals as $key => $value) {
+                $totals[$key] += (int) ($result[$key] ?? 0);
+            }
+        }
+
+        $this->info("Overdue reminders: {$totals['sent']} sent, {$totals['skipped']} skipped, {$totals['failed']} failed.");
+        return $totals['failed'] > 0 ? self::FAILURE : self::SUCCESS;
+    }
+
+    /** @return array{sent:int,skipped:int,failed:int} */
+    private function sendCompanyReminders(int $companyId, string $date): array
+    {
         $customers = Customer::query()
+            ->where('company_id', $companyId)
             ->where('is_active', true)
             ->where('statement_reminders_enabled', true)
             ->whereNotNull('email')
@@ -146,7 +170,7 @@ class SendCustomerOverdueReminders extends Command
             }
         }
 
-        $this->info("Overdue reminders: {$sent} sent, {$skipped} skipped, {$failed} failed.");
-        return $failed > 0 ? self::FAILURE : self::SUCCESS;
+        return ['sent' => $sent, 'skipped' => $skipped, 'failed' => $failed];
     }
+
 }

@@ -32,6 +32,47 @@ final class CompanyOrganizationArchitectureController extends Controller
         ]);
     }
 
+    public function versions(Request $request, OrganizationArchitectureService $service)
+    {
+        [, $companyId] = $this->authorize($request);
+        return response()->json(['versions' => $service->versions($companyId)]);
+    }
+
+    public function versionDiff(Request $request, int $version, OrganizationArchitectureService $service)
+    {
+        [, $companyId] = $this->authorize($request);
+        $data = $request->validate(['from_version_id' => ['nullable', 'integer', 'min:1']]);
+        return response()->json($service->reverseDiff(
+            $companyId,
+            $version,
+            isset($data['from_version_id']) ? (int) $data['from_version_id'] : null
+        ));
+    }
+
+    public function previewRestore(Request $request, int $version, OrganizationArchitectureService $service)
+    {
+        [, $companyId] = $this->authorize($request);
+        return response()->json($service->previewRestore($companyId, $version));
+    }
+
+    public function restoreVersion(Request $request, int $version, OrganizationArchitectureService $service)
+    {
+        [, $companyId] = $this->authorize($request);
+        $data = $request->validate([
+            'confirmed' => ['required', 'accepted'],
+            'removal_decisions' => ['sometimes', 'array', 'max:500'],
+            'removal_decisions.*.node_id' => ['required_with:removal_decisions', 'string', 'max:120'],
+            'removal_decisions.*.action' => ['required_with:removal_decisions', 'in:retain,reassign,deactivate'],
+            'removal_decisions.*.target_node_id' => ['nullable', 'string', 'max:120'],
+        ]);
+        return response()->json($service->restoreVersion(
+            $companyId,
+            (int) $request->user()->id,
+            $version,
+            $data['removal_decisions'] ?? []
+        ));
+    }
+
     public function save(Request $request, OrganizationArchitectureService $service)
     {
         [, $companyId]=$this->authorize($request);
@@ -46,10 +87,39 @@ final class CompanyOrganizationArchitectureController extends Controller
         return response()->json($service->validateGraph($companyId,$data['graph']));
     }
 
+    public function preview(Request $request, OrganizationArchitectureService $service)
+    {
+        [, $companyId] = $this->authorize($request);
+        $data = $request->validate([
+            'graph' => ['required', 'array'],
+            'graph.nodes' => ['required', 'array', 'max:500'],
+            'graph.edges' => ['required', 'array', 'max:1000'],
+        ]);
+
+        return response()->json($service->preview($companyId, $data['graph']));
+    }
+
     public function publish(Request $request, OrganizationArchitectureService $service)
     {
         [, $companyId]=$this->authorize($request);
-        $data=$request->validate(['revision'=>['required','integer','min:1'],'graph'=>['required','array'],'graph.nodes'=>['required','array','max:500'],'graph.edges'=>['required','array','max:1000'],'confirmed'=>['required','accepted']]);
-        return response()->json($service->publish($companyId,(int)$request->user()->id,(int)$data['revision'],$data['graph']));
+        $data=$request->validate([
+            'revision'=>['required','integer','min:1'],
+            'graph'=>['required','array'],
+            'graph.nodes'=>['required','array','max:500'],
+            'graph.edges'=>['required','array','max:1000'],
+            'confirmed'=>['required','accepted'],
+            'removal_decisions'=>['sometimes','array','max:500'],
+            'removal_decisions.*.node_id'=>['required_with:removal_decisions','string','max:120'],
+            'removal_decisions.*.action'=>['required_with:removal_decisions','in:retain,reassign,deactivate'],
+            'removal_decisions.*.target_node_id'=>['nullable','string','max:120'],
+        ]);
+
+        return response()->json($service->publish(
+            $companyId,
+            (int)$request->user()->id,
+            (int)$data['revision'],
+            $data['graph'],
+            $data['removal_decisions'] ?? []
+        ));
     }
 }

@@ -1,6 +1,7 @@
 <?php
 namespace App\Console\Commands;
 use App\Services\DatabaseBackupService;
+use App\Http\Middleware\CompanyRlsContext;
 use App\Services\ApplianceTaskRunLogger;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -25,7 +26,14 @@ final class DatabaseMaintenance extends Command
             // Database dumps cover the whole OVA, not one tenant. Preserve a
             // dump until the longest retention requested by any company.
             $retention = 30;
-            foreach (DB::table('company_system_settings')->pluck('settings') as $settingsRaw) {
+            $context = app(CompanyRlsContext::class);
+            foreach (DB::table('companies')->where('is_active', true)->orderBy('id')->pluck('id') as $companyId) {
+                $settingsRaw = $context->runForCompany(
+                    (int) $companyId,
+                    null,
+                    fn () => DB::table('company_system_settings')
+                        ->where('company_id', $companyId)->value('settings')
+                );
                 $settings = is_array($settingsRaw)
                     ? $settingsRaw
                     : (json_decode((string) $settingsRaw, true) ?: []);

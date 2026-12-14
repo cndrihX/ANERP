@@ -3,6 +3,8 @@
 namespace App\Console\Commands;
 
 use App\Services\CompanyNotificationService;
+use App\Http\Middleware\CompanyRlsContext;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Console\Command;
 
 final class RetryCompanyNotificationDeliveries extends Command
@@ -18,7 +20,17 @@ final class RetryCompanyNotificationDeliveries extends Command
             return self::INVALID;
         }
 
-        $attempts = $notifications->retryDueDeliveries($limit);
+        $context = app(CompanyRlsContext::class);
+        $companyIds = DB::table('companies')->where('is_active', true)->orderBy('id')->pluck('id');
+        $attempts = 0;
+        foreach ($companyIds as $companyId) {
+            if ($attempts >= $limit) break;
+            $attempts += $context->runForCompany(
+                (int) $companyId,
+                null,
+                fn (): int => $notifications->retryDueDeliveries($limit - $attempts)
+            );
+        }
         $this->info("Notification delivery attempts processed: {$attempts}");
         return self::SUCCESS;
     }

@@ -4,6 +4,7 @@ use App\Models\Product;
 use App\Models\StockMovement;
 use App\Models\StockTransfer;
 use App\Models\Warehouse;
+use App\Services\WarehouseTransferRouteGuard;
 use App\Support\CompanyAuthorizer;
 use App\Support\InventoryLedger;
 use Illuminate\Http\Request;
@@ -93,6 +94,9 @@ class StockMovementController extends Controller {
             'unit_cost'=>['required','numeric','min:0'],
             'notes'=>['nullable','string','max:500'],
         ]);
+        app(WarehouseTransferRouteGuard::class)->assertAllowed(
+            $request, $companyId, (int) $data['from_warehouse_id'], (int) $data['to_warehouse_id']
+        );
         $transfer = StockTransfer::create([
             'company_id'=>$companyId,
             'transfer_number'=>'TRF-'.now()->format('ymd').'-'.strtoupper(bin2hex(random_bytes(3))),
@@ -117,6 +121,9 @@ class StockMovementController extends Controller {
         DB::transaction(function() use($request,$transfer,$companyId) {
             $locked=StockTransfer::where('company_id',$companyId)->lockForUpdate()->findOrFail($transfer->id);
             if($locked->status!=='pending_dispatch') throw ValidationException::withMessages(['transfer'=>'Only pending transfers can be dispatched.']);
+            app(WarehouseTransferRouteGuard::class)->assertAllowed(
+                $request, $companyId, (int) $locked->from_warehouse_id, (int) $locked->to_warehouse_id
+            );
             if((int)$locked->created_by===(int)$request->user()->id) throw ValidationException::withMessages(['transfer'=>'The transfer creator cannot dispatch their own transfer.']);
             $product=Product::where('company_id',$companyId)->whereKey($locked->product_id)->lockForUpdate()->firstOrFail();
             if(!$product->track_stock) throw ValidationException::withMessages(['transfer'=>'Stock tracking is disabled for this product.']);
