@@ -110,15 +110,15 @@ jobs:
           [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]
           [[ "$CHECKSUM" =~ ^[0-9a-f]{64}$ ]]
           remote_file="/opt/anerp/releases/.incoming-$RELEASE_ID-$GITHUB_RUN_ID.tar.gz"
-          scp -i "$HOME/.ssh/anerp_deploy_key" -P 22 \\
-            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \\
-            -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \\
-            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=20 \\
+          scp -i "$HOME/.ssh/anerp_deploy_key" -P 22 \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=20 \
             "$PACKAGE" "$USER@$HOST:$remote_file"
-          ssh -i "$HOME/.ssh/anerp_deploy_key" -p 22 \\
-            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \\
-            -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \\
-            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=20 \\
+          ssh -i "$HOME/.ssh/anerp_deploy_key" -p 22 \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=20 \
             "$USER@$HOST" "bash -s -- '$RELEASE_ID' '$GITHUB_RUN_ID' '$COMMIT' '$CHECKSUM'" <<'REMOTE'
           set -euo pipefail
           release_id="$1"
@@ -211,10 +211,10 @@ jobs:
         run: |
           set -euo pipefail
           trap 'rm -f "$HOME/.ssh/anerp_deploy_key"' EXIT
-          ssh -i "$HOME/.ssh/anerp_deploy_key" -p 22 \\
-            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \\
-            -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \\
-            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=20 \\
+          ssh -i "$HOME/.ssh/anerp_deploy_key" -p 22 \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=20 \
             "$USER@$HOST" "bash -s -- '$OPERATION' '$RELEASE_ID'" <<'REMOTE'
           set -euo pipefail
           operation="$1"
