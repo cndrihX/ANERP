@@ -56,8 +56,8 @@ jobs:
       DB_HOST: 127.0.0.1
       DB_PORT: 5432
       DB_DATABASE: anerp_test
-      DB_USERNAME: postgres
-      DB_PASSWORD: postgres
+      DB_USERNAME: anerp_ci
+      DB_PASSWORD: anerp-ci-only-for-actions
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -68,6 +68,21 @@ jobs:
           php-version: '8.4'
           extensions: mbstring, intl, pdo_pgsql
           coverage: none
+
+      - name: Create a non-superuser PostgreSQL role for real RLS verification
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          psql --host 127.0.0.1 --port 5432 --username postgres --dbname anerp_test --set ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE anerp_ci LOGIN PASSWORD 'anerp-ci-only-for-actions'
+            NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
+          ALTER DATABASE anerp_test OWNER TO anerp_ci;
+          ALTER SCHEMA public OWNER TO anerp_ci;
+          GRANT USAGE, CREATE ON SCHEMA public TO anerp_ci;
+          SQL
+          psql --host 127.0.0.1 --port 5432 --username anerp_ci --dbname anerp_test --set ON_ERROR_STOP=1 \
+            --command="SELECT CASE WHEN rolsuper OR rolbypassrls THEN 1/0 ELSE 1 END FROM pg_roles WHERE rolname=current_user"
 
       - name: Bootstrap Laravel test harness
         run: |
