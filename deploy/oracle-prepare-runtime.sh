@@ -209,6 +209,35 @@ prepare_data_dir "$REDIS_PATH" "$REDIS_UID" "$REDIS_GID" 0700
 prepare_data_dir "$STORAGE_PATH" 33 33 0770
 prepare_data_dir "$ARCHIVE_PATH" 33 33 0700
 
+# Rocky Linux normally runs SELinux in Enforcing mode. Docker bind-backed
+# volumes need a persistent container_file_t label, not just Unix ownership.
+SELINUX_MODE="$(getenforce 2>/dev/null || echo Disabled)"
+if [[ "$SELINUX_MODE" != "Disabled" ]]; then
+  command -v semanage >/dev/null 2>&1 || {
+    echo "SELinux is $SELINUX_MODE but semanage is missing; refusing unlabeled container mounts." >&2
+    exit 4
+  }
+  command -v restorecon >/dev/null 2>&1 || {
+    echo "SELinux is $SELINUX_MODE but restorecon is missing; refusing unlabeled container mounts." >&2
+    exit 4
+  }
+  label_container_path() {
+    local path="$1" rule
+    rule="${path}(/.*)?"
+    if ! semanage fcontext -a -t container_file_t "$rule" >/dev/null 2>&1; then
+      semanage fcontext -m -t container_file_t "$rule"
+    fi
+    restorecon -RF "$path"
+  }
+  for path in "$POSTGRES_PATH" "$REDIS_PATH" "$STORAGE_PATH" "$ARCHIVE_PATH" "$HOST_LOG_PATH"; do
+    label_container_path "$path"
+  done
+  echo "SELINUX_MODE=$SELINUX_MODE"
+  echo "SELINUX_CONTAINER_MOUNTS=LABELED_PERSISTENTLY"
+else
+  echo "SELINUX_MODE=Disabled"
+fi
+
 # Laravel's framework directories must exist before the bind mount hides the image's
 # empty storage tree. Existing data is preserved; ownership is checked, not reset.
 for relative in app app/public app/private app/private/backups framework framework/cache framework/sessions framework/views logs; do
