@@ -25,10 +25,10 @@ jobs:
       - name: Configure pinned administrator SSH identity
         shell: bash
         env:
-          HOST: \${{ secrets.ORACLE_SSH_HOST }}
-          USER: \${{ secrets.ORACLE_SSH_USER }}
-          PRIVATE_KEY: \${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
-          KNOWN_HOSTS: \${{ secrets.ORACLE_SSH_KNOWN_HOSTS }}
+          HOST: ${{ secrets.ORACLE_SSH_HOST }}
+          USER: ${{ secrets.ORACLE_SSH_USER }}
+          PRIVATE_KEY: ${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.ORACLE_SSH_KNOWN_HOSTS }}
         run: |
           set -euo pipefail
           [[ "$HOST" =~ ^[A-Za-z0-9.-]+$ && "$USER" == rocky ]]
@@ -43,9 +43,9 @@ jobs:
       - name: Run read-only preflight or explicitly approved installation
         shell: bash
         env:
-          HOST: \${{ secrets.ORACLE_SSH_HOST }}
-          USER: \${{ secrets.ORACLE_SSH_USER }}
-          INSTALL_AND_RUN: \${{ inputs.install_and_run }}
+          HOST: ${{ secrets.ORACLE_SSH_HOST }}
+          USER: ${{ secrets.ORACLE_SSH_USER }}
+          INSTALL_AND_RUN: ${{ inputs.install_and_run }}
         run: |
           set -euo pipefail
           trap 'rm -f "$HOME/.ssh/oracle_admin_key"' EXIT

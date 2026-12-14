@@ -29,7 +29,7 @@ printf 'volumes: {}\n' > "$PACKAGE/docker-compose.oracle.yml"
 printf 'created_at_utc=2026-12-11T00:00:00Z\n' > "$PACKAGE/release.txt"
 (
   cd "$PACKAGE"
-  sha256sum postgres.dump storage.tar.gz account-archives.tar.gz redis-data.tar.gz source-code.tar.gz deployment.env docker-compose.yml release.txt > SHA256SUMS
+  sha256sum postgres.dump storage.tar.gz account-archives.tar.gz redis-data.tar.gz source-code.tar.gz deployment.env docker-compose.yml docker-compose.oracle.yml release.txt > SHA256SUMS
 )
 tar -czf "$BACKUP_DIR/anerp-appliance-ci-20261211T000000Z.tar.gz" -C "$PACKAGE" .
 # The mock age wrapper copies the fixture tar; real appliance runs use real age encryption.

@@ -24,8 +24,8 @@ fi
 CONFIG_FILE="/etc/anerp/backup.env"
 DESTINATION="$(awk -F= '$1=="ANERP_BACKUP_DESTINATION" {print substr($0,index($0,"=")+1); exit}' "$CONFIG_FILE")"
 mapfile -t backups < <(find "$DESTINATION" -maxdepth 1 -type f -name 'anerp-appliance-*.tar.gz.age' -printf '%T@ %p\\n' | sort -nr | cut -d' ' -f2-)
-(("\${#backups[@]}" > 0)) || { echo "Backup service completed without a package." >&2; exit 1; }
-LATEST="\${backups[0]}"
+(("${#backups[@]}" > 0)) || { echo "Backup service completed without a package." >&2; exit 1; }
+LATEST="${backups[0]}"
 [[ -s "$LATEST" && -s "$LATEST.sha256" ]]
 (cd "$DESTINATION" && sha256sum --check "$(basename "$LATEST").sha256")
 systemctl is-enabled --quiet anerp-appliance-backup.timer

@@ -114,7 +114,7 @@ GIT_COMMIT="${GIT_COMMIT:-unknown}"
 printf 'created_at_utc=%s\nhost=%s\ngit_commit=%s\n' "$STAMP" "$HOST" "$GIT_COMMIT" > "$WORK_DIR/release.txt"
 (
   cd "$WORK_DIR"
-  sha256sum postgres.dump storage.tar.gz account-archives.tar.gz redis-data.tar.gz source-code.tar.gz deployment.env docker-compose.yml release.txt > SHA256SUMS
+  sha256sum postgres.dump storage.tar.gz account-archives.tar.gz redis-data.tar.gz source-code.tar.gz deployment.env docker-compose.yml docker-compose.oracle.yml release.txt > SHA256SUMS
 )
 tar -czf "$WORK_DIR/$BASENAME.tar.gz" -C "$WORK_DIR" postgres.dump storage.tar.gz account-archives.tar.gz redis-data.tar.gz source-code.tar.gz deployment.env docker-compose.yml docker-compose.oracle.yml release.txt SHA256SUMS
 tar -tzf "$WORK_DIR/$BASENAME.tar.gz" >/dev/null

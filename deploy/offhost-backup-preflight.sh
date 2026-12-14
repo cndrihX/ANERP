@@ -7,7 +7,7 @@ umask 077
 ROOT="/opt/anerp"
 CURRENT="$ROOT/current"
 ENV_FILE="$ROOT/.env"
-CONFIG_FILE="\${ANERP_BACKUP_CONFIG_FILE:-/etc/anerp/backup.env}"
+CONFIG_FILE="${ANERP_BACKUP_CONFIG_FILE:-/etc/anerp/backup.env}"
 
 fail() { echo "OFFHOST_BACKUP_PREFLIGHT=FAIL: $*" >&2; exit 1; }
 [[ -L "$CURRENT" ]] || fail "current release symlink is missing."
@@ -26,12 +26,12 @@ KEEP_DAYS="30"
 ARCHIVE_CONTAINER_PATH="/var/anerp-account-archives"
 declare -A seen=()
 while IFS= read -r line || [[ -n "$line" ]]; do
-  line="\${line%$'\\r'}"
+  line="${line%$'\\r'}"
   [[ -z "$line" || "$line" == \#* ]] && continue
   [[ "$line" =~ ^([A-Z0-9_]+)=(.*)$ ]] || fail "unsupported line in backup environment file."
-  key="\${BASH_REMATCH[1]}"
-  value="\${BASH_REMATCH[2]}"
-  [[ -z "\${seen[$key]:-}" ]] || fail "duplicate setting $key in backup environment file."
+  key="${BASH_REMATCH[1]}"
+  value="${BASH_REMATCH[2]}"
+  [[ -z "${seen[$key]:-}" ]] || fail "duplicate setting $key in backup environment file."
   seen[$key]=1
   [[ "$value" != *$'\\n'* && "$value" != *$'\\r'* ]] || fail "newline in backup environment setting."
   case "$key" in
@@ -59,7 +59,7 @@ WRITE_PROBE="$(mktemp "$DESTINATION_REAL/.anerp-write-test.XXXXXXXX")" || fail "
 rm -f -- "$WRITE_PROBE"
 
 command -v age >/dev/null 2>&1 || fail "age is not installed on the Oracle VM."
-AGE_PROBE="$(mktemp "\${TMPDIR:-/var/tmp}/anerp-age-recipient.XXXXXX")"
+AGE_PROBE="$(mktemp "${TMPDIR:-/var/tmp}/anerp-age-recipient.XXXXXX")"
 rm -f -- "$AGE_PROBE"
 if ! printf 'ANERP age recipient preflight only\\n' | age -r "$AGE_RECIPIENT" -o "$AGE_PROBE" >/dev/null 2>&1; then
   rm -f -- "$AGE_PROBE"
@@ -74,11 +74,11 @@ APP_DEBUG_VALUE="$(awk -F= '$1=="APP_DEBUG" {print $2; exit}' "$ENV_FILE")"
 [[ "$APP_ENV_VALUE" == production && "$APP_DEBUG_VALUE" == false ]] || fail "application environment must be production with APP_DEBUG=false."
 
 COMPOSE=(docker compose --project-name anerp --project-directory "$RELEASE" --env-file "$ENV_FILE" --file "$RELEASE/docker-compose.yml" --file "$RELEASE/docker-compose.oracle.yml")
-"\${COMPOSE[@]}" config --quiet || fail "Docker Compose configuration is invalid."
-RUNNING="$("\${COMPOSE[@]}" ps --services --status running)"
+"${COMPOSE[@]}" config --quiet || fail "Docker Compose configuration is invalid."
+RUNNING="$("${COMPOSE[@]}" ps --services --status running)"
 for service in app db redis; do
   grep -Fxq "$service" <<< "$RUNNING" || fail "required Compose service $service is not running."
-  id="$("\${COMPOSE[@]}" ps -q "$service")"
+  id="$("${COMPOSE[@]}" ps -q "$service")"
   [[ -n "$id" ]] || fail "Compose has no container for $service."
   health="$(docker inspect -f '{{.State.Health.Status}}' "$id" 2>/dev/null || true)"
   [[ "$health" == healthy ]] || fail "Compose service $service is not healthy."
