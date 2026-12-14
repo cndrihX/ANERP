@@ -1,0 +1,178 @@
+name: Oracle read-only release verification
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_id:
+        description: Installed 12-character release ID to verify
+        type: string
+        required: true
+        default: a710548c7f63
+
+permissions:
+  contents: read
+
+concurrency:
+  group: oracle-read-only-release-verification
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify staged release and host state without changing anything
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate requested release ID
+        shell: bash
+        env:
+          RELEASE_ID: ${{ inputs.release_id }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_ID" =~ ^[0-9a-f]{12}$ ]] || {
+            echo "release_id must be exactly 12 lowercase hexadecimal characters." >&2
+            exit 1
+          }
+
+      - name: Configure pinned deployment SSH identity
+        shell: bash
+        env:
+          HOST: ${{ secrets.ANERP_DEPLOY_HOST }}
+          USER: ${{ secrets.ANERP_DEPLOY_USER }}
+          PRIVATE_KEY: ${{ secrets.ANERP_DEPLOY_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.ANERP_DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          [[ -n "$HOST" && -n "$USER" && -n "$PRIVATE_KEY" && -n "$KNOWN_HOSTS" ]] || {
+            echo "One or more ANERP_DEPLOY_* repository secrets are missing." >&2
+            exit 1
+          }
+          [[ "$USER" == "anerp-deploy" ]] || { echo "Unexpected deployment account." >&2; exit 1; }
+          install -m 700 -d "$HOME/.ssh"
+          printf '%s\n' "$PRIVATE_KEY" | tr -d '\r' > "$HOME/.ssh/anerp_deploy_key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/anerp_deploy_key" "$HOME/.ssh/known_hosts"
+          ssh-keygen -y -f "$HOME/.ssh/anerp_deploy_key" >/dev/null
+          ssh-keygen -F "$HOST" -f "$HOME/.ssh/known_hosts" >/dev/null
+          echo "Pinned SSH identity configured."
+
+      - name: Run read-only host and release audit
+        shell: bash
+        env:
+          HOST: ${{ secrets.ANERP_DEPLOY_HOST }}
+          USER: ${{ secrets.ANERP_DEPLOY_USER }}
+          RELEASE_ID: ${{ inputs.release_id }}
+        run: |
+          set -euo pipefail
+          trap 'rm -f "$HOME/.ssh/anerp_deploy_key"' EXIT
+          ssh -i "$HOME/.ssh/anerp_deploy_key" -p 22 \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=20 \
+            "$USER@$HOST" "bash -s -- '$RELEASE_ID'" <<'REMOTE'
+          set -euo pipefail
+          release_id="$1"
+          root="/opt/anerp"
+          releases="$root/releases"
+          release="$releases/$release_id"
+          [[ "$(id -un)" == "anerp-deploy" ]] || { echo "Unexpected remote identity." >&2; exit 1; }
+          [[ -d "$releases" ]] || { echo "Release directory missing." >&2; exit 1; }
+          [[ -d "$release" && -f "$release/manifest.json" ]] || {
+            echo "Requested release or manifest is missing: $release" >&2
+            exit 1
+          }
+
+          python3 - "$release/manifest.json" "$release_id" <<'PY'
+          import json, pathlib, re, sys
+          path = pathlib.Path(sys.argv[1])
+          release_id = sys.argv[2]
+          with path.open(encoding="utf-8") as stream:
+              manifest = json.load(stream)
+          commit = manifest.get("commit")
+          if manifest.get("repository") != "cndrihX/ANERP":
+              raise SystemExit("FAIL: manifest repository mismatch")
+          if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40}", commit):
+              raise SystemExit("FAIL: manifest commit is not a full Git SHA")
+          if commit[:12] != release_id:
+              raise SystemExit("FAIL: release directory does not match manifest commit")
+          print("RELEASE_ID=" + release_id)
+          print("RELEASE_COMMIT=" + commit)
+          print("MANIFEST_REPOSITORY=" + manifest["repository"])
+          print("MANIFEST_RUN_ID=" + str(manifest.get("run_id", "UNKNOWN")))
+          print("MANIFEST_VALID=YES")
+          PY
+
+          printf 'REMOTE_HOSTNAME=%s\n' "$(hostname)"
+          printf 'REMOTE_USER=%s\n' "$(id -un)"
+          printf 'RELEASE_OWNER=%s\n' "$(stat -c '%U:%G' "$release")"
+          printf 'RELEASE_MODE=%s\n' "$(stat -c '%a' "$release")"
+          [[ "$(stat -c '%U' "$release")" == "anerp-deploy" ]] || {
+            echo "FAIL: release directory is not owned by anerp-deploy." >&2
+            exit 1
+          }
+          [[ ! -L "$release" ]] || { echo "FAIL: release path must be a real directory." >&2; exit 1; }
+
+          for pointer in current previous; do
+            path="$root/$pointer"
+            if [[ -L "$path" ]]; then
+              target="$(readlink -f "$path" || true)"
+              case "$target" in
+                "$releases"/*)
+                  [[ -d "$target" && -f "$target/manifest.json" ]] || {
+                    echo "FAIL: $pointer points to an incomplete release." >&2
+                    exit 1
+                  }
+                  printf '%s_TARGET=%s\n' "${pointer^^}" "$target"
+                  ;;
+                *)
+                  echo "FAIL: $pointer points outside the releases directory." >&2
+                  exit 1
+                  ;;
+              esac
+            elif [[ -e "$path" ]]; then
+              echo "FAIL: $path exists but is not a symlink." >&2
+              exit 1
+            else
+              printf '%s=NOT_CONFIGURED\n' "${pointer^^}"
+            fi
+          done
+
+          echo "=== Resource snapshot (read-only) ==="
+          free -h
+          df -h "$root"
+          printf 'ROOT_FILESYSTEM=%s\n' "$(findmnt -n -o SOURCE /)"
+
+          echo "=== Matching systemd services (read-only) ==="
+          if command -v systemctl >/dev/null 2>&1; then
+            units="$(systemctl list-units --type=service --all --no-legend --no-pager 2>/dev/null | grep -Ei 'anerp|php-fpm|postgres|redis' || true)"
+            if [[ -n "$units" ]]; then
+              printf '%s\n' "$units"
+            else
+              echo "MATCHING_SYSTEMD_SERVICES=NONE"
+            fi
+          else
+            echo "SYSTEMD_INSPECTION=UNAVAILABLE"
+          fi
+
+          echo "=== Docker containers (read-only) ==="
+          if command -v docker >/dev/null 2>&1; then
+            if docker ps -a --format '{{.Names}}|{{.Image}}|{{.Status}}' >/tmp/anerp-docker-audit 2>/dev/null; then
+              if grep -Ei 'anerp|postgres|redis' /tmp/anerp-docker-audit; then
+                echo "MATCHING_DOCKER_CONTAINERS=LISTED_ABOVE"
+              else
+                echo "MATCHING_DOCKER_CONTAINERS=NONE"
+              fi
+              rm -f /tmp/anerp-docker-audit
+            else
+              echo "DOCKER_INSPECTION=UNAVAILABLE_TO_DEPLOY_ACCOUNT"
+            fi
+          else
+            echo "DOCKER=NOT_INSTALLED"
+          fi
+
+          echo "VERIFICATION=PASS"
+          echo "HOST_MUTATIONS=NONE"
+          echo "SERVICE_ACTION=NONE"
+          echo "DATABASE_ACTION=NONE"
+          REMOTE
+          echo "Read-only release verification completed."
+
