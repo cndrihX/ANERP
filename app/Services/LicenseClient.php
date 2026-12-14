@@ -27,6 +27,16 @@ class LicenseClient
         $request = Http::acceptJson()->timeout(20);
 
         if ((string) config('anerp.license_key_id', 'anerp-license-v1') === 'anerp-license-staging-v1') {
+            $issuer = rtrim((string) config('anerp.license_url'), '/');
+            $issuerParts = parse_url($issuer);
+            if (
+                ! is_array($issuerParts)
+                || strtolower((string) ($issuerParts['scheme'] ?? '')) !== 'https'
+                || strtolower((string) ($issuerParts['host'] ?? '')) !== 'anerp-web-git-feat-sandbox-session-lifecycle-casndrih.vercel.app'
+            ) {
+                throw new RuntimeException('The staging bypass credential is restricted to the designated ANERP Preview issuer URL.');
+            }
+
             $secret = trim((string) config('anerp.license_protection_bypass_secret', ''));
             if (! preg_match('/^[A-Za-z0-9]{32}$/', $secret)) {
                 throw new RuntimeException('The protected ANERP staging licensing issuer requires a valid 32-character Vercel automation bypass secret.');
