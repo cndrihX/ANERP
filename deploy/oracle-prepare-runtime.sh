@@ -208,6 +208,7 @@ prepare_data_dir "$POSTGRES_PATH" "$PG_UID" "$PG_GID" 0700
 prepare_data_dir "$REDIS_PATH" "$REDIS_UID" "$REDIS_GID" 0700
 prepare_data_dir "$STORAGE_PATH" 33 33 0770
 prepare_data_dir "$ARCHIVE_PATH" 33 33 0700
+prepare_data_dir "$HOST_LOG_PATH" 0 33 0750
 
 # Rocky Linux normally runs SELinux in Enforcing mode. Docker bind-backed
 # volumes need a persistent container_file_t label, not just Unix ownership.
@@ -255,7 +256,6 @@ for relative in app app/public app/private app/private/backups framework framewo
     fi
   fi
 done
-prepare_data_dir "$HOST_LOG_PATH" 0 33 0750
 install -d -o root -g root -m 0700 "$BACKUP_PATH"
 
 COMPOSE=(
