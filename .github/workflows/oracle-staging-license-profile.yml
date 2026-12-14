@@ -1,0 +1,212 @@
+name: Oracle ANERP staging licence profile sync
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/oracle-staging-license-profile.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: oracle-staging-license-profile
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Set protected Oracle staging issuer profile without booting ANERP
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Configure pinned Oracle administrator SSH identity
+        shell: bash
+        env:
+          HOST: ${{ secrets.ORACLE_SSH_HOST }}
+          USER: ${{ secrets.ORACLE_SSH_USER }}
+          PRIVATE_KEY: ${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.ORACLE_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          [[ "$HOST" =~ ^[A-Za-z0-9.-]+$ && "$USER" == "rocky" ]]
+          [[ -n "$PRIVATE_KEY" && -n "$KNOWN_HOSTS" ]]
+          install -m 700 -d "$HOME/.ssh"
+          printf '%s\n' "$PRIVATE_KEY" | tr -d '\r' > "$HOME/.ssh/oracle_admin_key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/oracle_admin_key" "$HOME/.ssh/known_hosts"
+          ssh-keygen -y -f "$HOME/.ssh/oracle_admin_key" >/dev/null
+          ssh-keygen -F "$HOST" -f "$HOME/.ssh/known_hosts" >/dev/null
+
+      - name: Atomically configure and verify staging issuer profile
+        shell: bash
+        env:
+          HOST: ${{ secrets.ORACLE_SSH_HOST }}
+          USER: ${{ secrets.ORACLE_SSH_USER }}
+        run: |
+          set -euo pipefail
+          trap 'rm -f "$HOME/.ssh/oracle_admin_key" "$HOME/.ssh/known_hosts"' EXIT
+          ssh -i "$HOME/.ssh/oracle_admin_key" -p 22 \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=20 \
+            "$USER@$HOST" 'sudo -n bash -s' <<'REMOTE'
+          set -Eeuo pipefail
+          [[ "$(id -u)" == "0" && "${SUDO_USER:-rocky}" == "rocky" ]]
+          [[ "$(hostname -s)" == "anerp-linux" ]]
+
+          ROOT="/opt/anerp"
+          ENV_FILE="$ROOT/.env"
+          CURRENT="$ROOT/current"
+          TARGET_URL="https://anerp-web-git-feat-sandbox-session-lifecycle-casndrih.vercel.app"
+          TARGET_KEY_ID="anerp-license-staging-v1"
+          TARGET_PUBLIC_KEY="/var/www/html/config/anerp-license-staging-public-key.pem"
+
+          [[ -d "$ROOT" && ! -L "$ROOT" ]]
+          [[ -L "$CURRENT" ]]
+          RELEASE="$(readlink -f "$CURRENT")"
+          case "$RELEASE" in "$ROOT"/releases/*) ;; *) echo "Current release target is outside the protected releases directory." >&2; exit 1 ;; esac
+          [[ -d "$RELEASE" && -f "$RELEASE/docker-compose.yml" && -f "$RELEASE/docker-compose.oracle.yml" ]]
+          [[ -f "$ENV_FILE" && ! -L "$ENV_FILE" ]]
+          [[ "$(stat -c '%U:%G:%a' "$ENV_FILE")" == "root:root:600" ]]
+          [[ -L "$RELEASE/.env" && "$(readlink -f "$RELEASE/.env")" == "$ENV_FILE" ]]
+
+          BACKUP_DIR="$ROOT/backups/config"
+          install -d -o root -g root -m 0700 "$BACKUP_DIR"
+          BACKUP_FILE="$BACKUP_DIR/env-before-staging-license-profile-$(date -u +%Y%m%dT%H%M%SZ)-$$"
+          cp --preserve=mode,ownership,timestamps -- "$ENV_FILE" "$BACKUP_FILE"
+          chown root:root "$BACKUP_FILE"
+          chmod 0600 "$BACKUP_FILE"
+
+          python3 - "$ENV_FILE" "$TARGET_URL" "$TARGET_KEY_ID" "$TARGET_PUBLIC_KEY" <<'PY'
+          import os
+          import sys
+          import tempfile
+          from pathlib import Path
+
+          path = Path(sys.argv[1])
+          expected = {
+              "ANERP_LICENSE_URL": sys.argv[2],
+              "ANERP_LICENSE_KEY_ID": sys.argv[3],
+              "ANERP_LICENSE_PUBLIC_KEY": sys.argv[4],
+          }
+          original = path.read_text(encoding="utf-8")
+          newline = "\r\n" if "\r\n" in original else "\n"
+          lines = original.splitlines(keepends=True)
+          positions = {key: [] for key in expected}
+
+          for index, line in enumerate(lines):
+              bare = line.rstrip("\r\n")
+              if bare.lstrip().startswith("#") or "=" not in bare:
+                  continue
+              key = bare.partition("=")[0].strip()
+              if key.startswith("export "):
+                  key = key[7:].strip()
+              if key in positions:
+                  positions[key].append(index)
+
+          for key, indexes in positions.items():
+              if len(indexes) > 1:
+                  raise SystemExit("Duplicate " + key + " entries; refusing an ambiguous update.")
+              if indexes:
+                  index = indexes[0]
+                  bare = lines[index].rstrip("\r\n")
+                  ending = lines[index][len(bare):] or newline
+                  prefix = bare.partition("=")[0]
+                  lines[index] = prefix + "=" + expected[key] + ending
+              else:
+                  if lines and not lines[-1].endswith(("\n", "\r")):
+                      lines[-1] += newline
+                  lines.append(key + "=" + expected[key] + newline)
+
+          fd, temporary = tempfile.mkstemp(prefix=".env.staging.", dir=str(path.parent))
+          try:
+              os.fchmod(fd, 0o600)
+              os.fchown(fd, 0, 0)
+              with os.fdopen(fd, "w", encoding="utf-8", newline="") as stream:
+                  stream.write("".join(lines))
+                  stream.flush()
+                  os.fsync(stream.fileno())
+              os.replace(temporary, path)
+              directory_fd = os.open(path.parent, os.O_RDONLY)
+              try:
+                  os.fsync(directory_fd)
+              finally:
+                  os.close(directory_fd)
+          except BaseException:
+              try:
+                  os.unlink(temporary)
+              except FileNotFoundError:
+                  pass
+              raise
+          PY
+
+          [[ "$(stat -c '%U:%G:%a' "$ENV_FILE")" == "root:root:600" ]]
+          python3 - "$ENV_FILE" "$TARGET_URL" "$TARGET_KEY_ID" "$TARGET_PUBLIC_KEY" <<'PY'
+          import sys
+          from pathlib import Path
+
+          path = Path(sys.argv[1])
+          expected = {
+              "ANERP_LICENSE_URL": sys.argv[2],
+              "ANERP_LICENSE_KEY_ID": sys.argv[3],
+              "ANERP_LICENSE_PUBLIC_KEY": sys.argv[4],
+          }
+          values = {}
+          for line in path.read_text(encoding="utf-8").splitlines():
+              if line.lstrip().startswith("#") or "=" not in line:
+                  continue
+              key, value = line.split("=", 1)
+              key = key.strip()
+              if key.startswith("export "):
+                  key = key[7:].strip()
+              if key in expected:
+                  values.setdefault(key, []).append(value.strip().strip('"').strip("'"))
+          if any(values.get(key) != [value] for key, value in expected.items()):
+              raise SystemExit("Oracle staging issuer profile verification failed.")
+          print("STAGING_ISSUER_PROFILE=VERIFIED")
+          PY
+
+          BYPASS_STATUS="$(python3 - "$ENV_FILE" <<'PY'
+          import re
+          import sys
+          from pathlib import Path
+
+          values = []
+          for line in Path(sys.argv[1]).read_text(encoding="utf-8").splitlines():
+              if line.lstrip().startswith("#") or "=" not in line:
+                  continue
+              key, value = line.split("=", 1)
+              if key.strip() == "ANERP_LICENSE_PROTECTION_BYPASS_SECRET":
+                  values.append(value.strip().strip('"').strip("'"))
+          if len(values) > 1:
+              raise SystemExit("Duplicate ANERP_LICENSE_PROTECTION_BYPASS_SECRET entries.")
+          print("CONFIGURED" if values and re.fullmatch(r"[A-Za-z0-9]{32}", values[0]) else "PENDING_SECURE_PROVISIONING")
+          PY
+          )"
+          echo "STAGING_BYPASS_SECRET_STATUS=$BYPASS_STATUS"
+          echo "ENV_FILE_PERMISSIONS=ROOT_600"
+          echo "BACKUP_FILE_CREATED=YES"
+
+          COMPOSE=(
+            docker compose
+            --project-name anerp
+            --project-directory "$RELEASE"
+            --env-file "$ENV_FILE"
+            --file "$RELEASE/docker-compose.yml"
+            --file "$RELEASE/docker-compose.oracle.yml"
+          )
+          "${COMPOSE[@]}" config --quiet
+          EFFECTIVE_PROFILE="$("${COMPOSE[@]}" config --format json | python3 -c 'import json,sys; d=json.load(sys.stdin); e=d.get("services",{}).get("app",{}).get("environment",{}); print("|".join([e.get("ANERP_LICENSE_URL",""),e.get("ANERP_LICENSE_KEY_ID",""),e.get("ANERP_LICENSE_PUBLIC_KEY","")]))')"
+          [[ "$EFFECTIVE_PROFILE" == "$TARGET_URL|$TARGET_KEY_ID|$TARGET_PUBLIC_KEY" ]] || {
+            echo "Compose did not inject the expected staging issuer profile." >&2
+            exit 1
+          }
+          echo "COMPOSE_APP_STAGING_ISSUER=VERIFIED"
+          echo "APPLICATION_SERVICES=NOT_STARTED_OR_RESTARTED"
+          echo "DATABASE_AND_REDIS=UNCHANGED"
+          echo "LICENCE_ACTIVATION=NOT_RUN"
+          echo "DATABASE_MIGRATIONS=NOT_RUN"
+          echo "COMPANY_OR_ADMIN_CREATION=NOT_RUN"
+          REMOTE
+          echo "Oracle staging issuer profile sync completed."
