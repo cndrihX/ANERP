@@ -61,7 +61,7 @@ def b64url(data: bytes) -> str:
 def sign_entitlement(installation_id: str, fingerprint: str) -> str:
     now = int(time.time())
     license_expiry = datetime.now(timezone.utc) + timedelta(days=365)
-    header = b64url(json.dumps({"alg": "RS256", "typ": "JWT", "kid": "anerp-ci-test-v1"}, separators=(",", ":")).encode())
+    header = b64url(json.dumps({"alg": "RS256", "typ": "JWT", "kid": "anerp-license-v1"}, separators=(",", ":")).encode())
     claims = {
         "iss": ISSUER,
         "aud": "anerp-ova",
