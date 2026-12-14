@@ -266,10 +266,16 @@ jobs:
               echo "Public firewalld zone is not active; refusing web-service removal." >&2
               exit 1
             }
-            ssh_allowed="$(firewall-cmd --zone=public --query-service=ssh >/dev/null 2>&1 && echo yes || echo no)"
-            ssh_port_allowed="$(firewall-cmd --zone=public --query-port=22/tcp >/dev/null 2>&1 && echo yes || echo no)"
-            [[ "$ssh_allowed" == yes || "$ssh_port_allowed" == yes ]] || {
-              echo "SSH is not explicitly allowed in the public zone; refusing firewall changes." >&2
+            ssh_allowed_runtime="$(firewall-cmd --zone=public --query-service=ssh >/dev/null 2>&1 && echo yes || echo no)"
+            ssh_port_allowed_runtime="$(firewall-cmd --zone=public --query-port=22/tcp >/dev/null 2>&1 && echo yes || echo no)"
+            ssh_allowed_permanent="$(firewall-cmd --permanent --zone=public --query-service=ssh >/dev/null 2>&1 && echo yes || echo no)"
+            ssh_port_allowed_permanent="$(firewall-cmd --permanent --zone=public --query-port=22/tcp >/dev/null 2>&1 && echo yes || echo no)"
+            [[ "$ssh_allowed_runtime" == yes || "$ssh_port_allowed_runtime" == yes ]] || {
+              echo "SSH is not allowed in the active public zone; refusing firewall changes." >&2
+              exit 1
+            }
+            [[ "$ssh_allowed_permanent" == yes || "$ssh_port_allowed_permanent" == yes ]] || {
+              echo "SSH is not allowed in the permanent public zone; refusing firewall changes." >&2
               exit 1
             }
           fi
@@ -361,10 +367,23 @@ jobs:
           fi
           if [[ "$web_choice" == remove ]]; then
             for service in http https; do
-              firewall-cmd --zone=public --remove-service="$service" >/dev/null 2>&1 || true
-              firewall-cmd --permanent --zone=public --remove-service="$service" >/dev/null 2>&1 || true
+              if firewall-cmd --zone=public --query-service="$service" >/dev/null 2>&1; then
+                firewall-cmd --zone=public --remove-service="$service" >/dev/null
+              fi
+              if firewall-cmd --permanent --zone=public --query-service="$service" >/dev/null 2>&1; then
+                firewall-cmd --permanent --zone=public --remove-service="$service" >/dev/null
+              fi
+              if firewall-cmd --zone=public --query-service="$service" >/dev/null 2>&1; then
+                echo "$service remains enabled in the runtime public zone; triggering rollback." >&2
+                exit 1
+              fi
+              if firewall-cmd --permanent --zone=public --query-service="$service" >/dev/null 2>&1; then
+                echo "$service remains enabled in the permanent public zone; triggering rollback." >&2
+                exit 1
+              fi
             done
             echo "WEB_SERVICES_CHANGE=REMOVED_FROM_PUBLIC_ZONE"
+            echo "WEB_SERVICES_POSTCHECK=PASS"
           fi
 
           ssh_lines="# Managed by ANERP controlled host hardening workflow"
