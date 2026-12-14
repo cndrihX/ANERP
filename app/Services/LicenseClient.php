@@ -209,7 +209,8 @@ class LicenseClient
 
         $header = json_decode($headerJson, true);
         $claims = json_decode($payloadJson, true);
-        if (!is_array($header) || !is_array($claims) || ($header['alg'] ?? '') !== 'RS256') return null;
+        if (!is_array($header) || !is_array($claims) || ($header['alg'] ?? '') !== 'RS256' ||
+            ($header['kid'] ?? null) !== (string) config('anerp.license_key_id', 'anerp-license-v1')) return null;
 
         $keyPath = (string) config('anerp.license_public_key_path');
         $publicKey = is_file($keyPath) ? openssl_pkey_get_public((string) file_get_contents($keyPath)) : false;
