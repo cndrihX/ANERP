@@ -1,6 +1,10 @@
 name: Oracle final staging inventory and hardening review
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/oracle-final-staging-review.yml
   workflow_dispatch:
 
 permissions:
