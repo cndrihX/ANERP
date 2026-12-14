@@ -77,6 +77,42 @@ The workflow then confirms live ESXi connectivity and TLS trust, checks the sour
 
 The workflow does not stop, power off, overwrite or delete the source VM. It does not overwrite an existing target VM. It deliberately leaves the imported test VM running and retains the OVA, checksum and a sanitised acceptance summary on the runner's evidence volume.
 
+## 4A. Running from the feature branch before merge
+
+GitHub only accepts `workflow_dispatch` events for a workflow file that exists on the repository's default branch. Since this workflow is intentionally held in draft PR #23 and has not been merged, it will not yet appear in the Actions sidebar. Do not merge it merely to unlock dispatch; the normal review/authorization gate still applies.
+
+Before that merge, an infrastructure operator can use the existing export/import scripts from this feature branch directly on the prepared Linux runner. Set the same secret values locally in a protected shell or a secure secret manager; do not commit them, print them, or paste them into chat:
+
+```bash
+set -Eeuo pipefail
+umask 077
+unset GOVC_INSECURE
+
+# Set these securely in the operator's shell/secret manager:
+# GOVC_URL, GOVC_USERNAME, GOVC_PASSWORD
+# ANERP_ESXI_VM, ANERP_TEST_OVA, ANERP_ESXI_VM_NAME
+# ANERP_ESXI_DATASTORE, ANERP_ESXI_RESOURCE_POOL, ANERP_ESXI_VM_FOLDER
+# ANERP_ESXI_IMPORT_OPTIONS, ANERP_ESXI_IMPORT_CONFIRMATION
+# ANERP_TEST_VM_URL, ANERP_ESXI_EVIDENCE_ROOT
+
+govc about >/dev/null
+SOURCE_INFO="$(mktemp)"
+trap 'rm -f "$SOURCE_INFO"' EXIT
+govc vm.info -json "$ANERP_ESXI_VM" > "$SOURCE_INFO"
+test "$(jq -r '.VirtualMachines[0].Runtime.PowerState // empty' "$SOURCE_INFO")" = "poweredOff"
+
+RUN_DIR="$ANERP_ESXI_EVIDENCE_ROOT/manual-$(date -u +%Y%m%dT%H%M%SZ)"
+mkdir -m 0700 -p "$RUN_DIR"
+bash deploy/export-esxi-ova.sh "$RUN_DIR/export"
+
+# Set ANERP_TEST_OVA to the one .ova produced in "$RUN_DIR/export".
+# Set ANERP_ESXI_IMPORT_CONFIRMATION exactly to:
+#   IMPORT AND POWER ON $ANERP_ESXI_VM_NAME
+bash deploy/import-esxi-test-ova.sh
+```
+
+The import-spec JSON must map every required source network to the dedicated test port group. Use a unique target VM name beginning `ANERP-TEST-`, plus explicitly named test/staging datastore, resource pool and inventory folder. The import script verifies the adjacent SHA-256 file, refuses an existing target VM, and requires the exact confirmation before power-on.
+
 ## 5. Post-boot checks required for the full ESXi gate
 
 A successful workflow is only the export/import/boot/HTTP-health portion. The infrastructure and application operators must still capture and sign:
