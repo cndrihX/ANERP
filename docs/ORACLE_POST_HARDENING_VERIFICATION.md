@@ -62,3 +62,42 @@ Until this manual console review is completed, report `OCI_NETWORK_REVIEW=OPEN`.
 The workflow does not install packages, edit files, change firewall rules, alter services, reboot the VM, change OCI networking, inspect secret values, or activate an ANERP release. It emits `HOST_MUTATIONS=NONE` on both success and assertion failure. It does not run migrations or start application/database services.
 
 A successful guest verification proves only the checks listed above at the time of the run. It does not close the OCI console review, prove ESXi OVA export/import/boot, establish production readiness, or replace penetration-test and external statutory acceptance.
+
+
+## Listener bind-address audit
+
+Run `.github/workflows/oracle-listener-exposure-audit.yml` manually to inspect actual local bind addresses and interface assignments without changing the host. It records:
+
+- interface IPv4/IPv6 addresses and default routes;
+- the `ss` listener view when the utility is installed;
+- independently decoded IPv4 and IPv6 TCP LISTEN endpoints from `/proc/net/tcp` and `tcp6`;
+- locally bound UDP endpoints from `/proc/net/udp` and `udp6`;
+- a scope label distinguishing wildcard, loopback, link-local and private/internal addresses;
+- explicit service labels for SSH (22), rpcbind (111), DHCP client (68), chronyd (323), HTTP (80), HTTPS (443), PostgreSQL (5432) and Redis (6379).
+
+A wildcard IPv4 bind (`0.0.0.0`) or IPv6 bind (`::`) means the process listens on all addresses for that IP family; it does not by itself prove Internet reachability. A loopback bind is local to the host. Private/internal and link-local binds must be compared with interface assignment, routing and OCI ingress rules. IPv4/IPv6 listener evidence is not a substitute for OCI VCN security controls.
+
+## OCI cloud ingress comparison
+
+No OCI API credential or console session is connected to this repository workflow. Therefore OCI VNIC, NSG and Security List contents remain manual evidence; do not mark them reviewed based on the guest-OS results.
+
+In Oracle Cloud Console, inspect the instance VNIC and record:
+1. Every attached Network Security Group (NSG).
+2. The VNIC subnet and every Security List associated with that subnet.
+3. Ingress rules from every attached NSG and every subnet Security List, including both IPv4 and IPv6.
+4. Source CIDR, protocol, destination port range, and whether a rule is stateful or stateless.
+
+Compare with the current listener inventory. Preserve TCP/22 from `0.0.0.0/0` because worldwide SSH access was explicitly requested. Do not permit public ingress to TCP/111 or UDP/111; if rpcbind is bound to wildcard addresses, confirm the cloud rules do not expose it and investigate whether the NFS/RPC dependency can safely be removed later. Do not add public UDP/68 or UDP/323 rules merely because those sockets exist. Keep TCP/5432 and TCP/6379 private. Remove unintended `::/0` rules as well as broad IPv4 rules.
+
+The expected public ingress baseline for this staging VM is:
+
+| Protocol / port | OCI ingress expectation |
+|---|---|
+| TCP 22 | Allow from `0.0.0.0/0` as explicitly requested; consider a narrower source range when administrator egress IPs are stable |
+| TCP/UDP 111 | No broad public ingress |
+| UDP 68 and UDP 323 | No broad public ingress |
+| TCP 80 and TCP 443 | No broad public ingress while no web service is hosted |
+| TCP 5432 and TCP 6379 | No public ingress |
+| IPv6 `::/0` | No unintended exposure; allow only explicitly approved services |
+
+Capture VCN/subnet/VNIC names or IDs, all NSG and Security List names/IDs, the reviewed ingress rules, reviewer and timestamp. Do not change OCI rules during this evidence-gathering step. Until this console inspection is recorded, the overall cloud-network acceptance gate remains `OPEN`.
