@@ -93,7 +93,7 @@ Trigger: manual **workflow_dispatch** only. The default operation is `audit`, wh
 
 The `apply` operation requires the exact confirmation string `APPLY_ORACLE_HARDENING` and at least one explicit change selection. Every setting defaults to `keep`:
 
-- `rpcbind=disable`: the apply guard remains conservative and currently refuses while any listed NFS-related unit is active. Do not weaken this guard solely because no mounts appear; first review the audit's unit properties, dependency graphs, configuration and journal evidence, then adjust the guard only when genuine consumers are ruled out.
+- `rpcbind=disable`: refuses when NFS mounts are active or configured in `/etc/fstab`, exports are configured in `/etc/exports`, `nfs-server.service` or `rpc-statd.service` is active, or `rpc-statd-notify.service` is not a successfully completed one-shot. The generic `nfs-client.target` and a completed `sm-notify` one-shot are not treated as active rpcbind consumers by themselves; actual mounts, server exports and the NFS locking daemon remain blockers.
 - `web_services=remove`: removes HTTP and HTTPS from the public firewalld zone at runtime and permanently, only after verifying that SSH remains allowed.
 - `x11_forwarding=disable`, `tcp_forwarding=disable`, and `root_login=disable`: write a managed SSH drop-in only after confirming that the `rocky` key-based administrator access and password-authentication-off baseline are intact. TCP forwarding can affect SSH tunnels; root-login disabling affects direct root SSH access.
 
