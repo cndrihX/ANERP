@@ -126,7 +126,7 @@ final class LicenseOfflineGraceTest extends TestCase
         try {
             (new LicenseClient())->terms();
             self::fail('The protected staging issuer must not be contacted without its bypass secret.');
-        } catch (\\RuntimeException $exception) {
+        } catch (\RuntimeException $exception) {
             self::assertStringContainsString('requires a valid 32-character', $exception->getMessage());
         }
 
@@ -141,7 +141,7 @@ final class LicenseOfflineGraceTest extends TestCase
         try {
             (new LicenseClient())->terms();
             self::fail('The staging bypass secret must never be sent to an unapproved issuer host.');
-        } catch (\\RuntimeException $exception) {
+        } catch (\RuntimeException $exception) {
             self::assertStringContainsString('restricted to the designated ANERP Preview issuer URL', $exception->getMessage());
         }
 
