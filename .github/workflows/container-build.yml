@@ -14,11 +14,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Validate Compose configuration
+      - name: Validate base and Oracle Compose configurations
         run: |
           cp .env.example .env
           sed -i 's/REPLACE_WITH_A_LONG_RANDOM_SECRET/ci-only-placeholder-secret/g' .env
           docker compose config --quiet
+          bash deploy/tests/oracle-runtime-config-smoke.sh
+      - name: Validate Oracle preparation scripts
+        run: |
+          bash -n deploy/oracle-prepare-runtime.sh
+          bash -n deploy/oracle-postgres-backup.sh
+          bash -n deploy/tests/oracle-runtime-config-smoke.sh
       - name: PHP syntax check
         run: |
           docker run --rm -v "$PWD":/workspace -w /workspace php:8.4-cli sh -lc 'find app routes database -name "*.php" -print0 | xargs -0 -n1 php -l'

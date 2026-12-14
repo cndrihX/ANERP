@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily ANERP PostgreSQL backup (02:15 Papua New Guinea time)
+
+[Timer]
+OnCalendar=*-*-* 16:15:00 UTC
+Persistent=true
+RandomizedDelaySec=300
+Unit=anerp-postgres-backup.service
+
+[Install]
+WantedBy=timers.target

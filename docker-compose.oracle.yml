@@ -1,0 +1,21 @@
+# Oracle staging overlay: Docker named volumes are backed by explicit host directories.
+# The preparation script creates these paths and sets container-compatible ownership first.
+volumes:
+  postgres_data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${ANERP_POSTGRES_DATA_PATH:?ANERP_POSTGRES_DATA_PATH must be set}
+  redis_data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${ANERP_REDIS_DATA_PATH:?ANERP_REDIS_DATA_PATH must be set}
+  storage_data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${ANERP_STORAGE_DATA_PATH:?ANERP_STORAGE_DATA_PATH must be set}

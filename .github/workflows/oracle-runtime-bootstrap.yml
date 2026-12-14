@@ -1,0 +1,168 @@
+name: Oracle replacement VM runtime preparation
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/oracle-runtime-bootstrap.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: oracle-runtime-bootstrap
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'infra: prepare Oracle staging storage and PostgreSQL' }}
+    name: Deliver release and prepare persistent PostgreSQL runtime
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - name: Check out the exact main commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Package immutable source release
+        id: package
+        shell: bash
+        run: |
+          set -euo pipefail
+          commit="$(git rev-parse HEAD)"
+          release_id="${commit:0:12}"
+          raw="$RUNNER_TEMP/anerp-$release_id.tar"
+          package="$RUNNER_TEMP/anerp-$release_id.tar.gz"
+          python3 - "$commit" "$GITHUB_RUN_ID" "$RUNNER_TEMP/manifest.json" <<'PY'
+          import json, sys
+          commit, run_id, destination = sys.argv[1:]
+          with open(destination, "w", encoding="utf-8") as f:
+              json.dump({"repository":"cndrihX/ANERP","commit":commit,"run_id":run_id}, f, sort_keys=True)
+              f.write("\n")
+          PY
+          git archive --format=tar --output="$raw" HEAD
+          tar --append --file="$raw" -C "$RUNNER_TEMP" manifest.json
+          gzip -n "$raw"
+          echo "release_id=$release_id" >> "$GITHUB_OUTPUT"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "package=$package" >> "$GITHUB_OUTPUT"
+          echo "checksum=$(sha256sum "$package" | awk '{print $1}')" >> "$GITHUB_OUTPUT"
+          echo "Prepared source release $release_id for commit $commit."
+
+      - name: Configure dedicated deployment SSH identity
+        shell: bash
+        env:
+          HOST: ${{ secrets.ANERP_DEPLOY_HOST }}
+          USER: ${{ secrets.ANERP_DEPLOY_USER }}
+          PRIVATE_KEY: ${{ secrets.ANERP_DEPLOY_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.ANERP_DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          [[ "$USER" == "anerp-deploy" && -n "$HOST" && -n "$PRIVATE_KEY" && -n "$KNOWN_HOSTS" ]]
+          install -m 700 -d "$HOME/.ssh"
+          printf '%s\n' "$PRIVATE_KEY" | tr -d '\r' > "$HOME/.ssh/anerp_deploy_key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/anerp_deploy_key" "$HOME/.ssh/known_hosts"
+          ssh-keygen -y -f "$HOME/.ssh/anerp_deploy_key" >/dev/null
+          ssh-keygen -F "$HOST" -f "$HOME/.ssh/known_hosts" >/dev/null
+
+      - name: Transfer and install immutable release
+        shell: bash
+        env:
+          HOST: ${{ secrets.ANERP_DEPLOY_HOST }}
+          USER: ${{ secrets.ANERP_DEPLOY_USER }}
+          RELEASE_ID: ${{ steps.package.outputs.release_id }}
+          COMMIT: ${{ steps.package.outputs.commit }}
+          PACKAGE: ${{ steps.package.outputs.package }}
+          CHECKSUM: ${{ steps.package.outputs.checksum }}
+        run: |
+          set -euo pipefail
+          remote_file="/opt/anerp/releases/.incoming-$RELEASE_ID-$GITHUB_RUN_ID.tar.gz"
+          scp -i "$HOME/.ssh/anerp_deploy_key" -P 22 \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=20 \
+            "$PACKAGE" "$USER@$HOST:$remote_file"
+          ssh -i "$HOME/.ssh/anerp_deploy_key" -p 22 \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=20 \
+            "$USER@$HOST" "bash -s -- '$RELEASE_ID' '$GITHUB_RUN_ID' '$COMMIT' '$CHECKSUM'" <<'REMOTE'
+          set -euo pipefail
+          release_id="$1"; run_id="$2"; commit="$3"; expected="$4"
+          root="/opt/anerp"; releases="$root/releases"
+          incoming="$releases/.incoming-$release_id-$run_id.tar.gz"
+          target="$releases/$release_id"
+          [[ "$(id -un)" == "anerp-deploy" ]]
+          [[ "$release_id" =~ ^[0-9a-f]{12}$ && "$commit" =~ ^[0-9a-f]{40}$ && "$expected" =~ ^[0-9a-f]{64}$ ]]
+          [[ -f "$incoming" && -w "$releases" ]]
+          if [[ -e "$target" ]]; then
+            python3 - "$target/manifest.json" "$commit" <<'PY'
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8") as f: data=json.load(f)
+          if data.get("commit") != sys.argv[2]: raise SystemExit("Existing release has a different commit.")
+          PY
+            rm -f "$incoming"
+            echo "RELEASE_ALREADY_INSTALLED=$release_id"
+          else
+            printf '%s  %s\n' "$expected" "$incoming" | sha256sum -c -
+            tar -tzf "$incoming" >/dev/null
+            staging="$(mktemp -d "$releases/.staging-$release_id.XXXXXX")"
+            cleanup() { rm -rf "$staging"; rm -f "$incoming"; }
+            trap cleanup EXIT
+            tar --no-same-owner --no-same-permissions -xzf "$incoming" -C "$staging"
+            python3 - "$staging/manifest.json" "$commit" <<'PY'
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8") as f: data=json.load(f)
+          if data.get("commit") != sys.argv[2]: raise SystemExit("Manifest commit mismatch.")
+          if data.get("repository") != "cndrihX/ANERP": raise SystemExit("Manifest repository mismatch.")
+          PY
+            mv "$staging" "$target"
+            trap - EXIT
+            rm -f "$incoming"
+            echo "RELEASE_INSTALLED=$release_id"
+          fi
+          REMOTE
+          echo "Immutable source release delivered. The application is not yet activated."
+
+      - name: Configure administrator SSH identity
+        shell: bash
+        env:
+          HOST: ${{ secrets.ORACLE_SSH_HOST }}
+          USER: ${{ secrets.ORACLE_SSH_USER }}
+          PRIVATE_KEY: ${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.ORACLE_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          [[ "$USER" == "rocky" && -n "$HOST" && -n "$PRIVATE_KEY" && -n "$KNOWN_HOSTS" ]]
+          install -m 700 -d "$HOME/.ssh"
+          printf '%s\n' "$PRIVATE_KEY" | tr -d '\r' > "$HOME/.ssh/oracle_admin_key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$HOME/.ssh/oracle_admin_known_hosts"
+          chmod 600 "$HOME/.ssh/oracle_admin_key" "$HOME/.ssh/oracle_admin_known_hosts"
+          ssh-keygen -y -f "$HOME/.ssh/oracle_admin_key" >/dev/null
+          ssh-keygen -F "$HOST" -f "$HOME/.ssh/oracle_admin_known_hosts" >/dev/null
+
+      - name: Prepare persistent directories, PostgreSQL, Redis and images
+        shell: bash
+        env:
+          HOST: ${{ secrets.ORACLE_SSH_HOST }}
+          USER: ${{ secrets.ORACLE_SSH_USER }}
+          RELEASE_ID: ${{ steps.package.outputs.release_id }}
+        run: |
+          set -euo pipefail
+          trap 'rm -f "$HOME/.ssh/anerp_deploy_key" "$HOME/.ssh/oracle_admin_key"' EXIT
+          ssh -i "$HOME/.ssh/oracle_admin_key" -p 22 \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \
+            -o UserKnownHostsFile="$HOME/.ssh/oracle_admin_known_hosts" -o ConnectTimeout=20 \
+            "$USER@$HOST" "sudo -n bash -s -- '$RELEASE_ID'" <<'REMOTE'
+          set -euo pipefail
+          release_id="$1"
+          [[ "$release_id" =~ ^[0-9a-f]{12}$ ]]
+          release="/opt/anerp/releases/$release_id"
+          [[ -f "$release/deploy/oracle-prepare-runtime.sh" ]]
+          sudo -n bash "$release/deploy/oracle-prepare-runtime.sh"
+          REMOTE
