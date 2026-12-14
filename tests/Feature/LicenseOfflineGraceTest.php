@@ -106,6 +106,7 @@ final class LicenseOfflineGraceTest extends TestCase
     {
         $secret = str_repeat('A', 32);
         Config::set('anerp.license_key_id', 'anerp-license-staging-v1');
+        Config::set('anerp.license_url', 'https://anerp-web-git-feat-sandbox-session-lifecycle-casndrih.vercel.app');
         Config::set('anerp.license_protection_bypass_secret', $secret);
 
         $terms = (new LicenseClient())->terms();
@@ -127,6 +128,21 @@ final class LicenseOfflineGraceTest extends TestCase
             self::fail('The protected staging issuer must not be contacted without its bypass secret.');
         } catch (\\RuntimeException $exception) {
             self::assertStringContainsString('requires a valid 32-character', $exception->getMessage());
+        }
+
+        Http::assertNothingSent();
+    }
+
+    public function test_staging_bypass_secret_is_not_sent_to_an_unapproved_issuer_host(): void
+    {
+        Config::set('anerp.license_key_id', 'anerp-license-staging-v1');
+        Config::set('anerp.license_protection_bypass_secret', str_repeat('C', 32));
+
+        try {
+            (new LicenseClient())->terms();
+            self::fail('The staging bypass secret must never be sent to an unapproved issuer host.');
+        } catch (\\RuntimeException $exception) {
+            self::assertStringContainsString('restricted to the designated ANERP Preview issuer URL', $exception->getMessage());
         }
 
         Http::assertNothingSent();
