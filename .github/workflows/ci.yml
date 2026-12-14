@@ -56,8 +56,8 @@ jobs:
       DB_HOST: 127.0.0.1
       DB_PORT: 5432
       DB_DATABASE: anerp_test
-      DB_USERNAME: anerp_ci
-      DB_PASSWORD: anerp-ci-only-for-actions
+      DB_USERNAME: postgres
+      DB_PASSWORD: postgres
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -69,7 +69,7 @@ jobs:
           extensions: mbstring, intl, pdo_pgsql
           coverage: none
 
-      - name: Create a non-superuser PostgreSQL role for real RLS verification
+      - name: Create a restricted PostgreSQL role and isolated RLS database
         env:
           PGPASSWORD: postgres
         run: |
@@ -77,11 +77,9 @@ jobs:
           psql --host 127.0.0.1 --port 5432 --username postgres --dbname anerp_test --set ON_ERROR_STOP=1 <<'SQL'
           CREATE ROLE anerp_ci LOGIN PASSWORD 'anerp-ci-only-for-actions'
             NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
-          ALTER DATABASE anerp_test OWNER TO anerp_ci;
-          ALTER SCHEMA public OWNER TO anerp_ci;
-          GRANT USAGE, CREATE ON SCHEMA public TO anerp_ci;
+          CREATE DATABASE anerp_rls_test OWNER anerp_ci;
           SQL
-          role_flags="$(PGPASSWORD='anerp-ci-only-for-actions' psql --host 127.0.0.1 --port 5432 --username anerp_ci --dbname anerp_test --set ON_ERROR_STOP=1 --tuples-only --no-align \
+          role_flags="$(PGPASSWORD='anerp-ci-only-for-actions' psql --host 127.0.0.1 --port 5432 --username anerp_ci --dbname anerp_rls_test --set ON_ERROR_STOP=1 --tuples-only --no-align \
             --command="SELECT rolsuper::text || ':' || rolbypassrls::text FROM pg_roles WHERE rolname=current_user")"
           [[ "$role_flags" == "false:false" ]] || {
             echo "PostgreSQL RLS test role must be non-superuser and NOBYPASSRLS; observed flags: $role_flags" >&2
@@ -102,6 +100,26 @@ jobs:
           else
             echo "No project test files exist on this phase; migration smoke test completed."
           fi
+
+      - name: Run focused PostgreSQL RLS integration tests as NOBYPASSRLS
+        env:
+          DB_CONNECTION: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 5432
+          DB_DATABASE: anerp_rls_test
+          DB_USERNAME: anerp_ci
+          DB_PASSWORD: anerp-ci-only-for-actions
+          ANERP_SKIP_LICENSE_CHECK_IN_TESTS: 'true'
+        run: |
+          set -euo pipefail
+          composer create-project laravel/laravel:^13.0 /tmp/anerp-rls-test --no-interaction --no-security-blocking
+          cp -a app routes database resources /tmp/anerp-rls-test/
+          cp config/anerp.php /tmp/anerp-rls-test/config/anerp.php
+          rm -f /tmp/anerp-rls-test/tests/Feature/ExampleTest.php /tmp/anerp-rls-test/tests/Unit/ExampleTest.php
+          cp -a "$GITHUB_WORKSPACE/tests/." /tmp/anerp-rls-test/tests/
+          cd /tmp/anerp-rls-test
+          php artisan migrate:fresh --force
+          php artisan test --filter=CompanyRlsContextTest
 
   container-build:
     name: Build deployment image
