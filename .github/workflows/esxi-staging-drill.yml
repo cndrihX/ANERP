@@ -108,6 +108,14 @@ jobs:
             echo "Production-like folder, datastore or resource-pool names are rejected." >&2
             exit 2
           }
+          [[ "${TARGET_DATASTORE,,}" == *staging* || "${TARGET_DATASTORE,,}" == *test* ]] || {
+            echo "Datastore name must explicitly identify a staging/test datastore." >&2
+            exit 2
+          }
+          [[ "${TARGET_RESOURCE_POOL,,}" == *staging* || "${TARGET_RESOURCE_POOL,,}" == *test* ]] || {
+            echo "Resource-pool name must explicitly identify a staging/test pool." >&2
+            exit 2
+          }
           [[ "$IMPORT_CONFIRMATION" == "IMPORT AND POWER ON $TARGET_VM" ]] || {
             echo "Exact confirmation is required: IMPORT AND POWER ON $TARGET_VM" >&2
             exit 2
