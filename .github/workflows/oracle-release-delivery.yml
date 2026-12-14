@@ -62,7 +62,6 @@ jobs:
           git archive --format=tar --output="$raw_archive" HEAD
           tar --append --file="$raw_archive" -C "$RUNNER_TEMP" manifest.json
           gzip -n "$raw_archive"
-          mv "$raw_archive.gz" "$package"
           checksum="$(sha256sum "$package" | awk '{print $1}')"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
           echo "release_id=$release_id" >> "$GITHUB_OUTPUT"
