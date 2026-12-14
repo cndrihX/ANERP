@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   prepare:
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'infra: prepare Oracle staging storage and PostgreSQL' }}
+    if: "${{ github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'infra: prepare Oracle staging storage and PostgreSQL' }}"
     name: Deliver release and prepare persistent PostgreSQL runtime
     runs-on: ubuntu-latest
     timeout-minutes: 50
