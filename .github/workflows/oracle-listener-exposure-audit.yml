@@ -1,0 +1,158 @@
+name: Oracle listener exposure audit
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: oracle-listener-exposure-audit
+  cancel-in-progress: false
+
+jobs:
+  inspect-listeners:
+    name: Read-only bind-address and interface inventory
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Validate administrator SSH secrets
+        shell: bash
+        env:
+          HOST: ${{ secrets.ORACLE_SSH_HOST }}
+          USER: ${{ secrets.ORACLE_SSH_USER }}
+          PRIVATE_KEY: ${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.ORACLE_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          [[ -n "$HOST" && -n "$USER" && -n "$PRIVATE_KEY" && -n "$KNOWN_HOSTS" ]] || {
+            echo "One or more ORACLE_SSH_* secrets are missing." >&2
+            exit 1
+          }
+          [[ "$HOST" =~ ^[A-Za-z0-9.-]+$ ]]
+          [[ "$USER" == rocky ]]
+
+      - name: Configure pinned administrator SSH identity
+        shell: bash
+        env:
+          HOST: ${{ secrets.ORACLE_SSH_HOST }}
+          PRIVATE_KEY: ${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.ORACLE_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          install -m 700 -d "$HOME/.ssh"
+          printf '%s\n' "$PRIVATE_KEY" | tr -d '\r' > "$HOME/.ssh/oracle_admin_key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/oracle_admin_key" "$HOME/.ssh/known_hosts"
+          ssh-keygen -y -f "$HOME/.ssh/oracle_admin_key" >/dev/null
+          ssh-keygen -F "$HOST" -f "$HOME/.ssh/known_hosts" >/dev/null
+          echo "ADMIN_KEY_PARSE=PASS"
+          echo "PINNED_HOST_KEY=PASS"
+
+      - name: Collect exact listener addresses and interfaces
+        shell: bash
+        env:
+          HOST: ${{ secrets.ORACLE_SSH_HOST }}
+          USER: ${{ secrets.ORACLE_SSH_USER }}
+        run: |
+          set -euo pipefail
+          ssh -i "$HOME/.ssh/oracle_admin_key" -p 22 \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=20 \
+            "$USER@$HOST" 'test "$(id -un)" = rocky && echo FRESH_ADMIN_SSH=PASS && sudo -n bash -s' <<'REMOTE'
+          set -euo pipefail
+          [[ "$SUDO_USER" == rocky && "$(id -u)" == 0 ]]
+          echo "HOSTNAME=$(hostname)"
+          echo "=== Interfaces and assigned addresses ==="
+          ip -o addr show
+          echo "=== Default routes ==="
+          ip route show default || true
+          ip -6 route show default || true
+          echo "=== ss listener view (when installed) ==="
+          if command -v ss >/dev/null 2>&1; then
+            ss -H -lntup 2>/dev/null || true
+          else
+            echo "SS_COMMAND_AVAILABLE=NO"
+          fi
+          echo "=== Exact /proc listener address decoding ==="
+          python3 - <<'PY'
+          import ipaddress
+          import socket
+          from pathlib import Path
+
+          tables = [
+              ("TCP4", "/proc/net/tcp", socket.AF_INET, "tcp"),
+              ("TCP6", "/proc/net/tcp6", socket.AF_INET6, "tcp"),
+              ("UDP4", "/proc/net/udp", socket.AF_INET, "udp"),
+              ("UDP6", "/proc/net/udp6", socket.AF_INET6, "udp"),
+          ]
+          rows = 0
+          ssh_listener = False
+
+          def decode_address(encoded, family):
+              raw = bytes.fromhex(encoded)
+              if family == socket.AF_INET:
+                  return socket.inet_ntop(family, raw[::-1])
+              # Linux /proc/net/tcp6 stores each 32-bit word in host byte order.
+              raw = b"".join(raw[i:i + 4][::-1] for i in range(0, 16, 4))
+              return socket.inet_ntop(family, raw)
+
+          for label, filename, family, proto in tables:
+              path = Path(filename)
+              if not path.is_file():
+                  print(f"{label}_TABLE=UNAVAILABLE")
+                  continue
+              lines = path.read_text().splitlines()[1:]
+              for line in lines:
+                  fields = line.split()
+                  if len(fields) < 4:
+                      continue
+                  local_hex, state = fields[1], fields[3]
+                  if proto == "tcp" and state != "0A":
+                      continue
+                  if ":" not in local_hex:
+                      continue
+                  address_hex, port_hex = local_hex.rsplit(":", 1)
+                  try:
+                      address = decode_address(address_hex, family)
+                      port = int(port_hex, 16)
+                      parsed = ipaddress.ip_address(address)
+                  except (ValueError, OSError):
+                      continue
+                  if parsed.is_unspecified:
+                      scope = "WILDCARD_ALL_INTERFACES"
+                  elif parsed.is_loopback:
+                      scope = "LOOPBACK_ONLY"
+                  elif parsed.is_link_local:
+                      scope = "LINK_LOCAL"
+                  elif parsed.is_private:
+                      scope = "PRIVATE_OR_INTERNAL_ADDRESS"
+                  else:
+                      scope = "NON_PRIVATE_ASSIGNED_ADDRESS"
+                  service = {
+                      22: "ssh", 111: "rpcbind", 68: "dhcp-client",
+                      323: "chronyd", 80: "http", 443: "https",
+                      5432: "postgresql", 6379: "redis",
+                  }.get(port, "other")
+                  print(
+                      f"LISTENER protocol={label} address={address} "
+                      f"port={port} service={service} state={state} scope={scope}"
+                  )
+                  rows += 1
+                  if proto == "tcp" and port == 22:
+                      ssh_listener = True
+
+          print(f"LISTENER_ROWS={rows}")
+          print(f"SSH_TCP_LISTENER_PORT_22={'YES' if ssh_listener else 'NO'}")
+          if not ssh_listener:
+              raise SystemExit("TCP/22 listener not found; investigate SSH exposure.")
+          PY
+          echo "OCI_NETWORK_REVIEW=MANUAL_CONSOLE_REQUIRED"
+          echo "HOST_MUTATIONS=NONE"
+          REMOTE
+
+      - name: Remove temporary administrator SSH identity
+        if: always()
+        shell: bash
+        run: rm -f "$HOME/.ssh/oracle_admin_key"
