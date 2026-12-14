@@ -1,6 +1,25 @@
 name: Oracle release delivery and control
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/oracle-release-delivery.yml
+      - app/**
+      - bootstrap/**
+      - config/**
+      - database/**
+      - deploy/**
+      - public/**
+      - resources/**
+      - routes/**
+      - tests/**
+      - artisan
+      - composer.json
+      - composer.lock
+      - docker-compose.yml
+      - docker-compose.oracle.yml
+      - phpunit.xml
   workflow_dispatch:
     inputs:
       operation:
@@ -24,6 +43,7 @@ on:
 
 permissions:
   contents: read
+  checks: read
 
 concurrency:
   group: oracle-release-delivery
@@ -31,7 +51,7 @@ concurrency:
 
 jobs:
   deliver:
-    if: inputs.operation == 'deliver'
+    if: github.event_name == 'push' || inputs.operation == 'deliver'
     name: Package and transfer an immutable ANERP release
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -39,9 +59,67 @@ jobs:
       - name: Check out selected source ref
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ inputs.ref || github.sha }}
           fetch-depth: 1
           persist-credentials: false
+
+      - name: Resolve immutable source commit
+        id: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          commit="$(git rev-parse HEAD)"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "SOURCE_COMMIT=$commit"
+
+      - name: Wait for exact-commit CI and security checks
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ steps.source.outputs.commit }}
+        run: |
+          set -euo pipefail
+          deadline=$((SECONDS + 2400))
+          api_base="${GITHUB_API_URL:-https://api.github.com}"
+          while (( SECONDS < deadline )); do
+            response="$(curl --retry 3 --retry-delay 2 --retry-all-errors -fsSL \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              "$api_base/repos/$GITHUB_REPOSITORY/commits/$COMMIT/check-runs?per_page=100")"
+            state="$(python3 -c '
+          import json,sys
+          data=json.load(sys.stdin)
+          required={"Phase 2 SQLite migrations and workflow tests","Reporting and tenant-isolation tests","Secret scanning","Container vulnerability scan","PHP dependency audit","Build deployment image","build"}
+          selected={}
+          for run in data.get("check_runs",[]):
+              if run.get("name") in required:
+                  selected[run["name"]]=run
+          missing=required-set(selected)
+          if missing:
+              print("WAIT")
+              print("Waiting for checks: "+", ".join(sorted(missing)),file=sys.stderr)
+          elif any(item.get("status") != "completed" for item in selected.values()):
+              print("WAIT")
+              for name,item in sorted(selected.items()):
+                  print("{}: {}".format(name,item.get("status")),file=sys.stderr)
+          elif any(item.get("conclusion") != "success" for item in selected.values()):
+              print("FAIL")
+              for name,item in sorted(selected.items()):
+                  print("{}: {}".format(name,item.get("conclusion")),file=sys.stderr)
+          else:
+              print("PASS")
+          ' <<< "$response")"
+            echo "EXACT_COMMIT_CHECK_STATE=$state"
+            case "$state" in
+              PASS) echo "SOURCE_CI_SECURITY_CONTAINER_CHECKS=PASS"; exit 0 ;;
+              FAIL) echo "Required checks failed; refusing Oracle release delivery." >&2; exit 1 ;;
+              WAIT) sleep 15 ;;
+              *) echo "Could not determine check status; refusing release delivery." >&2; exit 1 ;;
+            esac
+          done
+          echo "Timed out waiting for exact-commit checks; refusing release delivery." >&2
+          exit 1
 
       - name: Build source archive and checksum
         id: package
