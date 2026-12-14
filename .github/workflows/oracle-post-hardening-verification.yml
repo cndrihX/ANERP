@@ -1,0 +1,140 @@
+name: Oracle post-hardening verification
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: oracle-post-hardening-verification
+  cancel-in-progress: false
+
+jobs:
+  verify-host:
+    name: Independently verify Oracle hardening state
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Validate administrator SSH secrets
+        shell: bash
+        env:
+          HOST: \${{ secrets.ORACLE_SSH_HOST }}
+          USER: \${{ secrets.ORACLE_SSH_USER }}
+          PRIVATE_KEY: \${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: \${{ secrets.ORACLE_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          [[ -n "$HOST" && -n "$USER" && -n "$PRIVATE_KEY" && -n "$KNOWN_HOSTS" ]] || exit 1
+          [[ "$HOST" =~ ^[A-Za-z0-9.-]+$ ]]
+          [[ "$USER" == rocky ]]
+
+      - name: Configure pinned SSH identity
+        shell: bash
+        env:
+          HOST: \${{ secrets.ORACLE_SSH_HOST }}
+          PRIVATE_KEY: \${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: \${{ secrets.ORACLE_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          install -m 700 -d "$HOME/.ssh"
+          printf '%s\n' "$PRIVATE_KEY" | tr -d '\r' > "$HOME/.ssh/oracle_admin_key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/oracle_admin_key" "$HOME/.ssh/known_hosts"
+          ssh-keygen -y -f "$HOME/.ssh/oracle_admin_key" >/dev/null
+          ssh-keygen -F "$HOST" -f "$HOME/.ssh/known_hosts" >/dev/null
+          echo "ADMIN_KEY_PARSE=PASS"
+          echo "PINNED_HOST_KEY=PASS"
+
+      - name: Run independent read-only host acceptance checks
+        shell: bash
+        env:
+          HOST: \${{ secrets.ORACLE_SSH_HOST }}
+          USER: \${{ secrets.ORACLE_SSH_USER }}
+        run: |
+          set -euo pipefail
+          ssh -i "$HOME/.ssh/oracle_admin_key" -p 22 \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=20 \
+            "$USER@$HOST" 'test "$(id -un)" = rocky && echo FRESH_ADMIN_SSH=PASS && sudo -n bash -s' <<'REMOTE'
+          set -uo pipefail
+          if [[ "$SUDO_USER" != rocky || "$(id -u)" != 0 ]]; then
+            echo "ADMINISTRATOR_SUDO_IDENTITY=FAIL"
+            exit 1
+          fi
+          failures=0
+          pass() { echo "$1=PASS"; }
+          fail() { echo "$1=FAIL"; failures=$((failures + 1)); }
+          value_of() { awk -v key="$1" '$1 == key { print $2; exit }' <<< "$effective_ssh"; }
+
+          echo "HOSTNAME=$(hostname)"
+          pass "ADMINISTRATOR_SUDO_IDENTITY"
+
+          if firewall-cmd --state >/dev/null 2>&1; then pass "FIREWALLD_ACTIVE"; else fail "FIREWALLD_ACTIVE"; fi
+          zones="$(firewall-cmd --get-active-zones 2>/dev/null || true)"
+          if grep -qx public <<< "$zones"; then pass "PUBLIC_ZONE_ACTIVE"; else fail "PUBLIC_ZONE_ACTIVE"; fi
+
+          for scope in runtime permanent; do
+            flag=()
+            [[ "$scope" == permanent ]] && flag=(--permanent)
+            ssh_service=no
+            ssh_port=no
+            firewall-cmd "\${flag[@]}" --zone=public --query-service=ssh >/dev/null 2>&1 && ssh_service=yes
+            firewall-cmd "\${flag[@]}" --zone=public --query-port=22/tcp >/dev/null 2>&1 && ssh_port=yes
+            echo "SSH_FIREWALL_\${scope^^}=service:$ssh_service port22:$ssh_port"
+            if [[ "$ssh_service" == yes || "$ssh_port" == yes ]]; then pass "SSH_FIREWALL_\${scope^^}"; else fail "SSH_FIREWALL_\${scope^^}"; fi
+
+            for item in "http:80/tcp" "https:443/tcp"; do
+              service="\${item%%:*}"
+              port="\${item#*:}"
+              service_open=no
+              port_open=no
+              firewall-cmd "\${flag[@]}" --zone=public --query-service="$service" >/dev/null 2>&1 && service_open=yes
+              firewall-cmd "\${flag[@]}" --zone=public --query-port="$port" >/dev/null 2>&1 && port_open=yes
+              echo "PUBLIC_\${service^^}_\${scope^^}=service:$service_open port:$port_open"
+              if [[ "$service_open" == no && "$port_open" == no ]]; then pass "PUBLIC_\${service^^}_\${scope^^}_CLOSED"; else fail "PUBLIC_\${service^^}_\${scope^^}_CLOSED"; fi
+            done
+          done
+
+          if sshd -t; then pass "SSHD_CONFIG_SYNTAX"; else fail "SSHD_CONFIG_SYNTAX"; fi
+          effective_ssh="$(sshd -T -C user=rocky,host=localhost,addr=127.0.0.1 2>/dev/null || true)"
+          [[ "$(value_of pubkeyauthentication)" == yes ]] && pass "SSH_PUBLIC_KEY_AUTH" || fail "SSH_PUBLIC_KEY_AUTH"
+          [[ "$(value_of passwordauthentication)" == no ]] && pass "SSH_PASSWORD_AUTH_DISABLED" || fail "SSH_PASSWORD_AUTH_DISABLED"
+          [[ "$(value_of kbdinteractiveauthentication)" == no ]] && pass "SSH_KEYBOARD_INTERACTIVE_DISABLED" || fail "SSH_KEYBOARD_INTERACTIVE_DISABLED"
+          [[ "$(value_of x11forwarding)" == no ]] && pass "SSH_X11_FORWARDING_DISABLED" || fail "SSH_X11_FORWARDING_DISABLED"
+          [[ "$(value_of allowtcpforwarding)" == yes ]] && pass "SSH_TCP_FORWARDING_PRESERVED" || fail "SSH_TCP_FORWARDING_PRESERVED"
+          root_policy="$(value_of permitrootlogin)"
+          echo "SSH_PERMIT_ROOT_LOGIN=$root_policy"
+          case "$root_policy" in without-password|prohibit-password) pass "SSH_ROOT_KEY_ONLY_POLICY" ;; *) fail "SSH_ROOT_KEY_ONLY_POLICY" ;; esac
+
+          for unit in rpcbind.service rpcbind.socket; do
+            systemctl is-active --quiet "$unit" && active=active || active=inactive
+            systemctl is-enabled --quiet "$unit" && enabled=enabled || enabled="$(systemctl is-enabled "$unit" 2>/dev/null || echo disabled)"
+            echo "$unit active=$active enabled=$enabled"
+            [[ "$active" == active && "$enabled" == enabled ]] && pass "\${unit//./_}_PRESERVED" || fail "\${unit//./_}_PRESERVED"
+          done
+
+          selinux="$(getenforce 2>/dev/null || echo unavailable)"
+          echo "SELINUX_MODE=$selinux"
+          [[ "$selinux" == Enforcing ]] && pass "SELINUX_ENFORCING" || fail "SELINUX_ENFORCING"
+
+          echo "LISTENING_SOCKETS_BEGIN"
+          ss -H -lntu 2>/dev/null | awk '{ print $1, $5 }' | sort -u
+          echo "LISTENING_SOCKETS_END"
+
+          if [[ "$failures" -eq 0 ]]; then
+            echo "POST_HARDENING_VERIFICATION=PASS"
+            echo "HOST_MUTATIONS=NONE"
+            exit 0
+          fi
+          echo "POST_HARDENING_VERIFICATION=FAIL"
+          echo "FAILED_CHECKS=$failures"
+          echo "HOST_MUTATIONS=NONE"
+          exit 1
+          REMOTE
+
+      - name: Remove temporary SSH identity
+        if: always()
+        shell: bash
+        run: rm -f "$HOME/.ssh/oracle_admin_key"
