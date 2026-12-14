@@ -58,10 +58,7 @@ if [[ ! -e "$ENV_FILE" && ! -L "$ENV_FILE" ]]; then
   DB_SECRET="$(openssl rand -hex 32)"
   APP_KEY_VALUE="base64:$(openssl rand -base64 32 | tr -d '\n')"
   export DB_SECRET APP_KEY_VALUE ENV_FILE RELEASE_DIR
-  [[ -d "$ROOT" && ! -L "$ROOT" ]] || {
-    echo "Expected existing deployment root $ROOT; refusing to create or change it." >&2
-    exit 4
-  }
+  install -d -o root -g root -m 0700 "$ROOT"
   python3 <<'PY'
 import os
 from pathlib import Path
@@ -211,7 +208,6 @@ prepare_data_dir "$POSTGRES_PATH" "$PG_UID" "$PG_GID" 0700
 prepare_data_dir "$REDIS_PATH" "$REDIS_UID" "$REDIS_GID" 0700
 prepare_data_dir "$STORAGE_PATH" 33 33 0770
 prepare_data_dir "$ARCHIVE_PATH" 33 33 0700
-prepare_data_dir "$HOST_LOG_PATH" 0 33 0750
 
 # Rocky Linux normally runs SELinux in Enforcing mode. Docker bind-backed
 # volumes need a persistent container_file_t label, not just Unix ownership.
@@ -259,6 +255,7 @@ for relative in app app/public app/private app/private/backups framework framewo
     fi
   fi
 done
+prepare_data_dir "$HOST_LOG_PATH" 0 33 0750
 install -d -o root -g root -m 0700 "$BACKUP_PATH"
 
 COMPOSE=(

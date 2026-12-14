@@ -1,6 +1,10 @@
-name: Oracle database and persistent-storage readiness audit
+name: Oracle replacement VM runtime verification audit
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/oracle-database-storage-audit.yml
   workflow_dispatch:
 
 permissions:
@@ -12,9 +16,9 @@ concurrency:
 
 jobs:
   audit:
-    name: Read-only database and storage readiness
+    name: Read-only replacement VM runtime and backup audit
     runs-on: ubuntu-latest
-    timeout-minutes: 7
+    timeout-minutes: 10
     steps:
       - name: Validate administrator SSH access
         shell: bash
@@ -26,8 +30,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ -n "$HOST" && -n "$USER" && -n "$PRIVATE_KEY" && -n "$KNOWN_HOSTS" ]]
-          [[ "$HOST" =~ ^[A-Za-z0-9.-]+$ ]]
-          [[ "$USER" == "rocky" ]]
+          [[ "$HOST" =~ ^[A-Za-z0-9.-]+$ && "$USER" == "rocky" ]]
           install -m 700 -d "$HOME/.ssh"
           printf '%s\n' "$PRIVATE_KEY" | tr -d '\r' > "$HOME/.ssh/oracle_admin_key"
           printf '%s\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
@@ -35,7 +38,7 @@ jobs:
           ssh-keygen -y -f "$HOME/.ssh/oracle_admin_key" >/dev/null
           ssh-keygen -F "$HOST" -f "$HOME/.ssh/known_hosts" >/dev/null
 
-      - name: Inspect database services, storage and container volumes
+      - name: Verify replacement VM runtime, persistence and backup (read-only)
         shell: bash
         env:
           HOST: ${{ secrets.ORACLE_SSH_HOST }}
@@ -48,69 +51,104 @@ jobs:
             -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \
             -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=20 \
             "$USER@$HOST" 'bash -s' <<'REMOTE'
-          set -euo pipefail
+          set -Eeuo pipefail
           [[ "$(id -un)" == rocky && "$(id -u)" != 0 ]]
           sudo -n true
-          echo "=== Host resources ==="
+          ROOT="/opt/anerp"
+          ENV_FILE="$ROOT/.env"
+          CURRENT="$ROOT/current"
+          BACKUP_DIR="$ROOT/backups/postgres"
+
+          echo "=== Host identity and capacity ==="
+          hostnamectl --static
+          uname -m
           free -h
           df -hT /
-          echo "=== Filesystem mounts and persistent mount points ==="
-          findmnt -rn -o TARGET,SOURCE,FSTYPE,OPTIONS | sed -E 's/(password|token|secret|credential)=[^, ]+/\1=[REDACTED]/Ig'
-          echo "=== ANERP filesystem paths (metadata only) ==="
-          for path in /opt/anerp /opt/anerp/releases /opt/anerp/shared /var/lib/anerp /var/lib/pgsql /var/lib/postgresql; do
-            if [[ -e "$path" ]]; then
-              stat -c 'PATH=%n TYPE=%F OWNER=%U:%G MODE=%a' "$path"
-              findmnt -T "$path" -n -o TARGET,SOURCE,FSTYPE
-            else
-              echo "PATH=$path STATUS=ABSENT"
-            fi
-          done
-          echo "=== Database and application systemd units ==="
-          for unit in postgresql.service postgresql-16.service postgresql-15.service mariadb.service mysqld.service redis.service redis-server.service php-fpm.service docker.service; do
-            if systemctl list-unit-files "$unit" --no-legend 2>/dev/null | grep -q "$unit"; then
-              active="$(systemctl is-active "$unit" 2>/dev/null || true)"
-              enabled="$(systemctl is-enabled "$unit" 2>/dev/null || true)"
-              printf 'UNIT=%s ACTIVE=%s ENABLED=%s\n' "$unit" "${active:-unknown}" "${enabled:-unknown}"
-            fi
-          done
-          echo "=== Database binaries ==="
-          for binary in psql postgres pg_ctl mariadb mysql redis-server; do
-            if command -v "$binary" >/dev/null 2>&1; then
-              printf 'BINARY=%s PATH=%s\n' "$binary" "$(command -v "$binary")"
-            else
-              printf 'BINARY=%s STATUS=ABSENT\n' "$binary"
-            fi
-          done
-          echo "=== Database listener ports ==="
-          sudo -n ss -lntup | awk 'NR==1 || $5 ~ /:(5432|3306|6379)$/'
-          echo "=== Docker volume metadata ==="
-          if command -v docker >/dev/null 2>&1; then
-            sudo -n docker volume ls --format '{{.Name}}|{{.Driver}}'
-            while IFS= read -r volume; do
-              [[ -n "$volume" ]] || continue
-              sudo -n docker volume inspect --format 'VOLUME={{.Name}} DRIVER={{.Driver}} MOUNTPOINT={{.Mountpoint}}' "$volume"
-            done < <(sudo -n docker volume ls -q)
-          else
-            echo "DOCKER=NOT_INSTALLED"
+          echo "SELINUX_MODE=$(getenforce 2>/dev/null || echo Disabled)"
+
+          echo "=== Protected environment metadata (no secrets) ==="
+          [[ -f "$ENV_FILE" && ! -L "$ENV_FILE" ]]
+          [[ "$(sudo -n stat -c '%U:%G:%a' "$ENV_FILE")" == "root:root:600" ]]
+          sudo -n awk -F= '/^(APP_ENV|APP_DEBUG|DB_CONNECTION|DB_HOST|DB_DATABASE|POSTGRES_DB|POSTGRES_USER)=/ {print $1 "=" $2}' "$ENV_FILE"
+          if sudo -n grep -Eq '^(APP_KEY|DB_PASSWORD|POSTGRES_PASSWORD)=($|REPLACE_WITH_)' "$ENV_FILE"; then
+            echo "Protected environment contains an empty or placeholder secret." >&2
+            exit 1
           fi
-          echo "=== Container resource limits (metadata only) ==="
-          ids="$(sudo -n docker ps -aq 2>/dev/null || true)"
-          if [[ -n "$ids" ]]; then
-            while IFS= read -r id; do
-              [[ -n "$id" ]] || continue
-              sudo -n docker inspect --format 'CONTAINER={{.Name}} IMAGE={{.Config.Image}} STATE={{.State.Status}} MEMORY_LIMIT={{.HostConfig.Memory}} CPU_QUOTA={{.HostConfig.CpuQuota}} CPU_PERIOD={{.HostConfig.CpuPeriod}} RESTART={{.HostConfig.RestartPolicy.Name}}' "$id"
-            done <<< "$ids"
-          else
-            echo "CONTAINERS=NONE"
-          fi
-          echo "=== Cgroup memory limits ==="
-          for file in /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory.current /sys/fs/cgroup/memory/memory.limit_in_bytes; do
-            [[ -r "$file" ]] && printf '%s=%s\n' "$file" "$(cat "$file")"
+          echo "ENV_FILE_PERMISSIONS=PASS"
+
+          echo "=== Persistent host directories and filesystem backing ==="
+          for path in /var/lib/anerp/postgres /var/lib/anerp/redis /opt/anerp/shared/storage /opt/anerp/shared/account-archives /opt/anerp/logs/host-snapshots /opt/anerp/backups/postgres; do
+            [[ -d "$path" && ! -L "$path" ]] || { echo "Missing or unsafe persistent path: $path" >&2; exit 1; }
+            sudo -n stat -c 'PATH=%n OWNER=%U:%G MODE=%a' "$path"
+            findmnt -T "$path" -n -o TARGET,SOURCE,FSTYPE
           done
-          echo "DATABASE_STORAGE_AUDIT=PASS"
-          echo "DATABASE_CREDENTIALS_READ=NO"
+          if [[ "$(getenforce 2>/dev/null || echo Disabled)" != "Disabled" ]]; then
+            for path in /var/lib/anerp/postgres /var/lib/anerp/redis /opt/anerp/shared/storage /opt/anerp/shared/account-archives /opt/anerp/logs/host-snapshots; do
+              label="$(sudo -n ls -Zd "$path")"
+              echo "SELINUX_PATH_LABEL=$label"
+              [[ "$label" == *container_file_t* ]] || { echo "Container SELinux label missing on $path" >&2; exit 1; }
+            done
+          fi
+          echo "PERSISTENT_PATHS=PASS"
+
+          echo "=== Docker Compose runtime and private database/cache connectivity ==="
+          [[ -L "$CURRENT" && -f "$CURRENT/docker-compose.yml" && -f "$CURRENT/docker-compose.oracle.yml" ]]
+          RELEASE="$(readlink -f "$CURRENT")"
+          case "$RELEASE" in "$ROOT"/releases/*) ;; *) echo "Current release points outside releases." >&2; exit 1 ;; esac
+          COMPOSE=(sudo -n docker compose --project-name anerp --project-directory "$RELEASE" --env-file "$ENV_FILE" --file "$RELEASE/docker-compose.yml" --file "$RELEASE/docker-compose.oracle.yml")
+          "${COMPOSE[@]}" config --quiet
+          DB_ID="$("${COMPOSE[@]}" ps -q db)"
+          REDIS_ID="$("${COMPOSE[@]}" ps -q redis)"
+          [[ -n "$DB_ID" && -n "$REDIS_ID" ]]
+          DB_HEALTH="$(sudo -n docker inspect -f '{{.State.Health.Status}}' "$DB_ID")"
+          REDIS_HEALTH="$(sudo -n docker inspect -f '{{.State.Health.Status}}' "$REDIS_ID")"
+          echo "POSTGRES_CONTAINER_HEALTH=$DB_HEALTH"
+          echo "REDIS_CONTAINER_HEALTH=$REDIS_HEALTH"
+          [[ "$DB_HEALTH" == healthy && "$REDIS_HEALTH" == healthy ]]
+          DB_PROBE="$("${COMPOSE[@]}" exec -T db sh -lc 'PGPASSWORD="$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -Atqc "SELECT 1"')"
+          [[ "$DB_PROBE" == "1" ]]
+          REDIS_PROBE="$("${COMPOSE[@]}" exec -T redis redis-cli ping)"
+          [[ "$REDIS_PROBE" == "PONG" ]]
+          echo "POSTGRES_AUTHENTICATED_QUERY=PASS"
+          echo "REDIS_PING=PASS"
+
+          RUNNING_IDS="$(sudo -n docker ps -q --filter label=com.docker.compose.project=anerp)"
+          while IFS= read -r id; do
+            [[ -n "$id" ]] || continue
+            service="$(sudo -n docker inspect -f '{{ index .Config.Labels "com.docker.compose.service" }}' "$id")"
+            state="$(sudo -n docker inspect -f '{{.State.Status}}' "$id")"
+            echo "RUNNING_COMPOSE_SERVICE=$service STATE=$state"
+            [[ "$service" == db || "$service" == redis ]] || {
+              echo "Unexpected application-facing service is running: $service" >&2
+              exit 1
+            }
+          done <<< "$RUNNING_IDS"
+          echo "APPLICATION_SERVICES=STOPPED"
+
+          echo "=== Database backup checksum and archive verification ==="
+          mapfile -t dumps < <(find "$BACKUP_DIR" -maxdepth 1 -type f -name 'anerp-postgres-*.dump' -printf '%T@ %p\n' | sort -nr | cut -d' ' -f2-)
+          (("${#dumps[@]}" > 0)) || { echo "No local PostgreSQL dump found." >&2; exit 1; }
+          LATEST="${dumps[0]}"
+          [[ -s "$LATEST" && -s "$LATEST.sha256" ]]
+          (cd "$BACKUP_DIR" && sudo -n sha256sum --check "$(basename "$LATEST").sha256")
+          sudo -n bash -c 'set -o pipefail; docker compose --project-name anerp --project-directory "$1" --env-file /opt/anerp/.env --file "$1/docker-compose.yml" --file "$1/docker-compose.oracle.yml" exec -T db sh -lc "pg_restore --list" < "$2" >/dev/null' _ "$RELEASE" "$LATEST"
+          sudo -n stat -c 'LATEST_BACKUP=%n SIZE_BYTES=%s MODIFIED=%y' "$LATEST"
+          echo "LOCAL_POSTGRES_BACKUP=CHECKSUM_AND_ARCHIVE_PASS"
+
+          echo "=== Daily backup timer and host exposure ==="
+          sudo -n systemctl is-enabled --quiet anerp-postgres-backup.timer
+          sudo -n systemctl is-active --quiet anerp-postgres-backup.timer
+          sudo -n systemctl list-timers anerp-postgres-backup.timer --no-pager
+          echo "DAILY_LOCAL_BACKUP_TIMER=ENABLED_AND_ACTIVE"
+          sudo -n ss -lntup
+          if sudo -n ss -lntup | grep -E ':(5432|6379)[[:space:]]'; then
+            echo "Database/cache listener exposed on host interface." >&2
+            exit 1
+          fi
+          echo "DATABASE_CACHE_HOST_PORTS=NOT_PUBLISHED"
+          echo "OFF_HOST_BACKUP=NOT_CONFIGURED"
           echo "DATABASE_MUTATIONS=NONE"
-          echo "CONTAINER_ACTIONS=NONE"
           echo "SERVICE_ACTIONS=NONE"
           echo "HOST_MUTATIONS=NONE"
+          echo "ORACLE_RUNTIME_READ_ONLY_AUDIT=PASS"
           REMOTE
