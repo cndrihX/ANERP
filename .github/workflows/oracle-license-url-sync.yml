@@ -32,8 +32,8 @@ jobs:
           [[ "$HOST" =~ ^[A-Za-z0-9.-]+$ && "$USER" == "rocky" ]]
           [[ -n "$PRIVATE_KEY" && -n "$KNOWN_HOSTS" ]]
           install -m 700 -d "$HOME/.ssh"
-          printf '%s\\n' "$PRIVATE_KEY" | tr -d '\\r' > "$HOME/.ssh/oracle_admin_key"
-          printf '%s\\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          printf '%s\n' "$PRIVATE_KEY" | tr -d '\r' > "$HOME/.ssh/oracle_admin_key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
           chmod 600 "$HOME/.ssh/oracle_admin_key" "$HOME/.ssh/known_hosts"
           ssh-keygen -y -f "$HOME/.ssh/oracle_admin_key" >/dev/null
           ssh-keygen -F "$HOST" -f "$HOME/.ssh/known_hosts" >/dev/null
@@ -45,14 +45,14 @@ jobs:
           USER: ${{ secrets.ORACLE_SSH_USER }}
         run: |
           set -euo pipefail
-          trap 'rm -f "$HOME/.ssh/oracle_admin_key"' EXIT
-          ssh -i "$HOME/.ssh/oracle_admin_key" -p 22 \\
-            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \\
-            -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \\
-            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=20 \\
+          trap 'rm -f "$HOME/.ssh/oracle_admin_key" "$HOME/.ssh/known_hosts"' EXIT
+          ssh -i "$HOME/.ssh/oracle_admin_key" -p 22 \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=20 \
             "$USER@$HOST" 'sudo -n bash -s' <<'REMOTE'
           set -Eeuo pipefail
-          [[ "$(id -un)" == "rocky" ]]
+          [[ "$(id -u)" == "0" && "${SUDO_USER:-rocky}" == "rocky" ]]
           [[ "$(hostname -s)" == "anerp-linux" ]]
 
           ROOT="/opt/anerp"
@@ -69,7 +69,7 @@ jobs:
           [[ -L "$RELEASE/.env" && "$(readlink -f "$RELEASE/.env")" == "$ENV_FILE" ]]
 
           BEFORE_STATUS="$(python3 - "$ENV_FILE" "$TARGET_URL" <<'PY'
-          import re, sys
+          import sys
           from pathlib import Path
           path, target = sys.argv[1:]
           values = []
@@ -77,9 +77,12 @@ jobs:
               if line.lstrip().startswith("#") or "=" not in line:
                   continue
               key, value = line.split("=", 1)
-              if key.strip() == "ANERP_LICENSE_URL":
+              key = key.strip()
+              if key.startswith("export "):
+                  key = key[7:].strip()
+              if key == "ANERP_LICENSE_URL":
                   value = value.strip()
-                  if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\\"":
+                  if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
                       value = value[1:-1]
                   values.append(value)
           if len(values) > 1:
@@ -105,7 +108,7 @@ jobs:
             chmod 0600 "$BACKUP_FILE"
 
             python3 - "$ENV_FILE" "$TARGET_URL" <<'PY'
-          import os, re, stat, tempfile
+          import os, tempfile
           from pathlib import Path
           import sys
 
@@ -113,18 +116,28 @@ jobs:
           target = sys.argv[2]
           original = path.read_text(encoding="utf-8")
           newline = "\r\n" if "\r\n" in original else "\n"
-          pattern = re.compile(r"^([ \\t]*(?:export[ \\t]+)?ANERP_LICENSE_URL[ \\t]*=)(.*?)(\\r?\\n)?$")
           lines = original.splitlines(keepends=True)
-          matches = [i for i, line in enumerate(lines) if pattern.match(line)]
+          matches = []
+          for index, line in enumerate(lines):
+              bare = line.rstrip("\r\n")
+              if bare.lstrip().startswith("#") or "=" not in bare:
+                  continue
+              key, _, _value = bare.partition("=")
+              key = key.strip()
+              if key.startswith("export "):
+                  key = key[7:].strip()
+              if key == "ANERP_LICENSE_URL":
+                  matches.append(index)
           if len(matches) > 1:
               raise SystemExit("Duplicate ANERP_LICENSE_URL entries; refusing an ambiguous update.")
           if matches:
-              i = matches[0]
-              match = pattern.match(lines[i])
-              ending = match.group(3) or newline
-              lines[i] = match.group(1) + target + ending
+              index = matches[0]
+              bare = lines[index].rstrip("\r\n")
+              ending = lines[index][len(bare):] or newline
+              prefix = bare.partition("=")[0]
+              lines[index] = prefix + "=" + target + ending
           else:
-              if lines and not lines[-1].endswith(("\\n", "\\r")):
+              if lines and not lines[-1].endswith(("\n", "\r")):
                   lines[-1] += newline
               lines.append("ANERP_LICENSE_URL=" + target + newline)
 
@@ -161,8 +174,13 @@ jobs:
               if line.lstrip().startswith("#") or "=" not in line:
                   continue
               key, value = line.split("=", 1)
-              if key.strip() == "ANERP_LICENSE_URL":
-                  value = value.strip().strip('"').strip("'")
+              key = key.strip()
+              if key.startswith("export "):
+                  key = key[7:].strip()
+              if key == "ANERP_LICENSE_URL":
+                  value = value.strip()
+                  if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+                      value = value[1:-1]
                   values.append(value.rstrip("/"))
           if len(values) != 1 or values[0] != target:
               raise SystemExit("Central .env licensing URL verification failed.")
