@@ -26,6 +26,7 @@ jobs:
     timeout-minutes: 50
     steps:
       - name: Verify all source, security and container checks on the triggering commit
+        id: release_checks
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -38,7 +39,7 @@ jobs:
             -H "Accept: application/vnd.github+json" \
             -H "X-GitHub-Api-Version: 2022-11-28" \
             "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/commits/$TARGET_SHA/check-runs?per_page=100")"
-          python3 -c '
+          state="$(python3 -c '
           import json,sys
           data=json.load(sys.stdin)
           runs=data.get("check_runs",[])
@@ -49,20 +50,38 @@ jobs:
                   selected[run["name"]]=run
           missing=required-set(selected)
           if missing:
-              print("Checks not all present yet: "+", ".join(sorted(missing)))
-              raise SystemExit(0)
-          pending=[name for name,item in selected.items() if item.get("status") != "completed"]
-          if pending:
-              print("Checks still running: "+", ".join(sorted(pending)))
-              raise SystemExit(0)
-          failed=[name for name,item in selected.items() if item.get("conclusion") != "success"]
-          if failed:
-              print("Required checks failed: "+", ".join(sorted(failed)),file=sys.stderr)
-              raise SystemExit(1)
-          print("SOURCE_CI_SECURITY_CONTAINER_CHECKS=PASS")
-          ' <<< "$response"
+              print("WAIT")
+              print("Checks not all present yet: "+", ".join(sorted(missing)),file=sys.stderr)
+          elif any(item.get("status") != "completed" for item in selected.values()):
+              print("WAIT")
+              print("Checks still running: "+", ".join(sorted(name for name,item in selected.items() if item.get("status") != "completed")),file=sys.stderr)
+          elif any(item.get("conclusion") != "success" for item in selected.values()):
+              print("FAIL")
+              print("Required checks failed: "+", ".join(sorted(name for name,item in selected.items() if item.get("conclusion") != "success")),file=sys.stderr)
+          else:
+              print("PASS")
+          ' <<< "$response")"
+          case "$state" in
+            PASS)
+              echo "ready=true" >> "$GITHUB_OUTPUT"
+              echo "SOURCE_CI_SECURITY_CONTAINER_CHECKS=PASS"
+              ;;
+            WAIT)
+              echo "ready=false" >> "$GITHUB_OUTPUT"
+              echo "Checks are not all complete yet; this workflow_run will not deploy."
+              ;;
+            FAIL)
+              echo "Required checks failed; refusing Oracle release preparation." >&2
+              exit 1
+              ;;
+            *)
+              echo "Could not determine exact-commit check state; refusing deployment." >&2
+              exit 1
+              ;;
+          esac
 
       - name: Check out the exact main commit
+        if: steps.release_checks.outputs.ready == 'true'
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           fetch-depth: 1
@@ -70,6 +89,7 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - name: Package immutable source release
+        if: steps.release_checks.outputs.ready == 'true'
         id: package
         shell: bash
         run: |
@@ -95,6 +115,7 @@ jobs:
           echo "Prepared source release $release_id for commit $commit."
 
       - name: Configure dedicated deployment SSH identity
+        if: steps.release_checks.outputs.ready == 'true'
         shell: bash
         env:
           HOST: ${{ secrets.ANERP_DEPLOY_HOST }}
@@ -112,6 +133,7 @@ jobs:
           ssh-keygen -F "$HOST" -f "$HOME/.ssh/known_hosts" >/dev/null
 
       - name: Configure administrator SSH identity
+        if: steps.release_checks.outputs.ready == 'true'
         shell: bash
         env:
           HOST: ${{ secrets.ORACLE_SSH_HOST }}
@@ -129,6 +151,7 @@ jobs:
           ssh-keygen -F "$HOST" -f "$HOME/.ssh/oracle_admin_known_hosts" >/dev/null
 
       - name: Restore verified deployment-root permissions for release upload
+        if: steps.release_checks.outputs.ready == 'true'
         shell: bash
         env:
           HOST: ${{ secrets.ORACLE_SSH_HOST }}
@@ -169,6 +192,7 @@ jobs:
           REMOTE
 
       - name: Transfer and install immutable release
+        if: steps.release_checks.outputs.ready == 'true'
         shell: bash
         env:
           HOST: ${{ secrets.ANERP_DEPLOY_HOST }}
@@ -228,6 +252,7 @@ jobs:
           echo "Immutable source release delivered. The application is not yet activated."
 
       - name: Prepare persistent directories, PostgreSQL, Redis and images
+        if: steps.release_checks.outputs.ready == 'true'
         shell: bash
         env:
           HOST: ${{ secrets.ORACLE_SSH_HOST }}
