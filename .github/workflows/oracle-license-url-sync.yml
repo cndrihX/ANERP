@@ -1,0 +1,196 @@
+name: Oracle ANERP licensing URL environment sync
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/oracle-license-url-sync.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: oracle-license-url-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Update and verify the protected Oracle licensing URL
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Configure pinned Oracle administrator SSH identity
+        shell: bash
+        env:
+          HOST: ${{ secrets.ORACLE_SSH_HOST }}
+          USER: ${{ secrets.ORACLE_SSH_USER }}
+          PRIVATE_KEY: ${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.ORACLE_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          [[ "$HOST" =~ ^[A-Za-z0-9.-]+$ && "$USER" == "rocky" ]]
+          [[ -n "$PRIVATE_KEY" && -n "$KNOWN_HOSTS" ]]
+          install -m 700 -d "$HOME/.ssh"
+          printf '%s\\n' "$PRIVATE_KEY" | tr -d '\\r' > "$HOME/.ssh/oracle_admin_key"
+          printf '%s\\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/oracle_admin_key" "$HOME/.ssh/known_hosts"
+          ssh-keygen -y -f "$HOME/.ssh/oracle_admin_key" >/dev/null
+          ssh-keygen -F "$HOST" -f "$HOME/.ssh/known_hosts" >/dev/null
+
+      - name: Safely update central .env and verify Compose injection
+        shell: bash
+        env:
+          HOST: ${{ secrets.ORACLE_SSH_HOST }}
+          USER: ${{ secrets.ORACLE_SSH_USER }}
+        run: |
+          set -euo pipefail
+          trap 'rm -f "$HOME/.ssh/oracle_admin_key"' EXIT
+          ssh -i "$HOME/.ssh/oracle_admin_key" -p 22 \\
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \\
+            -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \\
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=20 \\
+            "$USER@$HOST" 'sudo -n bash -s' <<'REMOTE'
+          set -Eeuo pipefail
+          [[ "$(id -un)" == "rocky" ]]
+          [[ "$(hostname -s)" == "anerp-linux" ]]
+
+          ROOT="/opt/anerp"
+          ENV_FILE="$ROOT/.env"
+          CURRENT="$ROOT/current"
+          TARGET_URL="https://anerp-web.vercel.app"
+
+          [[ -d "$ROOT" && ! -L "$ROOT" ]]
+          [[ -L "$CURRENT" ]]
+          RELEASE="$(readlink -f "$CURRENT")"
+          case "$RELEASE" in "$ROOT"/releases/*) ;; *) echo "Current release target is outside the protected releases directory." >&2; exit 1 ;; esac
+          [[ -f "$ENV_FILE" && ! -L "$ENV_FILE" ]]
+          [[ "$(stat -c '%U:%G:%a' "$ENV_FILE")" == "root:root:600" ]]
+          [[ -L "$RELEASE/.env" && "$(readlink -f "$RELEASE/.env")" == "$ENV_FILE" ]]
+
+          BEFORE_STATUS="$(python3 - "$ENV_FILE" "$TARGET_URL" <<'PY'
+          import re, sys
+          from pathlib import Path
+          path, target = sys.argv[1:]
+          values = []
+          for line in Path(path).read_text(encoding="utf-8").splitlines():
+              if line.lstrip().startswith("#") or "=" not in line:
+                  continue
+              key, value = line.split("=", 1)
+              if key.strip() == "ANERP_LICENSE_URL":
+                  value = value.strip()
+                  if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\\"":
+                      value = value[1:-1]
+                  values.append(value)
+          if len(values) > 1:
+              raise SystemExit("Duplicate ANERP_LICENSE_URL entries; refusing an ambiguous update.")
+          if not values or not values[0]:
+              print("UNSET")
+          elif values[0].rstrip("/") == target:
+              print("ALREADY_PRODUCTION")
+          elif values[0].rstrip("/") == "https://anerp-preview.vercel.app":
+              print("PREVIEW")
+          else:
+              print("CUSTOM_VALUE")
+          PY
+          )"
+          echo "LICENSE_URL_BEFORE_STATUS=$BEFORE_STATUS"
+
+          if [[ "$BEFORE_STATUS" != "ALREADY_PRODUCTION" ]]; then
+            BACKUP_DIR="$ROOT/backups/config"
+            install -d -o root -g root -m 0700 "$BACKUP_DIR"
+            BACKUP_FILE="$BACKUP_DIR/env-before-license-url-$(date -u +%Y%m%dT%H%M%SZ)-$$"
+            cp --preserve=mode,ownership,timestamps -- "$ENV_FILE" "$BACKUP_FILE"
+            chown root:root "$BACKUP_FILE"
+            chmod 0600 "$BACKUP_FILE"
+
+            python3 - "$ENV_FILE" "$TARGET_URL" <<'PY'
+          import os, re, stat, tempfile
+          from pathlib import Path
+          import sys
+
+          path = Path(sys.argv[1])
+          target = sys.argv[2]
+          original = path.read_text(encoding="utf-8")
+          newline = "\r\n" if "\r\n" in original else "\n"
+          pattern = re.compile(r"^([ \\t]*(?:export[ \\t]+)?ANERP_LICENSE_URL[ \\t]*=)(.*?)(\\r?\\n)?$")
+          lines = original.splitlines(keepends=True)
+          matches = [i for i, line in enumerate(lines) if pattern.match(line)]
+          if len(matches) > 1:
+              raise SystemExit("Duplicate ANERP_LICENSE_URL entries; refusing an ambiguous update.")
+          if matches:
+              i = matches[0]
+              match = pattern.match(lines[i])
+              ending = match.group(3) or newline
+              lines[i] = match.group(1) + target + ending
+          else:
+              if lines and not lines[-1].endswith(("\\n", "\\r")):
+                  lines[-1] += newline
+              lines.append("ANERP_LICENSE_URL=" + target + newline)
+
+          fd, temporary = tempfile.mkstemp(prefix=".env.tmp.", dir=str(path.parent))
+          try:
+              os.fchmod(fd, 0o600)
+              os.fchown(fd, 0, 0)
+              with os.fdopen(fd, "w", encoding="utf-8", newline="") as stream:
+                  stream.write("".join(lines))
+                  stream.flush()
+                  os.fsync(stream.fileno())
+              os.replace(temporary, path)
+              directory_fd = os.open(path.parent, os.O_RDONLY)
+              try:
+                  os.fsync(directory_fd)
+              finally:
+                  os.close(directory_fd)
+          except BaseException:
+              try:
+                  os.unlink(temporary)
+              except FileNotFoundError:
+                  pass
+              raise
+          PY
+          fi
+
+          [[ "$(stat -c '%U:%G:%a' "$ENV_FILE")" == "root:root:600" ]]
+          AFTER_STATUS="$(python3 - "$ENV_FILE" "$TARGET_URL" <<'PY'
+          import sys
+          from pathlib import Path
+          path, target = sys.argv[1:]
+          values = []
+          for line in Path(path).read_text(encoding="utf-8").splitlines():
+              if line.lstrip().startswith("#") or "=" not in line:
+                  continue
+              key, value = line.split("=", 1)
+              if key.strip() == "ANERP_LICENSE_URL":
+                  value = value.strip().strip('"').strip("'")
+                  values.append(value.rstrip("/"))
+          if len(values) != 1 or values[0] != target:
+              raise SystemExit("Central .env licensing URL verification failed.")
+          print("VERIFIED")
+          PY
+          )"
+          [[ "$AFTER_STATUS" == "VERIFIED" ]]
+          echo "LICENSE_URL_AFTER=https://anerp-web.vercel.app"
+          echo "ENV_FILE_PERMISSIONS=PASS"
+          echo "RELEASE_ENV_SYMLINK=PASS"
+
+          COMPOSE=(
+            docker compose
+            --project-name anerp
+            --project-directory "$RELEASE"
+            --env-file "$ENV_FILE"
+            --file "$RELEASE/docker-compose.yml"
+            --file "$RELEASE/docker-compose.oracle.yml"
+          )
+          "${COMPOSE[@]}" config --quiet
+          EFFECTIVE_URL="$("${COMPOSE[@]}" config --format json | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("services",{}).get("app",{}).get("environment",{}).get("ANERP_LICENSE_URL",""))')"
+          [[ "$EFFECTIVE_URL" == "$TARGET_URL" ]] || {
+            echo "Compose did not inject the expected licensing URL into the app service." >&2
+            exit 1
+          }
+          echo "COMPOSE_APP_LICENSE_URL=VERIFIED"
+          echo "APPLICATION_SERVICES=NOT_STARTED_OR_RESTARTED"
+          echo "DATABASE_AND_REDIS=UNCHANGED"
+          echo "LICENCE_ACTIVATION=NOT_RUN"
+          REMOTE
+          echo "Oracle licensing URL environment sync completed."
