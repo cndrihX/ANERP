@@ -21,6 +21,7 @@ final class LicenseOfflineGraceTest extends TestCase
         parent::setUp();
         Config::set('app.key', 'base64:' . base64_encode(random_bytes(32)));
         Config::set('anerp.license_url', 'https://licensing.example.test');
+        Config::set('anerp.license_key_id', 'anerp-license-v1');
         Config::set('anerp.offline_grace_hours', 72);
         $directory = storage_path('framework/testing');
         File::ensureDirectoryExists($directory);
@@ -143,6 +144,17 @@ final class LicenseOfflineGraceTest extends TestCase
         self::assertNull($status['claims']);
     }
 
+    public function test_entitlement_is_rejected_when_the_configured_key_id_changes(): void
+    {
+        $client = $this->activateClient();
+        Config::set('anerp.license_key_id', 'anerp-license-staging-v1');
+
+        $status = $client->status(false);
+
+        self::assertFalse($status['active']);
+        self::assertNull($status['claims']);
+    }
+
     private function activateClient(): LicenseClient
     {
         $client = new LicenseClient();
@@ -161,7 +173,11 @@ final class LicenseOfflineGraceTest extends TestCase
     private function signedToken(array $claims): string
     {
         $encode = static fn (string $value): string => rtrim(strtr(base64_encode($value), '+/', '-_'), '=');
-        $header = $encode(json_encode(['alg' => 'RS256', 'typ' => 'JWT'], JSON_THROW_ON_ERROR));
+        $header = $encode(json_encode([
+            'alg' => 'RS256',
+            'typ' => 'JWT',
+            'kid' => (string) config('anerp.license_key_id', 'anerp-license-v1'),
+        ], JSON_THROW_ON_ERROR));
         $payload = $encode(json_encode($claims, JSON_THROW_ON_ERROR));
         $input = $header . '.' . $payload;
         self::assertTrue(openssl_sign($input, $signature, $this->privateKey, OPENSSL_ALGO_SHA256));
