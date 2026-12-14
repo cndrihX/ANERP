@@ -345,8 +345,12 @@ jobs:
           rollback_on_error() {
             status=$?
             trap - ERR
-            "$backup/rollback.sh" "$backup" || true
-            systemctl stop "$unit.timer" >/dev/null 2>&1 || true
+            if "$backup/rollback.sh" "$backup"; then
+              systemctl stop "$unit.timer" >/dev/null 2>&1 || true
+              echo "IMMEDIATE_ROLLBACK=COMPLETE"
+            else
+              echo "IMMEDIATE_ROLLBACK=FAILED; automatic rollback timer remains armed." >&2
+            fi
             exit "$status"
           }
           trap rollback_on_error ERR
@@ -466,8 +470,8 @@ jobs:
           [[ "$SUDO_USER" == rocky && "$(id -u)" == 0 ]]
           [[ "$backup_id" =~ ^[0-9]{14}-[0-9]+$ ]]
           [[ -x "$backup/rollback.sh" && -f "$backup/sshd_config" ]]
-          systemctl stop "anerp-hardening-rollback-$backup_id.timer" >/dev/null 2>&1 || true
           "$backup/rollback.sh" "$backup"
+          systemctl stop "anerp-hardening-rollback-$backup_id.timer" >/dev/null 2>&1 || true
           echo "RESTORE_COMPLETE=YES"
           echo "RESTORED_BACKUP_ID=$backup_id"
           REMOTE
