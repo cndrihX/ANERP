@@ -6,6 +6,12 @@ on:
     paths:
       - .github/workflows/oracle-license-url-sync.yml
   workflow_dispatch:
+    inputs:
+      license_url:
+        description: "Canonical HTTPS origin for the ANERP-WEB licence issuer"
+        type: string
+        required: false
+        default: "https://anerp-web.vercel.app"
 
 permissions:
   contents: read
@@ -43,6 +49,7 @@ jobs:
         env:
           HOST: ${{ secrets.ORACLE_SSH_HOST }}
           USER: ${{ secrets.ORACLE_SSH_USER }}
+          LICENSE_URL_INPUT: ${{ inputs.license_url }}
         run: |
           set -euo pipefail
           trap 'rm -f "$HOME/.ssh/oracle_admin_key" "$HOME/.ssh/known_hosts"' EXIT
@@ -58,7 +65,18 @@ jobs:
           ROOT="/opt/anerp"
           ENV_FILE="$ROOT/.env"
           CURRENT="$ROOT/current"
-          TARGET_URL="https://anerp-web.vercel.app"
+          TARGET_URL="${LICENSE_URL_INPUT:-https://anerp-web.vercel.app}"
+          python3 - "$TARGET_URL" <<'PY'
+          import sys
+          from urllib.parse import urlparse
+          parsed = urlparse(sys.argv[1])
+          if (
+              parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
+              or parsed.path not in ("", "/") or parsed.params or parsed.query or parsed.fragment
+              or "." not in parsed.hostname
+          ):
+              raise SystemExit("The licensing issuer must be a public HTTPS origin without credentials, path, query or fragment.")
+          PY
 
           [[ -d "$ROOT" && ! -L "$ROOT" ]]
           [[ -L "$CURRENT" ]]
@@ -188,7 +206,7 @@ jobs:
           PY
           )"
           [[ "$AFTER_STATUS" == "VERIFIED" ]]
-          echo "LICENSE_URL_AFTER=https://anerp-web.vercel.app"
+          echo "LICENSE_URL_AFTER=$TARGET_URL"
           echo "ENV_FILE_PERMISSIONS=PASS"
           echo "RELEASE_ENV_SYMLINK=PASS"
 
