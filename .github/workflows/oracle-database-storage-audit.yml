@@ -1,0 +1,116 @@
+name: Oracle database and persistent-storage readiness audit
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: oracle-database-storage-readiness
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    name: Read-only database and storage readiness
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - name: Validate administrator SSH access
+        shell: bash
+        env:
+          HOST: ${{ secrets.ORACLE_SSH_HOST }}
+          USER: ${{ secrets.ORACLE_SSH_USER }}
+          PRIVATE_KEY: ${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.ORACLE_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          [[ -n "$HOST" && -n "$USER" && -n "$PRIVATE_KEY" && -n "$KNOWN_HOSTS" ]]
+          [[ "$HOST" =~ ^[A-Za-z0-9.-]+$ ]]
+          [[ "$USER" == "rocky" ]]
+          install -m 700 -d "$HOME/.ssh"
+          printf '%s\n' "$PRIVATE_KEY" | tr -d '\r' > "$HOME/.ssh/oracle_admin_key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/oracle_admin_key" "$HOME/.ssh/known_hosts"
+          ssh-keygen -y -f "$HOME/.ssh/oracle_admin_key" >/dev/null
+          ssh-keygen -F "$HOST" -f "$HOME/.ssh/known_hosts" >/dev/null
+
+      - name: Inspect database services, storage and container volumes
+        shell: bash
+        env:
+          HOST: ${{ secrets.ORACLE_SSH_HOST }}
+          USER: ${{ secrets.ORACLE_SSH_USER }}
+        run: |
+          set -euo pipefail
+          trap 'rm -f "$HOME/.ssh/oracle_admin_key"' EXIT
+          ssh -i "$HOME/.ssh/oracle_admin_key" -p 22 \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=20 \
+            "$USER@$HOST" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          [[ "$(id -un)" == rocky && "$(id -u)" != 0 ]]
+          sudo -n true
+          echo "=== Host resources ==="
+          free -h
+          df -hT /
+          echo "=== Filesystem mounts and persistent mount points ==="
+          findmnt -rn -o TARGET,SOURCE,FSTYPE,OPTIONS | sed -E 's/(password|token|secret|credential)=[^, ]+/\1=[REDACTED]/Ig'
+          echo "=== ANERP filesystem paths (metadata only) ==="
+          for path in /opt/anerp /opt/anerp/releases /opt/anerp/shared /var/lib/anerp /var/lib/pgsql /var/lib/postgresql; do
+            if [[ -e "$path" ]]; then
+              stat -c 'PATH=%n TYPE=%F OWNER=%U:%G MODE=%a' "$path"
+              findmnt -T "$path" -n -o TARGET,SOURCE,FSTYPE
+            else
+              echo "PATH=$path STATUS=ABSENT"
+            fi
+          done
+          echo "=== Database and application systemd units ==="
+          for unit in postgresql.service postgresql-16.service postgresql-15.service mariadb.service mysqld.service redis.service redis-server.service php-fpm.service docker.service; do
+            if systemctl list-unit-files "$unit" --no-legend 2>/dev/null | grep -q "$unit"; then
+              active="$(systemctl is-active "$unit" 2>/dev/null || true)"
+              enabled="$(systemctl is-enabled "$unit" 2>/dev/null || true)"
+              printf 'UNIT=%s ACTIVE=%s ENABLED=%s\n' "$unit" "${active:-unknown}" "${enabled:-unknown}"
+            fi
+          done
+          echo "=== Database binaries ==="
+          for binary in psql postgres pg_ctl mariadb mysql redis-server; do
+            if command -v "$binary" >/dev/null 2>&1; then
+              printf 'BINARY=%s PATH=%s\n' "$binary" "$(command -v "$binary")"
+            else
+              printf 'BINARY=%s STATUS=ABSENT\n' "$binary"
+            fi
+          done
+          echo "=== Database listener ports ==="
+          sudo -n ss -lntup | awk 'NR==1 || $5 ~ /:(5432|3306|6379)$/'
+          echo "=== Docker volume metadata ==="
+          if command -v docker >/dev/null 2>&1; then
+            sudo -n docker volume ls --format '{{.Name}}|{{.Driver}}'
+            while IFS= read -r volume; do
+              [[ -n "$volume" ]] || continue
+              sudo -n docker volume inspect --format 'VOLUME={{.Name}} DRIVER={{.Driver}} MOUNTPOINT={{.Mountpoint}}' "$volume"
+            done < <(sudo -n docker volume ls -q)
+          else
+            echo "DOCKER=NOT_INSTALLED"
+          fi
+          echo "=== Container resource limits (metadata only) ==="
+          ids="$(sudo -n docker ps -aq 2>/dev/null || true)"
+          if [[ -n "$ids" ]]; then
+            while IFS= read -r id; do
+              [[ -n "$id" ]] || continue
+              sudo -n docker inspect --format 'CONTAINER={{.Name}} IMAGE={{.Config.Image}} STATE={{.State.Status}} MEMORY_LIMIT={{.HostConfig.Memory}} CPU_QUOTA={{.HostConfig.CpuQuota}} CPU_PERIOD={{.HostConfig.CpuPeriod}} RESTART={{.HostConfig.RestartPolicy.Name}}' "$id"
+            done <<< "$ids"
+          else
+            echo "CONTAINERS=NONE"
+          fi
+          echo "=== Cgroup memory limits ==="
+          for file in /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory.current /sys/fs/cgroup/memory/memory.limit_in_bytes; do
+            [[ -r "$file" ]] && printf '%s=%s\n' "$file" "$(cat "$file")"
+          done
+          echo "DATABASE_STORAGE_AUDIT=PASS"
+          echo "DATABASE_CREDENTIALS_READ=NO"
+          echo "DATABASE_MUTATIONS=NONE"
+          echo "CONTAINER_ACTIONS=NONE"
+          echo "SERVICE_ACTIONS=NONE"
+          echo "HOST_MUTATIONS=NONE"
+          REMOTE
