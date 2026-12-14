@@ -1,13 +1,17 @@
 name: Oracle read-only release verification
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/oracle-release-verification.yml
   workflow_dispatch:
     inputs:
       release_id:
         description: Installed 12-character release ID to verify
         type: string
         required: true
-        default: a710548c7f63
+        default: a0bd78cb8b49
 
 permissions:
   contents: read
