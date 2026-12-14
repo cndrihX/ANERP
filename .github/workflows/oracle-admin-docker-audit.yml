@@ -1,0 +1,124 @@
+name: Oracle administrator read-only Docker audit
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: oracle-administrator-docker-audit
+  cancel-in-progress: false
+
+jobs:
+  docker-audit:
+    name: Inspect Docker containers with existing administrator access
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require existing administrator SSH secrets
+        shell: bash
+        env:
+          HOST: ${{ secrets.ORACLE_SSH_HOST }}
+          USER: ${{ secrets.ORACLE_SSH_USER }}
+          PRIVATE_KEY: ${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.ORACLE_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          missing=()
+          [[ -n "$HOST" ]] || missing+=(ORACLE_SSH_HOST)
+          [[ -n "$USER" ]] || missing+=(ORACLE_SSH_USER)
+          [[ -n "$PRIVATE_KEY" ]] || missing+=(ORACLE_SSH_PRIVATE_KEY)
+          [[ -n "$KNOWN_HOSTS" ]] || missing+=(ORACLE_SSH_KNOWN_HOSTS)
+          if (( ${#missing[@]} )); then
+            printf 'Missing repository Actions secrets: %s\n' "${missing[*]}" >&2
+            exit 1
+          fi
+          [[ "$HOST" =~ ^[A-Za-z0-9.-]+$ ]] || {
+            echo "Invalid ORACLE_SSH_HOST format." >&2
+            exit 1
+          }
+          [[ "$USER" == "rocky" ]] || {
+            echo "This audit is restricted to the existing rocky administrator SSH identity." >&2
+            exit 1
+          }
+
+      - name: Configure ephemeral administrator identity and pinned host key
+        shell: bash
+        env:
+          HOST: ${{ secrets.ORACLE_SSH_HOST }}
+          PRIVATE_KEY: ${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.ORACLE_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          install -m 700 -d "$HOME/.ssh"
+          printf '%s\n' "$PRIVATE_KEY" | tr -d '\r' > "$HOME/.ssh/oracle_admin_key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/oracle_admin_key" "$HOME/.ssh/known_hosts"
+          ssh-keygen -y -f "$HOME/.ssh/oracle_admin_key" >/dev/null
+          ssh-keygen -F "$HOST" -f "$HOME/.ssh/known_hosts" >/dev/null
+          echo "Administrator key parsed and pinned host key verified."
+
+      - name: Inspect Docker container metadata only
+        shell: bash
+        env:
+          HOST: ${{ secrets.ORACLE_SSH_HOST }}
+          USER: ${{ secrets.ORACLE_SSH_USER }}
+        run: |
+          set -euo pipefail
+          trap 'rm -f "$HOME/.ssh/oracle_admin_key"' EXIT
+          ssh -i "$HOME/.ssh/oracle_admin_key" -p 22 \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=20 \
+            "$USER@$HOST" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          [[ "$(id -un)" == "rocky" ]] || {
+            echo "Unexpected administrator identity." >&2
+            exit 1
+          }
+          [[ "$(id -u)" != "0" ]] || {
+            echo "Expected the named administrator account, not a direct root login." >&2
+            exit 1
+          }
+          docker_bin="$(command -v docker || true)"
+          [[ -n "$docker_bin" && -x "$docker_bin" ]] || {
+            echo "DOCKER_AUDIT=UNAVAILABLE"
+            echo "Reason: Docker CLI is not installed or not in PATH."
+            exit 1
+          }
+
+          if ! rows="$(sudo -n "$docker_bin" ps -a --format '{{.Names}}|{{.Image}}|{{.Status}}' 2>&1)"; then
+            echo "DOCKER_AUDIT=BLOCKED"
+            printf 'DOCKER_AUDIT_ERROR=%s\n' "$rows" >&2
+            echo "No sudo permissions were changed. No Docker or application actions were attempted."
+            exit 1
+          fi
+
+          total="$(printf '%s\n' "$rows" | awk 'NF {n++} END {print n+0}')"
+          running="$(printf '%s\n' "$rows" | awk -F '|' 'NF && $3 ~ /^Up([[:space:]]|$)/ {n++} END {print n+0}')"
+          stopped=$((total - running))
+          matches="$(printf '%s\n' "$rows" | grep -Ei 'anerp|postgres|postgresql|redis|mysql|mariadb|percona' || true)"
+
+          printf 'REMOTE_HOSTNAME=%s\n' "$(hostname)"
+          echo "ADMIN_ACCOUNT=rocky"
+          echo "DOCKER_CLI=$docker_bin"
+          echo "DOCKER_METADATA_ACCESS=PASS"
+          printf 'TOTAL_CONTAINERS=%s\n' "$total"
+          printf 'RUNNING_CONTAINERS=%s\n' "$running"
+          printf 'STOPPED_CONTAINERS=%s\n' "$stopped"
+          if [[ -n "$matches" ]]; then
+            echo "ERP_OR_DATABASE_MATCHES=FOUND"
+            while IFS= read -r line; do
+              [[ -n "$line" ]] && printf 'MATCHING_CONTAINER=%s\n' "$line"
+            done <<< "$matches"
+          else
+            echo "ERP_OR_DATABASE_MATCHES=NONE"
+          fi
+          echo "DOCKER_AUDIT=PASS"
+          echo "DOCKER_ACTION=NONE"
+          echo "SERVICE_ACTION=NONE"
+          echo "DATABASE_ACTION=NONE"
+          echo "HOST_MUTATIONS=NONE"
+          REMOTE
+          echo "Administrator Docker metadata audit completed. No containers or services were changed."
