@@ -1276,3 +1276,6 @@ main
 The restricted Oracle Cloud deployment account and its GitHub Actions connectivity preflight are documented in [Oracle Cloud deployment account preflight](docs/ORACLE_CLOUD_DEPLOYMENT.md). The manual workflow `.github/workflows/oracle-deploy-preflight.yml` verifies the dedicated `anerp-deploy` identity and write access to `/opt/anerp/releases`; it does not deploy or start the ERP. The approximately 1 GiB Oracle VM remains a lightweight automation target, not a full ANERP runtime or ESXi host.
 
 The manual [Oracle release delivery and control workflow](.github/workflows/oracle-release-delivery.yml) can package a selected Git ref, transfer and checksum-verify an immutable release under `/opt/anerp/releases`, and separately activate or roll back release symlinks. These pointer operations do not start application services or databases. See [Oracle deployment instructions](docs/ORACLE_CLOUD_DEPLOYMENT.md).
+
+
+The separate [Oracle administrator read-only Docker audit](.github/workflows/oracle-admin-docker-audit.yml) uses the existing administrator SSH secrets to inspect container metadata only. It does not grant sudo access to `anerp-deploy` or change containers or services.
