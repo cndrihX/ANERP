@@ -1279,3 +1279,6 @@ The manual [Oracle release delivery and control workflow](.github/workflows/orac
 
 
 The separate [Oracle administrator read-only Docker audit](.github/workflows/oracle-admin-docker-audit.yml) uses the existing administrator SSH secrets to inspect container metadata only. It does not grant sudo access to `anerp-deploy` or change containers or services.
+
+
+The manual [Oracle final staging inventory and hardening review](.github/workflows/oracle-final-staging-review.yml) provides a read-only administrator audit of Docker metadata and port bindings, Docker networks, firewalld, listening sockets, SELinux, selected SSH daemon settings and host resources. It does not change host or application state; OCI network security lists/NSGs remain a separate console-side review.
