@@ -1,0 +1,247 @@
+name: ANERP Real ESXi Staging Drill
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_vm_name:
+        description: Existing synthetic staging source VM (ANERP-STAGING-* or ANERP-TEST-*)
+        required: true
+        type: string
+      target_vm_name:
+        description: New isolated import name; must begin ANERP-TEST-
+        required: true
+        type: string
+      target_datastore:
+        description: Dedicated non-production datastore name
+        required: true
+        type: string
+      target_resource_pool:
+        description: Dedicated non-production resource pool path or name
+        required: true
+        type: string
+      target_vm_folder:
+        description: Dedicated inventory folder containing ANERP-Staging or ANERP-Test
+        required: true
+        type: string
+      guest_health_url:
+        description: Base URL reachable from this runner for the imported guest; workflow checks /up
+        required: true
+        type: string
+      import_confirmation:
+        description: Type exactly IMPORT AND POWER ON followed by the target VM name
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: anerp-real-esxi-staging-drill
+  cancel-in-progress: false
+
+jobs:
+  real-esxi-staging:
+    name: Real ESXi export, isolated import and guest health
+    runs-on: [self-hosted, linux, esxi-staging]
+    environment:
+      name: esxi-staging
+    timeout-minutes: 180
+    env:
+      GOVC_URL: ${{ secrets.GOVC_URL }}
+      GOVC_USERNAME: ${{ secrets.GOVC_USERNAME }}
+      GOVC_PASSWORD: ${{ secrets.GOVC_PASSWORD }}
+      ANERP_ESXI_IMPORT_OPTIONS_JSON: ${{ secrets.ANERP_ESXI_IMPORT_OPTIONS_JSON }}
+      GOVC_TLS_CA_CERTS: ${{ vars.GOVC_TLS_CA_CERTS }}
+      GOVC_TLS_KNOWN_HOSTS: ${{ vars.GOVC_TLS_KNOWN_HOSTS }}
+      ANERP_ESXI_EVIDENCE_ROOT: ${{ vars.ANERP_ESXI_EVIDENCE_ROOT }}
+      ANERP_ESXI_HOST: ${{ vars.ANERP_ESXI_HOST }}
+    steps:
+      - name: Check out selected staging branch
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Validate approval inputs and runner trust
+        shell: bash
+        env:
+          SOURCE_VM: ${{ inputs.source_vm_name }}
+          TARGET_VM: ${{ inputs.target_vm_name }}
+          TARGET_DATASTORE: ${{ inputs.target_datastore }}
+          TARGET_RESOURCE_POOL: ${{ inputs.target_resource_pool }}
+          TARGET_VM_FOLDER: ${{ inputs.target_vm_folder }}
+          GUEST_HEALTH_URL: ${{ inputs.guest_health_url }}
+          IMPORT_CONFIRMATION: ${{ inputs.import_confirmation }}
+        run: |
+          set -Eeuo pipefail
+          set +x
+          umask 077
+
+          for name in GOVC_URL GOVC_USERNAME GOVC_PASSWORD ANERP_ESXI_IMPORT_OPTIONS_JSON ANERP_ESXI_EVIDENCE_ROOT; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "Required GitHub Environment secret/variable is missing: $name" >&2
+              exit 2
+            fi
+          done
+
+          [[ "$GOVC_URL" == https://* ]] || { echo "GOVC_URL must use HTTPS." >&2; exit 2; }
+          if [[ "${GOVC_INSECURE:-0}" == "1" ]]; then
+            echo "GOVC_INSECURE=1 is forbidden for this acceptance drill." >&2
+            exit 2
+          fi
+          unset GOVC_INSECURE
+
+          [[ "$SOURCE_VM" =~ ^(ANERP-STAGING|ANERP-TEST)-[A-Za-z0-9._-]{1,48}$ ]] || {
+            echo "Source VM must be a dedicated ANERP-STAGING-* or ANERP-TEST-* VM." >&2
+            exit 2
+          }
+          [[ "$TARGET_VM" =~ ^ANERP-TEST-[A-Za-z0-9._-]{1,48}$ ]] || {
+            echo "Target VM must begin ANERP-TEST- and use only safe VM-name characters." >&2
+            exit 2
+          }
+          [[ "$SOURCE_VM" != "$TARGET_VM" ]] || { echo "Source and target VM names must differ." >&2; exit 2; }
+          [[ "$TARGET_VM_FOLDER" != *".."* ]] || { echo "Target folder may not contain parent-directory traversal." >&2; exit 2; }
+          [[ "${TARGET_VM_FOLDER,,}" == *anerp-staging* || "${TARGET_VM_FOLDER,,}" == *anerp-test* ]] || {
+            echo "Target folder must be a dedicated ANERP-Staging or ANERP-Test inventory folder." >&2
+            exit 2
+          }
+          [[ "${TARGET_VM_FOLDER,,}" != *prod* && "${TARGET_DATASTORE,,}" != *prod* && "${TARGET_RESOURCE_POOL,,}" != *prod* ]] || {
+            echo "Production-like folder, datastore or resource-pool names are rejected." >&2
+            exit 2
+          }
+          [[ "${TARGET_DATASTORE,,}" == *staging* || "${TARGET_DATASTORE,,}" == *test* ]] || {
+            echo "Datastore name must explicitly identify a staging/test datastore." >&2
+            exit 2
+          }
+          [[ "${TARGET_RESOURCE_POOL,,}" == *staging* || "${TARGET_RESOURCE_POOL,,}" == *test* ]] || {
+            echo "Resource-pool name must explicitly identify a staging/test pool." >&2
+            exit 2
+          }
+          [[ "$IMPORT_CONFIRMATION" == "IMPORT AND POWER ON $TARGET_VM" ]] || {
+            echo "Exact confirmation is required: IMPORT AND POWER ON $TARGET_VM" >&2
+            exit 2
+          }
+          [[ "$GUEST_HEALTH_URL" == https://* || "$GUEST_HEALTH_URL" == http://* ]] || {
+            echo "guest_health_url must use http:// or https://." >&2
+            exit 2
+          }
+          command -v govc >/dev/null
+          command -v jq >/dev/null
+          command -v findmnt >/dev/null
+          command -v sha256sum >/dev/null
+          command -v curl >/dev/null
+          govc version >/dev/null
+
+          if [[ -n "${GOVC_TLS_CA_CERTS:-}" && ! -f "$GOVC_TLS_CA_CERTS" ]]; then
+            echo "GOVC_TLS_CA_CERTS does not point to a runner-installed CA file." >&2
+            exit 2
+          fi
+          if [[ -n "${GOVC_TLS_KNOWN_HOSTS:-}" && ! -f "$GOVC_TLS_KNOWN_HOSTS" ]]; then
+            echo "GOVC_TLS_KNOWN_HOSTS does not point to a runner-installed known-hosts file." >&2
+            exit 2
+          fi
+
+          mkdir -p "$ANERP_ESXI_EVIDENCE_ROOT"
+          EVIDENCE_ROOT="$(realpath "$ANERP_ESXI_EVIDENCE_ROOT")"
+          case "$EVIDENCE_ROOT" in
+            "$GITHUB_WORKSPACE"|"$GITHUB_WORKSPACE"/*)
+              echo "Evidence storage must be outside the repository checkout." >&2
+              exit 2
+              ;;
+          esac
+          MOUNT_TARGET="$(findmnt -n -o TARGET --target "$EVIDENCE_ROOT" 2>/dev/null || true)"
+          [[ -n "$MOUNT_TARGET" && "$MOUNT_TARGET" != "/" ]] || {
+            echo "Evidence root must be on a dedicated mounted evidence volume." >&2
+            exit 2
+          }
+
+          OPTIONS_FILE="$RUNNER_TEMP/anerp-import-options-$GITHUB_RUN_ID.json"
+          printf '%s' "$ANERP_ESXI_IMPORT_OPTIONS_JSON" > "$OPTIONS_FILE"
+          chmod 0600 "$OPTIONS_FILE"
+          jq -e '(.NetworkMapping | type == "array") and (.NetworkMapping | length > 0)' "$OPTIONS_FILE" >/dev/null || {
+            echo "Import JSON must contain at least one reviewed NetworkMapping entry." >&2
+            exit 2
+          }
+          echo "Runner, HTTPS trust, protected inputs and dedicated storage checks passed."
+
+      - name: Export powered-off source VM and import isolated test clone
+        shell: bash
+        env:
+          SOURCE_VM: ${{ inputs.source_vm_name }}
+          TARGET_VM: ${{ inputs.target_vm_name }}
+          TARGET_DATASTORE: ${{ inputs.target_datastore }}
+          TARGET_RESOURCE_POOL: ${{ inputs.target_resource_pool }}
+          TARGET_VM_FOLDER: ${{ inputs.target_vm_folder }}
+          GUEST_HEALTH_URL: ${{ inputs.guest_health_url }}
+          IMPORT_CONFIRMATION: ${{ inputs.import_confirmation }}
+        run: |
+          set -Eeuo pipefail
+          set +x
+          umask 077
+          unset GOVC_INSECURE
+
+          RUN_EVIDENCE="$ANERP_ESXI_EVIDENCE_ROOT/run-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          [[ ! -e "$RUN_EVIDENCE" ]] || { echo "Evidence directory already exists; refusing to overwrite." >&2; exit 3; }
+          mkdir -m 0700 "$RUN_EVIDENCE"
+          EXPORT_DIR="$RUN_EVIDENCE/export"
+          mkdir -m 0700 "$EXPORT_DIR"
+          OPTIONS_FILE="$RUNNER_TEMP/anerp-import-options-$GITHUB_RUN_ID.json"
+          trap 'rm -f "$OPTIONS_FILE" "$RUNNER_TEMP/source-vm-info-$GITHUB_RUN_ID.json"' EXIT
+
+          govc about >/dev/null
+          govc datastore.info -ds "$TARGET_DATASTORE" >/dev/null
+          govc pool.info "$TARGET_RESOURCE_POOL" >/dev/null
+          govc vm.info -json "$SOURCE_VM" > "$RUNNER_TEMP/source-vm-info-$GITHUB_RUN_ID.json"
+
+          SOURCE_STATE="$(jq -r '.VirtualMachines[0].Runtime.PowerState // empty' "$RUNNER_TEMP/source-vm-info-$GITHUB_RUN_ID.json")"
+          [[ "$SOURCE_STATE" == "poweredOff" ]] || {
+            echo "Source VM must already be powered off; observed state: ${SOURCE_STATE:-unknown}. No power operation was issued." >&2
+            exit 3
+          }
+
+          ANERP_ESXI_VM="$SOURCE_VM" bash deploy/export-esxi-ova.sh "$EXPORT_DIR"
+          mapfile -t OVA_FILES < <(find "$EXPORT_DIR" -maxdepth 1 -type f -name '*.ova' -print)
+          [[ "${#OVA_FILES[@]}" -eq 1 ]] || { echo "Expected exactly one exported OVA." >&2; exit 3; }
+          OVA_PATH="${OVA_FILES[0]}"
+          (cd "$EXPORT_DIR" && sha256sum --check "$(basename "$OVA_PATH").sha256")
+
+          ANERP_TEST_OVA="$OVA_PATH" \
+          ANERP_ESXI_VM_NAME="$TARGET_VM" \
+          ANERP_ESXI_DATASTORE="$TARGET_DATASTORE" \
+          ANERP_ESXI_RESOURCE_POOL="$TARGET_RESOURCE_POOL" \
+          ANERP_ESXI_VM_FOLDER="$TARGET_VM_FOLDER" \
+          ANERP_ESXI_IMPORT_OPTIONS="$OPTIONS_FILE" \
+          ANERP_ESXI_IMPORT_CONFIRMATION="$IMPORT_CONFIRMATION" \
+          ANERP_TEST_VM_URL="${GUEST_HEALTH_URL%/}" \
+          bash deploy/import-esxi-test-ova.sh
+
+          govc vm.info -json "$TARGET_VM" > "$RUNNER_TEMP/target-vm-info-$GITHUB_RUN_ID.json"
+          TARGET_STATE="$(jq -r '.VirtualMachines[0].Runtime.PowerState // empty' "$RUNNER_TEMP/target-vm-info-$GITHUB_RUN_ID.json")"
+          [[ "$TARGET_STATE" == "poweredOn" ]] || {
+            echo "Imported test VM is not powered on; observed state: ${TARGET_STATE:-unknown}." >&2
+            exit 4
+          }
+
+          OVA_SHA256="$(sha256sum "$OVA_PATH" | awk '{print $1}')"
+          NETWORK_MAPPINGS="$(jq '.NetworkMapping | length' "$OPTIONS_FILE")"
+          {
+            echo "result=PASS"
+            echo "run_id=$GITHUB_RUN_ID"
+            echo "run_attempt=$GITHUB_RUN_ATTEMPT"
+            echo "commit=$GITHUB_SHA"
+            echo "source_vm_power_state=$SOURCE_STATE"
+            echo "target_vm_power_state=$TARGET_STATE"
+            echo "target_vm_name=$TARGET_VM"
+            echo "target_datastore=$TARGET_DATASTORE"
+            echo "target_resource_pool=$TARGET_RESOURCE_POOL"
+            echo "network_mapping_count=$NETWORK_MAPPINGS"
+            echo "ova_sha256=$OVA_SHA256"
+            echo "guest_http_health=/up"
+            echo "esxi_import_and_power_on=verified"
+            echo "backup_restore_and_persistence=NOT_YET_VERIFIED"
+            echo "cleanup=manual_after_signed_acceptance"
+          } > "$RUN_EVIDENCE/acceptance-summary.txt"
+          chmod 0600 "$RUN_EVIDENCE/acceptance-summary.txt"
+          echo "Real ESXi import, VM power-on and guest /up check passed."
+          echo "Evidence retained on the runner's dedicated evidence volume: $RUN_EVIDENCE"
+          echo "The imported test VM was intentionally left running for persistence and recovery tests."
+
