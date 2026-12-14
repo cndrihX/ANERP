@@ -105,7 +105,7 @@ jobs:
           [[ -d "$root" && ! -L "$root" ]]
           state="$(stat -c '%U:%G:%a' "$root")"
           case "$state" in
-            root:root:700)
+            root:root:700|root:root:2700)
               chown rocky:anerp-deploy "$root"
               chmod 2775 "$root"
               ;;
