@@ -38,3 +38,9 @@ Schedule::command('anerp:database-maintenance')
     ->timezone('Pacific/Port_Moresby')
     ->withoutOverlapping(180)
     ->appendOutputTo(storage_path('logs/anerp-scheduler.log'));
+
+Schedule::command('anerp:sandboxes-cleanup --limit=100')
+    ->dailyAt('02:00')
+    ->timezone('Pacific/Port_Moresby')
+    ->withoutOverlapping(30)
+    ->appendOutputTo(storage_path('logs/anerp-sandboxes-cleanup.log'));

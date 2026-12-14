@@ -154,6 +154,7 @@ final class OrganizationArchitectureService
 
     public function publish(int $companyId, int $userId, int $revision, array $graph, array $removalDecisions = []): array
     {
+        app(\App\Services\LicenseEntitlementGuard::class)->assertGraphForRequest(request(), $graph);
         $validation = $this->validator->validate($companyId,$graph);
         if (!$validation['valid']) throw ValidationException::withMessages(['graph'=>$validation['errors'][0]['message']]);
 
@@ -330,6 +331,7 @@ final class OrganizationArchitectureService
             abort_unless($targetRow !== null, 404, 'Target architecture version was not found for this company.');
 
             $restoredGraph = $this->decodeGraph($targetRow->graph_json);
+            app(\App\Services\LicenseEntitlementGuard::class)->assertGraphForRequest(request(), $restoredGraph);
             $validation = $this->validator->validate($companyId, $restoredGraph);
             if (!$validation['valid']) {
                 throw ValidationException::withMessages(['graph' => $validation['errors'][0]['message']]);

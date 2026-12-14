@@ -17,6 +17,7 @@ class WarehouseController extends Controller {
     public function store(Request $request) {
         CompanyAuthorizer::requirePermission($request,'inventory.manage');
         $companyId=CompanyAuthorizer::activeCompanyId($request);
+        app(\App\Services\LicenseEntitlementGuard::class)->assertWarehouseCapacityFor($request,$companyId);
         $branchId=CompanyAuthorizer::activeBranchId($request);
         $data=$request->validate([
             'code'=>['required','string','max:40',Rule::unique('warehouses')->where(fn($q)=>$q->where('company_id',$companyId))],
