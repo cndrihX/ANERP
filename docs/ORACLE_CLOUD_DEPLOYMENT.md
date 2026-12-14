@@ -72,3 +72,15 @@ Trigger: manual **workflow_dispatch** only.
 This audit uses the existing administrator SSH identity configured in the four `ORACLE_SSH_*` Actions secrets. It requires the SSH account name to be `rocky`, verifies the pinned host key, and runs only a non-interactive `sudo -n docker ps -a` metadata query. It reports total/running/stopped container counts and prints metadata only for container names or image references matching ANERP and common database/cache services.
 
 The workflow does **not** grant `anerp-deploy` sudo access, change sudoers or group membership, or alter SSH configuration. It does not inspect container environments, logs, mounts or filesystem contents, and it does not start, stop, create, remove or restart containers. A blocked sudo command fails the audit safely; it does not try to repair permissions or fall back to the deployment account. A successful audit is evidence of Docker metadata visibility at the time of the run, not a complete host security audit.
+
+
+## Final read-only Oracle staging inventory and hardening review
+
+Workflow: `.github/workflows/oracle-final-staging-review.yml`  
+Trigger: manual **workflow_dispatch** only. Uses the existing administrator SSH secrets and requires the SSH account name `rocky`.
+
+The workflow inventories container IDs, names, images, state, network mode, attached network names, restart policy and configured host-port bindings. It does not read container environment variables, labels, logs, mounts, writable layers or application data. It lists Docker network names/drivers/scopes, active firewalld zones and rules, listening sockets, SELinux mode, selected global `sshd -T` settings, and host resource snapshots.
+
+The workflow uses non-interactive administrator sudo only for read-only inspection commands. It does not start, stop, restart, create or delete containers; install packages; modify users, groups, sudoers or SSH settings; change firewall rules; or start application/database services. Container port bindings indicate configured host publishing, not proof that a stopped container is currently reachable.
+
+**Scope limitation:** this workflow reports the VM's local firewalld state and listeners. OCI security lists and network security groups are configured outside the guest and must be reviewed separately in the OCI Console. Global `sshd -T` output does not evaluate every possible user/host-specific `Match` block. This review is a staging inventory, not a penetration test, OVA boot/recovery drill, or production acceptance test.
