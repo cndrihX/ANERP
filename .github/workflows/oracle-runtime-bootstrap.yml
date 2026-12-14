@@ -1,13 +1,11 @@
 name: Oracle replacement VM runtime preparation
 
 on:
-  workflow_run:
-    workflows:
-      - ANERP CI
-      - ANERP Security Checks
-      - ANERP container build
-    types: [completed]
+  push:
     branches: [main]
+    paths:
+      - .github/workflows/oracle-runtime-bootstrap.yml
+      - deploy/oracle-prepare-runtime.sh
   workflow_dispatch:
 
 permissions:
@@ -20,78 +18,67 @@ concurrency:
 
 jobs:
   prepare:
-    if: "${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}"
+    if: "${{ github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'infra: prepare Oracle staging storage and PostgreSQL' }}"
     name: Deliver release and prepare persistent PostgreSQL runtime
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
-      - name: Verify all source, security and container checks on the triggering commit
-        id: release_checks
+      - name: Wait for source, security and container checks on this exact commit
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          TARGET_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
         run: |
           set -euo pipefail
-          [[ "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]]
-          response="$(curl --retry 3 --retry-delay 2 --retry-all-errors -fsSL \
-            -H "Authorization: Bearer $GH_TOKEN" \
-            -H "Accept: application/vnd.github+json" \
-            -H "X-GitHub-Api-Version: 2022-11-28" \
-            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/commits/$TARGET_SHA/check-runs?per_page=100")"
-          state="$(python3 -c '
+          deadline=$((SECONDS + 2400))
+          api_base="${GITHUB_API_URL:-https://api.github.com}"
+          while (( SECONDS < deadline )); do
+            response="$(curl --retry 3 --retry-delay 2 --retry-all-errors -fsSL \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              "$api_base/repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?per_page=100")"
+            state="$(python3 -c '
           import json,sys
           data=json.load(sys.stdin)
           runs=data.get("check_runs",[])
           required={"Phase 2 SQLite migrations and workflow tests","Reporting and tenant-isolation tests","Secret scanning","Container vulnerability scan","PHP dependency audit","Build deployment image","build"}
           selected={}
-          # GitHub returns check runs newest-first. Keep the newest attempt per name.
           for run in runs:
-              name=run.get("name")
-              if name in required and name not in selected:
-                  selected[name]=run
+              if run.get("name") in required:
+                  selected[run["name"]]=run
           missing=required-set(selected)
           if missing:
               print("WAIT")
-              print("Checks not all present yet: "+", ".join(sorted(missing)),file=sys.stderr)
+              print("Waiting for checks: "+", ".join(sorted(missing)),file=sys.stderr)
           elif any(item.get("status") != "completed" for item in selected.values()):
               print("WAIT")
-              print("Checks still running: "+", ".join(sorted(name for name,item in selected.items() if item.get("status") != "completed")),file=sys.stderr)
+              for name,item in sorted(selected.items()):
+                  print("{}: {}".format(name,item.get("status")),file=sys.stderr)
           elif any(item.get("conclusion") != "success" for item in selected.values()):
               print("FAIL")
-              print("Required checks failed: "+", ".join(sorted(name for name,item in selected.items() if item.get("conclusion") != "success")),file=sys.stderr)
+              for name,item in sorted(selected.items()):
+                  print("{}: {}".format(name,item.get("conclusion")),file=sys.stderr)
           else:
               print("PASS")
           ' <<< "$response")"
-          case "$state" in
-            PASS)
-              echo "ready=true" >> "$GITHUB_OUTPUT"
-              echo "SOURCE_CI_SECURITY_CONTAINER_CHECKS=PASS"
-              ;;
-            WAIT)
-              echo "ready=false" >> "$GITHUB_OUTPUT"
-              echo "Checks are not all complete yet; this workflow_run will not deploy."
-              ;;
-            FAIL)
-              echo "Required checks failed; refusing Oracle release preparation." >&2
-              exit 1
-              ;;
-            *)
-              echo "Could not determine exact-commit check state; refusing deployment." >&2
-              exit 1
-              ;;
-          esac
+            echo "EXACT_COMMIT_CHECK_STATE=$state"
+            case "$state" in
+              PASS) echo "SOURCE_CI_SECURITY_CONTAINER_CHECKS=PASS"; exit 0 ;;
+              FAIL) echo "Required checks failed; refusing Oracle release preparation." >&2; exit 1 ;;
+              WAIT) sleep 15 ;;
+              *) echo "Could not determine check status; refusing deployment." >&2; exit 1 ;;
+            esac
+          done
+          echo "Timed out waiting for exact-commit release checks; refusing deployment." >&2
+          exit 1
 
       - name: Check out the exact main commit
-        if: steps.release_checks.outputs.ready == 'true'
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           fetch-depth: 1
           persist-credentials: false
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - name: Package immutable source release
-        if: steps.release_checks.outputs.ready == 'true'
         id: package
         shell: bash
         run: |
@@ -117,7 +104,6 @@ jobs:
           echo "Prepared source release $release_id for commit $commit."
 
       - name: Configure dedicated deployment SSH identity
-        if: steps.release_checks.outputs.ready == 'true'
         shell: bash
         env:
           HOST: ${{ secrets.ANERP_DEPLOY_HOST }}
@@ -135,7 +121,6 @@ jobs:
           ssh-keygen -F "$HOST" -f "$HOME/.ssh/known_hosts" >/dev/null
 
       - name: Configure administrator SSH identity
-        if: steps.release_checks.outputs.ready == 'true'
         shell: bash
         env:
           HOST: ${{ secrets.ORACLE_SSH_HOST }}
@@ -153,7 +138,6 @@ jobs:
           ssh-keygen -F "$HOST" -f "$HOME/.ssh/oracle_admin_known_hosts" >/dev/null
 
       - name: Restore verified deployment-root permissions for release upload
-        if: steps.release_checks.outputs.ready == 'true'
         shell: bash
         env:
           HOST: ${{ secrets.ORACLE_SSH_HOST }}
@@ -194,7 +178,6 @@ jobs:
           REMOTE
 
       - name: Transfer and install immutable release
-        if: steps.release_checks.outputs.ready == 'true'
         shell: bash
         env:
           HOST: ${{ secrets.ANERP_DEPLOY_HOST }}
@@ -254,7 +237,6 @@ jobs:
           echo "Immutable source release delivered. The application is not yet activated."
 
       - name: Prepare persistent directories, PostgreSQL, Redis and images
-        if: steps.release_checks.outputs.ready == 'true'
         shell: bash
         env:
           HOST: ${{ secrets.ORACLE_SSH_HOST }}
