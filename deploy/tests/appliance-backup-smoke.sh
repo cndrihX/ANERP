@@ -10,7 +10,8 @@ STORAGE_FIXTURE="$TMP_ROOT/storage"
 REDIS_FIXTURE="$TMP_ROOT/redis"
 ARCHIVE_FIXTURE="$TMP_ROOT/archives"
 DESTINATION="$TMP_ROOT/off-appliance-share"
-mkdir -p "$PROJECT/deploy" "$PROJECT/config" "$MOCK_BIN" "$STORAGE_FIXTURE/app/public" "$REDIS_FIXTURE" "$ARCHIVE_FIXTURE" "$DESTINATION"
+EXTRACTED="$TMP_ROOT/extracted"
+mkdir -p "$PROJECT/deploy" "$PROJECT/config" "$MOCK_BIN" "$STORAGE_FIXTURE/app/public" "$REDIS_FIXTURE" "$ARCHIVE_FIXTURE" "$DESTINATION" "$EXTRACTED"
 
 cp "$SOURCE_ROOT/deploy/backup-appliance.sh" "$PROJECT/deploy/backup-appliance.sh"
 printf 'APP_KEY=base64:ci-only-placeholder\nDB_PASSWORD=ci-only-password\n' > "$PROJECT/.env"
@@ -84,25 +85,15 @@ ANERP_BACKUP_KEEP_DAYS=30 \
   bash "$PROJECT/deploy/backup-appliance.sh"
 
 BACKUP="$(find "$DESTINATION" -maxdepth 1 -type f -name 'anerp-appliance-*.tar.gz.age' -print -quit)"
-[[ -n "$BACKUP" && -s "$BACKUP" ]]
+[[ -n "$BACKUP" && -s "$BACKUP" && -s "$BACKUP.sha256" ]]
 (cd "$DESTINATION" && sha256sum --check "$(basename "$BACKUP").sha256")
-"$ANERP_TEST_REAL_TAR" -tzf "$BACKUP" > "$TMP_ROOT/archive-contents.txt"
-grep -q '^postgres.dump$' "$TMP_ROOT/archive-contents.txt"
-grep -q '^storage.tar.gz$' "$TMP_ROOT/archive-contents.txt"
-grep -q '^account-archives.tar.gz$' "$TMP_ROOT/archive-contents.txt"
-grep -q '^redis-data.tar.gz$' "$TMP_ROOT/archive-contents.txt"
-grep -q '^source-code.tar.gz$' "$TMP_ROOT/archive-contents.txt"
-grep -q '^deployment.env
-grep -q '^SHA256SUMS$' "$TMP_ROOT/archive-contents.txt"
-echo "Appliance backup packaging smoke test passed (mock Docker and age; no real encryption or external transfer)."
- "$TMP_ROOT/archive-contents.txt"
-grep -q '^docker-compose.oracle.yml
-grep -q '^SHA256SUMS$' "$TMP_ROOT/archive-contents.txt"
-echo "Appliance backup packaging smoke test passed (mock Docker and age; no real encryption or external transfer)."
- "$TMP_ROOT/archive-contents.txt"
-tar -xOzf "$BACKUP" release.txt | grep -q '^git_commit=0123456789abcdef0123456789abcdef01234567
-grep -q '^SHA256SUMS$' "$TMP_ROOT/archive-contents.txt"
-echo "Appliance backup packaging smoke test passed (mock Docker and age; no real encryption or external transfer)."
-
-grep -q '^SHA256SUMS$' "$TMP_ROOT/archive-contents.txt"
+"$ANERP_TEST_REAL_TAR" -xzf "$BACKUP" -C "$EXTRACTED"
+(
+  cd "$EXTRACTED"
+  sha256sum --check SHA256SUMS
+)
+for component in postgres.dump storage.tar.gz account-archives.tar.gz redis-data.tar.gz source-code.tar.gz deployment.env docker-compose.yml docker-compose.oracle.yml release.txt SHA256SUMS; do
+  [[ -s "$EXTRACTED/$component" ]] || { echo "Backup component is missing: $component" >&2; exit 1; }
+done
+grep -q '^git_commit=0123456789abcdef0123456789abcdef01234567$' "$EXTRACTED/release.txt"
 echo "Appliance backup packaging smoke test passed (mock Docker and age; no real encryption or external transfer)."
