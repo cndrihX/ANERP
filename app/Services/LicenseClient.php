@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
@@ -14,6 +15,27 @@ class LicenseClient
     private function endpoint(string $path): string
     {
         return rtrim((string) config('anerp.license_url'), '/') . '/api/licensing/' . ltrim($path, '/');
+    }
+
+    /**
+     * Keep Preview Deployment Protection enabled. Only the isolated staging
+     * key may use the Vercel automation bypass header; production issuer
+     * requests never receive this credential.
+     */
+    private function licensingRequest(): PendingRequest
+    {
+        $request = Http::acceptJson()->timeout(20);
+
+        if ((string) config('anerp.license_key_id', 'anerp-license-v1') === 'anerp-license-staging-v1') {
+            $secret = trim((string) config('anerp.license_protection_bypass_secret', ''));
+            if (! preg_match('/^[A-Za-z0-9]{32}$/', $secret)) {
+                throw new RuntimeException('The protected ANERP staging licensing issuer requires a valid 32-character Vercel automation bypass secret.');
+            }
+
+            $request = $request->withHeaders(['x-vercel-protection-bypass' => $secret]);
+        }
+
+        return $request;
     }
 
     private function statePath(): string
@@ -138,7 +160,7 @@ class LicenseClient
 
     public function terms(): array
     {
-        $response = Http::acceptJson()->timeout(20)->get($this->endpoint('terms'));
+        $response = $this->licensingRequest()->get($this->endpoint('terms'));
         if (!$response->successful()) {
             throw new RuntimeException('The ANERP licensing server could not provide the current legal documents. HTTP ' . $response->status());
         }
@@ -156,7 +178,7 @@ class LicenseClient
         $installationId = (string) Str::uuid();
         $fingerprint = $this->fingerprint();
 
-        $response = Http::acceptJson()->asJson()->timeout(30)->post($this->endpoint('activate'), [
+        $response = $this->licensingRequest()->asJson()->timeout(30)->post($this->endpoint('activate'), [
             'licenseKey' => strtoupper(trim($licenseKey)),
             'installationId' => $installationId,
             'fingerprint' => $fingerprint,
@@ -274,7 +296,7 @@ class LicenseClient
     private function refresh(array $state, array $claims): array
     {
         try {
-            $response = Http::acceptJson()->asJson()->timeout(15)->post($this->endpoint('validate'), [
+            $response = $this->licensingRequest()->asJson()->timeout(15)->post($this->endpoint('validate'), [
                 'licenseId' => (string) $claims['sub'],
                 'installationId' => (string) $state['installationId'],
                 'fingerprint' => $this->fingerprint(),
