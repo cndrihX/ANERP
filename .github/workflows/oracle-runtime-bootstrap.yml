@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - .github/workflows/oracle-runtime-bootstrap.yml
+      - deploy/oracle-prepare-runtime.sh
   workflow_dispatch:
 
 permissions:
