@@ -62,3 +62,13 @@ The workflow connects using the existing `ANERP_DEPLOY_*` secrets and pinned SSH
 It also prints a read-only memory/disk snapshot and inspects matching systemd service entries and Docker containers where the deployment account has permission. An inspection marked unavailable is not evidence that no service/container exists; it means that portion of the audit could not be confirmed.
 
 This workflow does not activate a release, create or change symlinks, start/stop/restart services, invoke sudo, run migrations, alter files, or change firewall/network settings. A successful run verifies the staged release and the portions of host state it could read; it does not constitute application runtime, OVA boot, or production acceptance testing.
+
+
+## Administrator-only read-only Docker audit
+
+Workflow: `.github/workflows/oracle-admin-docker-audit.yml`  
+Trigger: manual **workflow_dispatch** only.
+
+This audit uses the existing administrator SSH identity configured in the four `ORACLE_SSH_*` Actions secrets. It requires the SSH account name to be `rocky`, verifies the pinned host key, and runs only a non-interactive `sudo -n docker ps -a` metadata query. It reports total/running/stopped container counts and prints metadata only for container names or image references matching ANERP and common database/cache services.
+
+The workflow does **not** grant `anerp-deploy` sudo access, change sudoers or group membership, or alter SSH configuration. It does not inspect container environments, logs, mounts or filesystem contents, and it does not start, stop, create, remove or restart containers. A blocked sudo command fails the audit safely; it does not try to repair permissions or fall back to the deployment account. A successful audit is evidence of Docker metadata visibility at the time of the run, not a complete host security audit.
