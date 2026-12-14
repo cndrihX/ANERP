@@ -1218,7 +1218,7 @@ Scan events are retained with device, user, product, count, barcode, quantity an
 
 The Android client foundation is now under active development in cndrihX/ANERP-Android. The current Android evaluation profile targets a separate WEB mobile bearer API; it does not yet enrol into or authenticate against this OVA API. Before purchased-company rollout, implement the OVA login/session-to-device-enrolment handshake, warehouse selection, encrypted token storage/rotation, offline queue encryption and retry, explicit stocktake start/close workflows, device loss handling, OVA database integration tests and real-device barcode scanning/recovery acceptance. The ANERP-WEB scanner endpoint is a separate synthetic test sandbox and never calls this OVA API.
 
-## Current delivery ledger (checked 12 December 2026, 16:10 PNG time)
+## Current delivery ledger (checked 15 December 2026, PNG time)
 
 Read this README before every OVA work session. Update this ledger in the same commit whenever implementation or verification changes. Source implementation, automated tests, applied migrations, appliance packaging and independent acceptance are separate gates.
 
@@ -1258,8 +1258,11 @@ Read this README before every OVA work session. Update this ledger in the same c
 - [ ] Complete production deployment and upgrade/rollback rehearsal on the target appliance.
 
 ### Verification record
-- Latest OVA CI run checked: 48942146584 — failed before any job step ran (empty step list; no PHP test or build diagnostics produced). A new scanner feature test is committed at `tests/Feature/ScannerDeviceApiTest.php`; successful PostgreSQL migration and feature-test execution are still unverified.
-- Scanner migration/controller/routes and scanner-specific Laravel feature tests are committed. The CI workflow provisions an ephemeral PostgreSQL 17 test database and runs the Laravel migrations before tests, but the latest run never reached those steps. No successful test-database migration or appliance acceptance is claimed.
+- Latest ANERP main commit checked: `9051356b61ce328effaefde5622614fc6bca2908` — organization graph reference validation now checks that a supported reference table and its company-scope column exist before querying it. Missing/unavailable reference tables fail closed instead of aborting graph validation.
+- Latest ANERP CI run `49414429191` — **success** for commit `9051356`; Phase 2 migration/workflow tests, reporting/tenant-isolation tests and deployment-image build all passed.
+- Latest ANERP Security Checks run `49414429230` — **success**; container vulnerability scan, secret scanning and PHP dependency audit passed. Latest container build run `49414429252` — **success**.
+- Full local Laravel suite against PostgreSQL 18.7 — **355 passed, 2 skipped, 2,907 assertions**. Targeted organization escalation, transfer-route, inventory-ledger and payroll-ledger tests also passed (11 tests, 56 assertions). The modified validator's six tests passed after the missing-table guard was added.
+- Oracle runtime preparation was not triggered for commit `9051356`; its workflow is separately gated. No Oracle deployment or live appliance boot is claimed from these checks.
 - Previous ESXi mock checks do not satisfy real hypervisor export/import/boot and recovery acceptance.
 - External statutory, payment-provider, messaging, penetration-test and customer sign-off gates remain open until evidence is attached.
 
