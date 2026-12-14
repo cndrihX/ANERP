@@ -84,3 +84,21 @@ The workflow inventories container IDs, names, images, state, network mode, atta
 The workflow uses non-interactive administrator sudo only for read-only inspection commands. It does not start, stop, restart, create or delete containers; install packages; modify users, groups, sudoers or SSH settings; change firewall rules; or start application/database services. Container port bindings indicate configured host publishing, not proof that a stopped container is currently reachable.
 
 **Scope limitation:** this workflow reports the VM's local firewalld state and listeners. OCI security lists and network security groups are configured outside the guest and must be reviewed separately in the OCI Console. Global `sshd -T` output does not evaluate every possible user/host-specific `Match` block. This review is a staging inventory, not a penetration test, OVA boot/recovery drill, or production acceptance test.
+
+
+## Controlled Oracle host hardening
+
+Workflow: `.github/workflows/oracle-controlled-hardening.yml`  
+Trigger: manual **workflow_dispatch** only. The default operation is `audit`, which is read-only and checks RPC/NFS dependencies, firewalld runtime/permanent rules, effective SSH settings and the `rocky` administrator's authorized-key access.
+
+The `apply` operation requires the exact confirmation string `APPLY_ORACLE_HARDENING` and at least one explicit change selection. Every setting defaults to `keep`:
+
+- `rpcbind=disable`: permitted only when there are no NFS mounts or active NFS-related units and the rpcbind units have an ordinary enabled/disabled state.
+- `web_services=remove`: removes HTTP and HTTPS from the public firewalld zone at runtime and permanently, only after verifying that SSH remains allowed.
+- `x11_forwarding=disable`, `tcp_forwarding=disable`, and `root_login=disable`: write a managed SSH drop-in only after confirming that the `rocky` key-based administrator access and password-authentication-off baseline are intact. TCP forwarding can affect SSH tunnels; root-login disabling affects direct root SSH access.
+
+Before applying changes, the workflow saves the SSH configuration, rpcbind service/socket enablement and activity state, and HTTP/HTTPS runtime/permanent firewall-rule state under `/var/backups/anerp-hardening/<backup-id>`. It arms a systemd rollback timer for three minutes. After applying, a separate fresh SSH connection verifies `rocky` access and the requested effective SSH settings. Only after that check succeeds does the workflow cancel the timer; the backup remains available.
+
+If the fresh SSH check fails or the workflow is interrupted before timer cancellation, the timer runs the saved rollback script. A manual `restore` operation is also available and requires `confirm_restore=RESTORE_ORACLE_BACKUP` plus the exact backup ID. All operations use the existing administrator SSH secrets; `anerp-deploy` receives no new privileges.
+
+**Important:** this workflow does not change OCI Security Lists or Network Security Groups. It does not install packages, start application/database services, activate a release, or run migrations. Use `audit` first, review the actual dependency and access output, and select only changes known to be safe for the workload.
