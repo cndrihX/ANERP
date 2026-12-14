@@ -236,7 +236,7 @@ jobs:
             grep -qx 'pubkeyauthentication yes' <<< "$effective" || { echo "rocky public-key authentication is not enabled; refusing SSH hardening." >&2; exit 1; }
             grep -qx 'passwordauthentication no' <<< "$effective" || { echo "Expected password authentication to be disabled; refusing SSH hardening." >&2; exit 1; }
             getent passwd rocky >/dev/null
-            test -r /home/rocky/.ssh/authorized_keys
+            sudo -u rocky test -r /home/rocky/.ssh/authorized_keys
             systemctl is-active --quiet sshd
           fi
           if [[ "$rpcbind_choice" == "disable" ]]; then
@@ -412,10 +412,9 @@ jobs:
             -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=20 \
             "$USER@$HOST" "sudo -n bash -s -- '$X11_FORWARDING' '$TCP_FORWARDING' '$ROOT_LOGIN'" <<'REMOTE'
           set -euo pipefail
-          [[ "$(id -un)" == rocky ]]
-          sudo -n true
-          sudo -n sshd -t
-          effective="$(sudo -n sshd -T -C user=rocky,host=localhost,addr=127.0.0.1)"
+          [[ "$SUDO_USER" == rocky && "$(id -u)" == 0 ]]
+          sshd -t
+          effective="$(sshd -T -C user=rocky,host=localhost,addr=127.0.0.1)"
           grep -qx 'pubkeyauthentication yes' <<< "$effective"
           grep -qx 'passwordauthentication no' <<< "$effective"
           [[ "$1" != disable ]] || grep -qx 'x11forwarding no' <<< "$effective"
