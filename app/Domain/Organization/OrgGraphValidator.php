@@ -466,6 +466,8 @@ final class OrgGraphValidator
     private function entityBelongsToCompany(string $table, int $id, int $companyId): bool
     {
         if (!in_array($table, ['branches','warehouses','employees','company_roles','company_departments','company_cost_centers'], true)) return false;
+        if (!Schema::hasTable($table) || !Schema::hasColumn($table, 'company_id')) return false;
+
         return DB::table($table)->where('id',$id)->where('company_id',$companyId)->exists();
     }
 
