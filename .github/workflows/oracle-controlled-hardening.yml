@@ -173,8 +173,8 @@ jobs:
             active="$(systemctl is-active "$unit" 2>/dev/null || true)"
             enabled="$(systemctl is-enabled "$unit" 2>/dev/null || true)"
             props="$(systemctl show "$unit" --no-pager -p LoadState -p ActiveState -p SubState -p Type -p Result -p ExecMainStatus -p TriggeredBy -p Triggers -p Requires -p Wants -p WantedBy -p RequiredBy 2>/dev/null || true)"
-            printf '%s active=%s enabled=%s\\n' "$unit" "${active:-unknown}" "${enabled:-unknown}"
-            printf '%s\\n' "$props"
+            printf '%s active=%s enabled=%s\n' "$unit" "${active:-unknown}" "${enabled:-unknown}"
+            printf '%s\n' "$props"
           done
           echo "=== Direct and reverse dependency graphs ==="
           for unit in nfs-client.target rpc-statd.service rpc-statd-notify.service rpcbind.service rpcbind.socket; do
@@ -269,15 +269,34 @@ jobs:
           fi
           if [[ "$rpcbind_choice" == "disable" ]]; then
             if findmnt -rn -t nfs,nfs4 | grep -q .; then
-              echo "NFS mounts exist; refusing to disable rpcbind." >&2
+              echo "Active NFS mounts exist; refusing to disable rpcbind." >&2
               exit 1
             fi
-            for unit in nfs-server.service nfs-client.target rpc-statd.service rpc-statd-notify.service; do
+            if awk '!/^[[:space:]]*#/ && NF >= 3 && ($3 == "nfs" || $3 == "nfs4") {found=1} END {exit !found}' /etc/fstab; then
+              echo "NFS mounts are configured in /etc/fstab; refusing to disable rpcbind." >&2
+              exit 1
+            fi
+            if [[ -r /etc/exports ]] && grep -Evq '^[[:space:]]*(#|$)' /etc/exports; then
+              echo "NFS exports are configured in /etc/exports; refusing to disable rpcbind." >&2
+              exit 1
+            fi
+            for unit in nfs-server.service rpc-statd.service; do
               if systemctl is-active --quiet "$unit"; then
                 echo "$unit is active; refusing to disable rpcbind." >&2
                 exit 1
               fi
             done
+            notify_state="$(systemctl show rpc-statd-notify.service -p ActiveState --value 2>/dev/null || true)"
+            notify_substate="$(systemctl show rpc-statd-notify.service -p SubState --value 2>/dev/null || true)"
+            notify_result="$(systemctl show rpc-statd-notify.service -p Result --value 2>/dev/null || true)"
+            if [[ "$notify_state" == active && ! ( "$notify_substate" == exited && "$notify_result" == success ) ]]; then
+              echo "rpc-statd-notify.service is not a completed one-shot; refusing to disable rpcbind." >&2
+              exit 1
+            fi
+            # nfs-client.target is a generic boot target. Its Wants=rpc-statd-notify.service
+            # does not make it an active rpcbind consumer; the completed sm-notify oneshot
+            # is also not the rpc-statd locking daemon. Real mounts, configured mounts,
+            # exports, the NFS server and the active rpc-statd daemon remain hard blockers.
             for unit in rpcbind.service rpcbind.socket; do
               status="$(systemctl is-enabled "$unit" 2>/dev/null || true)"
               [[ "$status" == enabled || "$status" == disabled ]] || {
