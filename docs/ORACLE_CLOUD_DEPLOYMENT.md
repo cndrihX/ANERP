@@ -89,11 +89,11 @@ The workflow uses non-interactive administrator sudo only for read-only inspecti
 ## Controlled Oracle host hardening
 
 Workflow: `.github/workflows/oracle-controlled-hardening.yml`  
-Trigger: manual **workflow_dispatch** only. The default operation is `audit`, which is read-only and checks RPC/NFS dependencies, firewalld runtime/permanent rules, effective SSH settings and the `rocky` administrator's authorized-key access.
+Trigger: manual **workflow_dispatch** only. The default operation is `audit`, which is read-only and checks RPC/NFS dependencies, firewalld runtime/permanent rules, effective SSH settings and the `rocky` administrator's authorized-key access. The RPC/NFS section reports unit states and systemd properties, forward/reverse dependency graphs, unit definitions, active NFS mounts, NFS entries in `/etc/fstab`, exports, relevant configuration references and the current-boot `rpc-statd-notify` journal. An active `nfs-client.target` alone is not proof of a mounted NFS filesystem or a live rpcbind consumer; review the complete evidence before changing the guard or applying the already-approved rpcbind-only operation.
 
 The `apply` operation requires the exact confirmation string `APPLY_ORACLE_HARDENING` and at least one explicit change selection. Every setting defaults to `keep`:
 
-- `rpcbind=disable`: permitted only when there are no NFS mounts or active NFS-related units and the rpcbind units have an ordinary enabled/disabled state.
+- `rpcbind=disable`: the apply guard remains conservative and currently refuses while any listed NFS-related unit is active. Do not weaken this guard solely because no mounts appear; first review the audit's unit properties, dependency graphs, configuration and journal evidence, then adjust the guard only when genuine consumers are ruled out.
 - `web_services=remove`: removes HTTP and HTTPS from the public firewalld zone at runtime and permanently, only after verifying that SSH remains allowed.
 - `x11_forwarding=disable`, `tcp_forwarding=disable`, and `root_login=disable`: write a managed SSH drop-in only after confirming that the `rocky` key-based administrator access and password-authentication-off baseline are intact. TCP forwarding can affect SSH tunnels; root-login disabling affects direct root SSH access.
 
