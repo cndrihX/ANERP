@@ -167,15 +167,41 @@ jobs:
           set -euo pipefail
           [[ "$SUDO_USER" == "rocky" && "$(id -u)" == "0" ]]
           echo "HOSTNAME=$(hostname)"
-          echo "=== RPC/NFS dependency assessment ==="
-          for unit in rpcbind.service rpcbind.socket nfs-server.service nfs-client.target rpc-statd.service rpc-statd-notify.service; do
+          echo "=== RPC/NFS unit states ==="
+          units=(rpcbind.service rpcbind.socket nfs-server.service nfs-client.target rpc-statd.service rpc-statd-notify.service)
+          for unit in "${units[@]}"; do
             active="$(systemctl is-active "$unit" 2>/dev/null || true)"
             enabled="$(systemctl is-enabled "$unit" 2>/dev/null || true)"
-            printf '%s active=%s enabled=%s\n' "$unit" "${active:-unknown}" "${enabled:-unknown}"
+            props="$(systemctl show "$unit" --no-pager -p LoadState -p ActiveState -p SubState -p Type -p Result -p ExecMainStatus -p TriggeredBy -p Triggers -p Requires -p Wants -p WantedBy -p RequiredBy 2>/dev/null || true)"
+            printf '%s active=%s enabled=%s\\n' "$unit" "${active:-unknown}" "${enabled:-unknown}"
+            printf '%s\\n' "$props"
           done
+          echo "=== Direct and reverse dependency graphs ==="
+          for unit in nfs-client.target rpc-statd.service rpc-statd-notify.service rpcbind.service rpcbind.socket; do
+            echo "--- DEPENDENCIES: $unit ---"
+            systemctl list-dependencies --all --no-pager "$unit" 2>&1 || true
+            echo "--- REVERSE_DEPENDENCIES: $unit ---"
+            systemctl list-dependencies --reverse --all --no-pager "$unit" 2>&1 || true
+          done
+          echo "=== Relevant unit definitions ==="
+          for unit in nfs-client.target rpc-statd.service rpc-statd-notify.service rpcbind.service rpcbind.socket; do
+            echo "--- UNIT_FILE: $unit ---"
+            systemctl cat "$unit" --no-pager 2>&1 || true
+          done
+          echo "=== NFS mounts and configured mount entries ==="
           echo "NFS_MOUNTS_BEGIN"
           findmnt -rn -t nfs,nfs4 || true
           echo "NFS_MOUNTS_END"
+          echo "FSTAB_NFS_ENTRIES_BEGIN"
+          awk '!/^[[:space:]]*#/ && NF >= 3 && ($3 == "nfs" || $3 == "nfs4") {print}' /etc/fstab 2>/dev/null || true
+          echo "FSTAB_NFS_ENTRIES_END"
+          echo "=== NFS server exports ==="
+          if command -v exportfs >/dev/null 2>&1; then exportfs -v 2>&1 || true; else echo "exportfs=not-installed"; fi
+          if [[ -r /etc/exports ]]; then sed -E '/^[[:space:]]*#/d; /^[[:space:]]*$/d' /etc/exports; else echo "/etc/exports=absent-or-unreadable"; fi
+          echo "=== RPC/NFS-related configuration references ==="
+          grep -RInE 'rpcbind|rpc-statd|statd|^[[:space:]]*[^#].*[[:space:]]nfs4?[[:space:]]' /etc/fstab /etc/exports /etc/nfs.conf /etc/nfs.conf.d /etc/systemd/system 2>/dev/null | head -n 160 || true
+          echo "=== Recent rpc-statd-notify journal ==="
+          journalctl -u rpc-statd-notify.service -b --no-pager -n 40 2>&1 || true
           echo "=== Public firewalld services ==="
           firewall-cmd --state
           firewall-cmd --get-active-zones
