@@ -14,7 +14,7 @@ permissions:
 
 concurrency:
   group: oracle-runtime-bootstrap
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   prepare:
@@ -30,7 +30,7 @@ jobs:
         run: |
           set -euo pipefail
           deadline=$((SECONDS + 2400))
-          required=("ANERP CI" "ANERP Security Checks" "ANERP container build")
+          required=("Phase 2 SQLite migrations and workflow tests" "Reporting and tenant-isolation tests" "Secret scanning" "Container vulnerability scan" "PHP dependency audit" "Build deployment image" "build")
           while (( SECONDS < deadline )); do
             response="$(curl -fsSL \
               -H "Authorization: Bearer $GH_TOKEN" \
