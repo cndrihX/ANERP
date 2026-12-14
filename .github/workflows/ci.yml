@@ -81,7 +81,7 @@ jobs:
           ALTER SCHEMA public OWNER TO anerp_ci;
           GRANT USAGE, CREATE ON SCHEMA public TO anerp_ci;
           SQL
-          psql --host 127.0.0.1 --port 5432 --username anerp_ci --dbname anerp_test --set ON_ERROR_STOP=1 \
+          PGPASSWORD='anerp-ci-only-for-actions' psql --host 127.0.0.1 --port 5432 --username anerp_ci --dbname anerp_test --set ON_ERROR_STOP=1 \
             --command="SELECT CASE WHEN rolsuper OR rolbypassrls THEN 1/0 ELSE 1 END FROM pg_roles WHERE rolname=current_user"
 
       - name: Bootstrap Laravel test harness
