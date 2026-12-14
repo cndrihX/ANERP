@@ -169,7 +169,9 @@ jobs:
           echo "HOSTNAME=$(hostname)"
           echo "=== RPC/NFS dependency assessment ==="
           for unit in rpcbind.service rpcbind.socket nfs-server.service nfs-client.target rpc-statd.service rpc-statd-notify.service; do
-            printf '%s active=%s enabled=%s\n' "$unit" "$(systemctl is-active "$unit" 2>/dev/null || echo inactive)" "$(systemctl is-enabled "$unit" 2>/dev/null || echo unknown)"
+            active="$(systemctl is-active "$unit" 2>/dev/null || true)"
+            enabled="$(systemctl is-enabled "$unit" 2>/dev/null || true)"
+            printf '%s active=%s enabled=%s\n' "$unit" "${active:-unknown}" "${enabled:-unknown}"
           done
           echo "NFS_MOUNTS_BEGIN"
           findmnt -rn -t nfs,nfs4 || true
@@ -464,6 +466,7 @@ jobs:
           [[ "$SUDO_USER" == rocky && "$(id -u)" == 0 ]]
           [[ "$backup_id" =~ ^[0-9]{14}-[0-9]+$ ]]
           [[ -x "$backup/rollback.sh" && -f "$backup/sshd_config" ]]
+          systemctl stop "anerp-hardening-rollback-$backup_id.timer" >/dev/null 2>&1 || true
           "$backup/rollback.sh" "$backup"
           echo "RESTORE_COMPLETE=YES"
           echo "RESTORED_BACKUP_ID=$backup_id"
