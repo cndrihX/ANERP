@@ -19,6 +19,7 @@ on:
       - feature/phase-9-procurement-controls
       - feature/phase-10-sales-pos-receivables
       - features/crud-audit-release-hardening
+      - feat/commercial-blueprints-licensing
   push:
     branches:
       - main
@@ -29,6 +30,7 @@ on:
       - feature/phase-9-procurement-controls
       - feature/phase-10-sales-pos-receivables
       - features/crud-audit-release-hardening
+      - feat/commercial-blueprints-licensing
 
 permissions:
   contents: read
@@ -90,7 +92,9 @@ jobs:
         run: |
           composer create-project laravel/laravel:^13.0 /tmp/anerp-test --no-interaction --no-security-blocking
           cp -a app routes database resources /tmp/anerp-test/
+          cp bootstrap/app.php /tmp/anerp-test/bootstrap/app.php
           cp config/anerp.php /tmp/anerp-test/config/anerp.php
+          cp config/industry_blueprints.php /tmp/anerp-test/config/industry_blueprints.php
           rm -f /tmp/anerp-test/tests/Feature/ExampleTest.php /tmp/anerp-test/tests/Unit/ExampleTest.php
           cd /tmp/anerp-test
           php artisan migrate:fresh --force
@@ -114,12 +118,14 @@ jobs:
           set -euo pipefail
           composer create-project laravel/laravel:^13.0 /tmp/anerp-rls-test --no-interaction --no-security-blocking
           cp -a app routes database resources /tmp/anerp-rls-test/
+          cp bootstrap/app.php /tmp/anerp-rls-test/bootstrap/app.php
           cp config/anerp.php /tmp/anerp-rls-test/config/anerp.php
+          cp config/industry_blueprints.php /tmp/anerp-rls-test/config/industry_blueprints.php
           rm -f /tmp/anerp-rls-test/tests/Feature/ExampleTest.php /tmp/anerp-rls-test/tests/Unit/ExampleTest.php
           cp -a "$GITHUB_WORKSPACE/tests/." /tmp/anerp-rls-test/tests/
           cd /tmp/anerp-rls-test
           php artisan migrate:fresh --force
-          php artisan test --filter=CompanyRlsContextTest
+          php artisan test --filter='(CompanyRlsContextTest|PortalSandboxProvisioningSecurityTest|SandboxProvisioningServiceTest)'
 
   container-build:
     name: Build deployment image
@@ -149,7 +155,9 @@ jobs:
         run: |
           composer create-project laravel/laravel:^13.0 /tmp/anerp-sqlite-test --no-interaction --no-security-blocking
           cp -a app routes database resources /tmp/anerp-sqlite-test/
+          cp bootstrap/app.php /tmp/anerp-sqlite-test/bootstrap/app.php
           cp config/anerp.php /tmp/anerp-sqlite-test/config/anerp.php
+          cp config/industry_blueprints.php /tmp/anerp-sqlite-test/config/industry_blueprints.php
           rm -f /tmp/anerp-sqlite-test/tests/Feature/ExampleTest.php /tmp/anerp-sqlite-test/tests/Unit/ExampleTest.php
           cd /tmp/anerp-sqlite-test
           touch /tmp/anerp-phase2.sqlite
@@ -163,4 +171,4 @@ jobs:
           DB_CONNECTION: sqlite
           DB_DATABASE: /tmp/anerp-phase2.sqlite
         run: |
-          php artisan test --filter='(CompanyRlsContextTest|OrganizationEscalationRunnerTest|OrganizationTransferRouteEnforcementTest|OrganizationArchitectureCompilerTest|OrganizationWorkflowCompilerTest|OrganizationArchitecturePlanServiceTest|CompanyUserRoleServiceTest|OrgGraphValidatorTest)'
+          php artisan test --filter='(CompanyRlsContextTest|OrganizationEscalationRunnerTest|OrganizationTransferRouteEnforcementTest|OrganizationArchitectureCompilerTest|OrganizationWorkflowCompilerTest|OrganizationArchitecturePlanServiceTest|CompanyUserRoleServiceTest|OrgGraphValidatorTest|SandboxProvisioningServiceTest)'

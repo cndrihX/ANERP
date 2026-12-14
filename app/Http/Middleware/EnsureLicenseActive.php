@@ -41,6 +41,7 @@ class EnsureLicenseActive
         // A company entitlement covers every operating location. Staff branch
         // access is governed only by their local company membership.
         $request->attributes->set('anerpLicense', $claims);
+        $request->attributes->set('anerpCommercialLicense', (bool) ($status['commercialArtifact'] ?? false));
 
         return $next($request);
     }

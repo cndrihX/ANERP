@@ -7,6 +7,6 @@ class User extends Authenticatable {
     use Notifiable;
     protected $fillable = ['name','email','password'];
     protected $hidden = ['password','remember_token','mfa_secret','mfa_recovery_codes'];
-    protected function casts(): array { return ['email_verified_at'=>'datetime','password'=>'hashed','mfa_enabled_at'=>'datetime','mfa_recovery_codes'=>'array']; }
+    protected function casts(): array { return ['email_verified_at'=>'datetime','password'=>'hashed','password_expires_at'=>'datetime','is_sandbox_user'=>'boolean','mfa_enabled_at'=>'datetime','mfa_recovery_codes'=>'array']; }
     public function companies(): BelongsToMany { return $this->belongsToMany(Company::class)->withPivot(['branch_id','role_code','is_active','resigned_from_role_code'])->withTimestamps(); }
 }

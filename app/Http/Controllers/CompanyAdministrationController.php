@@ -73,6 +73,7 @@ class CompanyAdministrationController extends Controller {
   if($existing && $company->users()->where('users.id',$existing->id)->exists()) {
    throw ValidationException::withMessages(['email'=>'This account already has a membership in this company. Edit its existing role instead.']);
   }
+  app(\App\Services\LicenseEntitlementGuard::class)->assertUserCapacityFor($r,(int)$company->id);
 
   $isNewAccount=$existing===null;
   $user=null;
@@ -143,6 +144,9 @@ class CompanyAdministrationController extends Controller {
   $d=$r->validate(['role_code'=>['required',Rule::in(CompanyRoleService::roleCodes((int)$company->id))],'branch_id'=>['nullable','integer',Rule::exists('branches','id')->where(fn($q)=>$q->where('company_id',$company->id)->where('is_active',true))],'is_active'=>['required','boolean']]);
   $this->assertRoleDelegation($r,$company,$d['role_code']);
   $target=$company->users()->where('users.id',$user)->firstOrFail();
+  if (!(bool) $target->pivot->is_active && filter_var($d['is_active'], FILTER_VALIDATE_BOOLEAN)) {
+   app(\App\Services\LicenseEntitlementGuard::class)->assertUserCapacityFor($r,(int)$company->id);
+  }
   if(in_array($target->pivot->role_code,['owner','admin'],true)&&!$this->isOwner($r)) abort(403,'Only a company owner can change an owner or administrator membership.');
   if(in_array($d['role_code'],['owner','admin'],true)&&!$this->isOwner($r)) abort(403,'Only a company owner can grant owner or administrator access.');
   if($target->pivot->role_code==='owner'&&($d['role_code']!=='owner'||!$d['is_active'])) {
@@ -358,6 +362,7 @@ class CompanyAdministrationController extends Controller {
   abort_unless(hash_equals($expected,$data['confirmation']),422,
    'Type RESTORE ACCOUNT followed by the archived email address to confirm recovery.');
   try {
+   app(\App\Services\LicenseEntitlementGuard::class)->assertUserCapacityFor($r,(int)$company->id);
    $result=$restorer->restore((int)$company->id,$archive,(int)$r->user()->id);
    $mailStatus=$result['password_reset_status']??'unknown';
    $message='Account and related records restored with the restricted Former Employee role. Assign a new operational role explicitly.';

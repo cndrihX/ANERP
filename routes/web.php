@@ -71,7 +71,19 @@ use App\Http\Middleware\ApprovalWorkflowMiddleware;
 use App\Http\Controllers\LicenseRenewalController;
 use App\Http\Controllers\CompanyHelpController;
 use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\SandboxPreviewController;
+use App\Http\Controllers\CommercialSetupController;
 
+// One-time OVA first-boot commercial licence and PNG blueprint setup.
+Route::get('/setup', [CommercialSetupController::class, 'index'])->name('installation.setup');
+Route::post('/setup', [CommercialSetupController::class, 'store'])->middleware('throttle:5,1')->name('installation.setup.store');
+
+// Dedicated Laravel-owned sandbox audience; distinct from demo and live-company authentication.
+Route::post('/api/v1/sandbox/session', [SandboxPreviewController::class, 'login'])->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class])->middleware('throttle:5,1')->name('api.sandbox.session.issue');
+Route::post('/api/v1/sandbox/provision', [\App\Http\Controllers\PortalSandboxProvisioningController::class, 'store'])->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class])->middleware('throttle:15,1')->name('api.sandbox.provision');
+Route::get('/api/v1/sandbox/session', [SandboxPreviewController::class, 'introspect'])->middleware('throttle:60,1')->name('api.sandbox.session.introspect');
+Route::delete('/api/v1/sandbox/session', [SandboxPreviewController::class, 'revoke'])->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class])->middleware('throttle:30,1')->name('api.sandbox.session.revoke');
+Route::post('/api/v1/sandbox/password', [SandboxPreviewController::class, 'changePassword'])->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class])->middleware('throttle:5,1')->name('api.sandbox.password.change');
 // Mobile barcode scanner API. Device requests use short-lived, revocable bearer credentials.
 $scannerManagementMiddleware = [
     'auth', EnsureCompanyAccess::class, EnforceCompanySessionLimit::class,
@@ -431,3 +443,23 @@ Route::middleware(['auth', \App\Http\Middleware\CompanyRlsContext::class, Ensure
     Route::post('/payroll/{run}/approve', [PayrollController::class, 'approve'])->name('payroll.approve');
     Route::get('/payroll/payslips/{line}', [PayrollController::class, 'payslip'])->name('payroll.payslip');
 });
+
+/*
+|--------------------------------------------------------------------------
+| Public commercial blueprint catalogue
+|--------------------------------------------------------------------------
+| Blueprint definitions contain no tenant data or credentials. The catalogue
+| is intentionally read-only here; tenant creation and compilation remain
+| protected application workflows.
+*/
+Route::get('/api/v1/blueprints', [\App\Http\Controllers\Api\V1\IndustryBlueprintController::class, 'index'])
+    ->middleware('throttle:60,1')
+    ->name('api.v1.blueprints.index');
+Route::post('/api/v1/blueprints/validate', [\App\Http\Controllers\Api\V1\IndustryBlueprintController::class, 'validateBlueprint'])
+    ->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class])
+    ->middleware('throttle:30,1')
+    ->name('api.v1.blueprints.validate');
+Route::get('/api/v1/blueprints/{code}', [\App\Http\Controllers\Api\V1\IndustryBlueprintController::class, 'show'])
+    ->where('code', '[A-Z0-9_]+')
+    ->middleware('throttle:60,1')
+    ->name('api.v1.blueprints.show');

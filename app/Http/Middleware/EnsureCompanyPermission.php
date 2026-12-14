@@ -159,6 +159,7 @@ class EnsureCompanyPermission
     }
     public function handle(Request $request, Closure $next): Response
     {
+        app(\App\Services\LicenseEntitlementGuard::class)->assertRequestModuleAllowed($request);
         $routeName = (string) ($request->route()?->getName() ?? '');
         $permission = $this->permissionFor($request);
         if ($permission === null) {
