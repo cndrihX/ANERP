@@ -120,8 +120,53 @@ jobs:
           [[ "$selinux" == Enforcing ]] && pass "SELINUX_ENFORCING" || fail "SELINUX_ENFORCING"
 
           echo "LISTENING_SOCKETS_BEGIN"
-          ss -H -lntu 2>/dev/null | awk '{ print $1, $5 }' | sort -u
+          socket_rows=0
+          ssh_listener=no
+          if command -v ss >/dev/null 2>&1; then
+            if ss -H -lntu 2>/dev/null | awk 'NF >= 5 { print $1, $5 }' | sort -u; then
+              echo "SS_COMMAND_AVAILABLE=YES"
+            else
+              echo "SS_COMMAND_AVAILABLE=YES"
+              echo "SS_COMMAND_OUTPUT_EMPTY_OR_UNAVAILABLE=YES"
+            fi
+          else
+            echo "SS_COMMAND_AVAILABLE=NO"
+          fi
+
+          # /proc/net is the authoritative fallback and is collected even when ss exists.
+          for spec in "tcp:TCP4:tcp" "tcp6:TCP6:tcp" "udp:UDP4:udp" "udp6:UDP6:udp"; do
+            table="${spec%%:*}"
+            remainder="${spec#*:}"
+            family="${remainder%%:*}"
+            kind="${remainder#*:}"
+            file="/proc/net/$table"
+            if [[ ! -r "$file" ]]; then
+              echo "${family}_PROC_TABLE=UNAVAILABLE"
+              continue
+            fi
+            while read -r local_endpoint state; do
+              hex_port="${local_endpoint##*:}"
+              [[ "$hex_port" =~ ^[[:xdigit:]]{4}$ ]] || continue
+              port=$((16#$hex_port))
+              if [[ "$kind" == tcp && "$state" != "0A" ]]; then
+                continue
+              fi
+              printf '%s port=%s state=%s\n' "$family" "$port" "$state"
+              socket_rows=$((socket_rows + 1))
+              if [[ "$kind" == tcp && "$port" -eq 22 ]]; then
+                ssh_listener=yes
+              fi
+            done < <(awk 'NR > 1 { print $2, $4 }' "$file")
+          done
+          echo "PROC_SOCKET_ROWS=$socket_rows"
+          echo "SSH_TCP_LISTENER_PORT_22=$ssh_listener"
+          if [[ "$socket_rows" -gt 0 && "$ssh_listener" == yes ]]; then
+            pass "SOCKET_INVENTORY_AVAILABLE"
+          else
+            fail "SOCKET_INVENTORY_AVAILABLE"
+          fi
           echo "LISTENING_SOCKETS_END"
+          echo "OCI_NETWORK_REVIEW=MANUAL_CONSOLE_REQUIRED"
 
           if [[ "$failures" -eq 0 ]]; then
             echo "POST_HARDENING_VERIFICATION=PASS"
