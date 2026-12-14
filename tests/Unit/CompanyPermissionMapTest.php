@@ -104,4 +104,23 @@ final class CompanyPermissionMapTest extends TestCase
         self::assertFalse(CompanyPermissionMap::allows('pos_auditor', 'sales.create'));
     }
 
+
+    public function test_company_module_catalogue_has_unique_module_and_submodule_keys(): void
+    {
+        $modules = CompanyPermissionMap::moduleCatalog();
+        $moduleKeys = array_column($modules, 'key');
+
+        self::assertCount(11, $moduleKeys, 'The OVA module catalogue must match the eleven canonical WEB business modules.');
+        self::assertCount(count($moduleKeys), array_unique($moduleKeys), 'Top-level module keys must be unique.');
+
+        foreach ($modules as $module) {
+            $submoduleKeys = array_column($module['submodules'] ?? [], 'key');
+            self::assertCount(
+                count($submoduleKeys),
+                array_unique($submoduleKeys),
+                'Submodule keys must be unique within module ' . ($module['key'] ?? 'unknown') . '.',
+            );
+        }
+    }
+
 }
