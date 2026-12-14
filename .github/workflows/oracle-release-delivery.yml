@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - .github/workflows/oracle-release-delivery.yml
+      - .github/workflows/oracle-staging-license-profile.yml
       - app/**
       - bootstrap/**
       - config/**
@@ -46,7 +47,9 @@ permissions:
   checks: read
 
 concurrency:
-  group: oracle-release-delivery
+  # Each immutable source commit may be delivered independently. The remote
+  # target is a commit-addressed release directory; deliveries never activate it.
+  group: oracle-release-delivery-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:
