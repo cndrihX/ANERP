@@ -57,7 +57,7 @@ jobs:
           commit, run_id, run_url, destination = sys.argv[1:]
           with open(destination, "w", encoding="utf-8") as f:
               json.dump({"repository": "cndrihX/ANERP", "commit": commit, "run_id": run_id, "run_url": run_url}, f, sort_keys=True)
-              f.write("\\n")
+              f.write("\n")
           PY
           git archive --format=tar --output="$raw_archive" HEAD
           tar --append --file="$raw_archive" -C "$RUNNER_TEMP" manifest.json
@@ -87,8 +87,8 @@ jobs:
           }
           [[ "$USER" == "anerp-deploy" ]] || { echo "Unexpected deployment account." >&2; exit 1; }
           install -m 700 -d "$HOME/.ssh"
-          printf '%s\\n' "$PRIVATE_KEY" | tr -d '\\r' > "$HOME/.ssh/anerp_deploy_key"
-          printf '%s\\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          printf '%s\n' "$PRIVATE_KEY" | tr -d '\r' > "$HOME/.ssh/anerp_deploy_key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
           chmod 600 "$HOME/.ssh/anerp_deploy_key" "$HOME/.ssh/known_hosts"
           ssh-keygen -y -f "$HOME/.ssh/anerp_deploy_key" >/dev/null
           ssh-keygen -F "$HOST" -f "$HOME/.ssh/known_hosts" >/dev/null
@@ -136,7 +136,7 @@ jobs:
             echo "Release $release_id already exists; immutable releases are never overwritten." >&2
             exit 1
           fi
-          printf '%s  %s\\n' "$expected_checksum" "$incoming" | sha256sum -c -
+          printf '%s  %s\n' "$expected_checksum" "$incoming" | sha256sum -c -
           tar -tzf "$incoming" >/dev/null
           staging="$(mktemp -d "$releases/.staging-$release_id.XXXXXX")"
           cleanup() { rm -rf "$staging"; rm -f "$incoming"; }
@@ -195,8 +195,8 @@ jobs:
           }
           [[ "$USER" == "anerp-deploy" ]] || { echo "Unexpected deployment account." >&2; exit 1; }
           install -m 700 -d "$HOME/.ssh"
-          printf '%s\\n' "$PRIVATE_KEY" | tr -d '\\r' > "$HOME/.ssh/anerp_deploy_key"
-          printf '%s\\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          printf '%s\n' "$PRIVATE_KEY" | tr -d '\r' > "$HOME/.ssh/anerp_deploy_key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
           chmod 600 "$HOME/.ssh/anerp_deploy_key" "$HOME/.ssh/known_hosts"
           ssh-keygen -y -f "$HOME/.ssh/anerp_deploy_key" >/dev/null
           ssh-keygen -F "$HOST" -f "$HOME/.ssh/known_hosts" >/dev/null
