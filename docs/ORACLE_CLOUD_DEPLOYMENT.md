@@ -50,3 +50,15 @@ Delivery is immutable: an existing release directory is never overwritten. Re-de
 Activation and rollback change symlinks only. They do **not** run Docker Compose, install dependencies, execute migrations, alter `.env`, start or stop services, or expose the application. The Oracle VM is a constrained release-staging target, not an ANERP cloud runtime. In particular, do not run `deploy/bootstrap.sh` or `docker compose up` on this 764 MiB VM.
 
 The first activation has no rollback target; rollback becomes available after a later activation has recorded a previous release. Keep application-service deployment and any production activation on the customer's supported ESXi OVA path, with separate acceptance and recovery evidence.
+
+
+## Read-only staged-release verification
+
+Workflow: `.github/workflows/oracle-release-verification.yml`  
+Trigger: manual **workflow_dispatch** only. The default release ID is `a710548c7f63`; supply another installed 12-character release ID to inspect a different staged release.
+
+The workflow connects using the existing `ANERP_DEPLOY_*` secrets and pinned SSH host key. It validates the selected release's manifest repository and full 40-character commit SHA, confirms the release directory name matches the commit, checks release-directory ownership, and inspects the `current` and `previous` pointers. Before the first activation, absent pointers are reported as `NOT_CONFIGURED`, not treated as errors. Existing pointers must resolve to complete directories inside `/opt/anerp/releases`.
+
+It also prints a read-only memory/disk snapshot and inspects matching systemd service entries and Docker containers where the deployment account has permission. An inspection marked unavailable is not evidence that no service/container exists; it means that portion of the audit could not be confirmed.
+
+This workflow does not activate a release, create or change symlinks, start/stop/restart services, invoke sudo, run migrations, alter files, or change firewall/network settings. A successful run verifies the staged release and the portions of host state it could read; it does not constitute application runtime, OVA boot, or production acceptance testing.
