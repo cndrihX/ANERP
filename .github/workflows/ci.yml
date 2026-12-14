@@ -81,8 +81,12 @@ jobs:
           ALTER SCHEMA public OWNER TO anerp_ci;
           GRANT USAGE, CREATE ON SCHEMA public TO anerp_ci;
           SQL
-          PGPASSWORD='anerp-ci-only-for-actions' psql --host 127.0.0.1 --port 5432 --username anerp_ci --dbname anerp_test --set ON_ERROR_STOP=1 \
-            --command="SELECT CASE WHEN rolsuper OR rolbypassrls THEN 1/0 ELSE 1 END FROM pg_roles WHERE rolname=current_user"
+          role_flags="$(PGPASSWORD='anerp-ci-only-for-actions' psql --host 127.0.0.1 --port 5432 --username anerp_ci --dbname anerp_test --set ON_ERROR_STOP=1 --tuples-only --no-align \
+            --command="SELECT rolsuper::text || ':' || rolbypassrls::text FROM pg_roles WHERE rolname=current_user")"
+          [[ "$role_flags" == "f:f" ]] || {
+            echo "PostgreSQL RLS test role must be non-superuser and NOBYPASSRLS; observed flags: $role_flags" >&2
+            exit 1
+          }
 
       - name: Bootstrap Laravel test harness
         run: |
