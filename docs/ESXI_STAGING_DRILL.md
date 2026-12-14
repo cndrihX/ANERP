@@ -3,7 +3,7 @@
 **Purpose:** perform the first real VMware ESXi/vCenter export, OVA import, guest boot and HTTP health check. This is separate from the mocked ESXi fixture in `.github/workflows/phase-1-foundation.yml`.
 
 **Workflow:** `.github/workflows/esxi-staging-drill.yml`  
-**Required branch:** `feat/staging-license-key-separation`  
+**Dispatch branch:** `feat/staging-license-key-separation` (after the workflow has been merged to `main`)  
 **GitHub Environment:** `esxi-staging`  
 **Runner label:** `self-hosted, linux, esxi-staging`
 
@@ -77,11 +77,13 @@ The workflow then confirms live ESXi connectivity and TLS trust, checks the sour
 
 The workflow does not stop, power off, overwrite or delete the source VM. It does not overwrite an existing target VM. It deliberately leaves the imported test VM running and retains the OVA, checksum and a sanitised acceptance summary on the runner's evidence volume.
 
-## 4A. Running from the feature branch before merge
+## 4A. Workflow dispatch after merge
 
-GitHub only accepts `workflow_dispatch` events for a workflow file that exists on the repository's default branch. Since this workflow is intentionally held in draft PR #23 and has not been merged, it will not yet appear in the Actions sidebar. Do not merge it merely to unlock dispatch; the normal review/authorization gate still applies.
+Once this reviewed workflow is merged to `main`, it will appear in the GitHub Actions sidebar. Dispatch it using branch `feat/staging-license-key-separation` while that branch remains available and the protected `esxi-staging` environment is restricted to that ref. The manual workflow_dispatch event is required; a push or pull-request event cannot execute the real ESXi job.
 
-Before that merge, an infrastructure operator can use the existing export/import scripts from this feature branch directly on the prepared Linux runner. Set the same secret values locally in a protected shell or a secure secret manager; do not commit them, print them, or paste them into chat:
+If the feature branch is later deleted, update the Environment branch restriction and the workflow's checkout policy through a reviewed change before selecting another dispatch ref. Do not weaken the self-hosted runner, environment approval, source VM name, isolated network, TLS trust or target import-confirmation controls.
+
+Before a protected runner exists, an infrastructure operator can use the existing export/import scripts from this branch directly on a prepared Linux runner. Set the same secret values locally in a protected shell or secure secret manager; do not commit them, print them, or paste them into chat:
 
 ```bash
 set -Eeuo pipefail
