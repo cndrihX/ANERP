@@ -36,7 +36,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: anerрp-real-esxi-staging-drill
+  group: anerp-real-esxi-staging-drill
   cancel-in-progress: false
 
 jobs:
@@ -99,12 +99,13 @@ jobs:
             exit 2
           }
           [[ "$SOURCE_VM" != "$TARGET_VM" ]] || { echo "Source and target VM names must differ." >&2; exit 2; }
+          [[ "$TARGET_VM_FOLDER" != *".."* ]] || { echo "Target folder may not contain parent-directory traversal." >&2; exit 2; }
           [[ "${TARGET_VM_FOLDER,,}" == *anerp-staging* || "${TARGET_VM_FOLDER,,}" == *anerp-test* ]] || {
             echo "Target folder must be a dedicated ANERP-Staging or ANERP-Test inventory folder." >&2
             exit 2
           }
-          [[ "$TARGET_DATASTORE" != *prod* && "$TARGET_RESOURCE_POOL" != *prod* ]] || {
-            echo "Production-like datastore/resource-pool names are rejected." >&2
+          [[ "${TARGET_VM_FOLDER,,}" != *prod* && "${TARGET_DATASTORE,,}" != *prod* && "${TARGET_RESOURCE_POOL,,}" != *prod* ]] || {
+            echo "Production-like folder, datastore or resource-pool names are rejected." >&2
             exit 2
           }
           [[ "$IMPORT_CONFIRMATION" == "IMPORT AND POWER ON $TARGET_VM" ]] || {
