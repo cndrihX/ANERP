@@ -1,0 +1,490 @@
+name: Oracle controlled host hardening
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Inspect current settings, apply explicitly selected changes, or restore a backup
+        type: choice
+        required: true
+        default: audit
+        options:
+          - audit
+          - apply
+          - restore
+      confirm_apply:
+        description: For apply only, enter APPLY_ORACLE_HARDENING
+        type: string
+        required: false
+      confirm_restore:
+        description: For restore only, enter RESTORE_ORACLE_BACKUP
+        type: string
+        required: false
+      backup_id:
+        description: Backup ID from a previous apply run (restore only)
+        type: string
+        required: false
+      rpcbind:
+        description: Disable rpcbind only after the workflow confirms no NFS dependency
+        type: choice
+        required: true
+        default: keep
+        options:
+          - keep
+          - disable
+      web_services:
+        description: Remove HTTP and HTTPS services from the public firewalld zone
+        type: choice
+        required: true
+        default: keep
+        options:
+          - keep
+          - remove
+      x11_forwarding:
+        description: Disable SSH X11 forwarding
+        type: choice
+        required: true
+        default: keep
+        options:
+          - keep
+          - disable
+      tcp_forwarding:
+        description: Disable SSH TCP forwarding (may affect SSH tunnels)
+        type: choice
+        required: true
+        default: keep
+        options:
+          - keep
+          - disable
+      root_login:
+        description: Disable direct SSH root login (rocky admin access is tested before and after)
+        type: choice
+        required: true
+        default: keep
+        options:
+          - keep
+          - disable
+
+permissions:
+  contents: read
+
+concurrency:
+  group: oracle-controlled-host-hardening
+  cancel-in-progress: false
+
+jobs:
+  host-hardening:
+    name: Read-only audit or explicitly approved rollback-safe hardening
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Validate operation and requested changes
+        shell: bash
+        env:
+          OPERATION: ${{ inputs.operation }}
+          CONFIRM_APPLY: ${{ inputs.confirm_apply }}
+          CONFIRM_RESTORE: ${{ inputs.confirm_restore }}
+          BACKUP_ID: ${{ inputs.backup_id }}
+          RPCBIND: ${{ inputs.rpcbind }}
+          WEB_SERVICES: ${{ inputs.web_services }}
+          X11_FORWARDING: ${{ inputs.x11_forwarding }}
+          TCP_FORWARDING: ${{ inputs.tcp_forwarding }}
+          ROOT_LOGIN: ${{ inputs.root_login }}
+        run: |
+          set -euo pipefail
+          case "$OPERATION" in audit|apply|restore) ;; *) echo "Unsupported operation." >&2; exit 1 ;; esac
+          if [[ "$OPERATION" == "apply" ]]; then
+            [[ "$CONFIRM_APPLY" == "APPLY_ORACLE_HARDENING" ]] || {
+              echo "Apply requires confirm_apply=APPLY_ORACLE_HARDENING." >&2
+              exit 1
+            }
+            [[ "$RPCBIND" == keep || "$RPCBIND" == disable ]]
+            [[ "$WEB_SERVICES" == keep || "$WEB_SERVICES" == remove ]]
+            [[ "$X11_FORWARDING" == keep || "$X11_FORWARDING" == disable ]]
+            [[ "$TCP_FORWARDING" == keep || "$TCP_FORWARDING" == disable ]]
+            [[ "$ROOT_LOGIN" == keep || "$ROOT_LOGIN" == disable ]]
+            if [[ "$RPCBIND$WEB_SERVICES$X11_FORWARDING$TCP_FORWARDING$ROOT_LOGIN" == "keepkeepkeepkeepkeep" ]]; then
+              echo "Select at least one change for apply." >&2
+              exit 1
+            fi
+          fi
+          if [[ "$OPERATION" == "restore" ]]; then
+            [[ "$CONFIRM_RESTORE" == "RESTORE_ORACLE_BACKUP" ]] || {
+              echo "Restore requires confirm_restore=RESTORE_ORACLE_BACKUP." >&2
+              exit 1
+            }
+            [[ "$BACKUP_ID" =~ ^[0-9]{14}-[0-9]+$ ]] || {
+              echo "backup_id format is invalid." >&2
+              exit 1
+            }
+          fi
+
+      - name: Require existing administrator SSH secrets
+        shell: bash
+        env:
+          HOST: ${{ secrets.ORACLE_SSH_HOST }}
+          USER: ${{ secrets.ORACLE_SSH_USER }}
+          PRIVATE_KEY: ${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.ORACLE_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          [[ -n "$HOST" && -n "$USER" && -n "$PRIVATE_KEY" && -n "$KNOWN_HOSTS" ]] || {
+            echo "One or more ORACLE_SSH_* repository secrets are missing." >&2
+            exit 1
+          }
+          [[ "$HOST" =~ ^[A-Za-z0-9.-]+$ ]] || { echo "Invalid ORACLE_SSH_HOST format." >&2; exit 1; }
+          [[ "$USER" == "rocky" ]] || { echo "This workflow requires the existing rocky administrator identity." >&2; exit 1; }
+
+      - name: Configure temporary administrator SSH identity
+        shell: bash
+        env:
+          HOST: ${{ secrets.ORACLE_SSH_HOST }}
+          PRIVATE_KEY: ${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.ORACLE_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          install -m 700 -d "$HOME/.ssh"
+          printf '%s\n' "$PRIVATE_KEY" | tr -d '\r' > "$HOME/.ssh/oracle_admin_key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/oracle_admin_key" "$HOME/.ssh/known_hosts"
+          ssh-keygen -y -f "$HOME/.ssh/oracle_admin_key" >/dev/null
+          ssh-keygen -F "$HOST" -f "$HOME/.ssh/known_hosts" >/dev/null
+          echo "Administrator key and pinned host key verified."
+
+      - name: Audit current host configuration (no changes)
+        if: inputs.operation == 'audit'
+        shell: bash
+        env:
+          HOST: ${{ secrets.ORACLE_SSH_HOST }}
+          USER: ${{ secrets.ORACLE_SSH_USER }}
+        run: |
+          set -euo pipefail
+          ssh -i "$HOME/.ssh/oracle_admin_key" -p 22 \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=20 \
+            "$USER@$HOST" 'sudo -n bash -s' <<'REMOTE'
+          set -euo pipefail
+          [[ "$SUDO_USER" == "rocky" && "$(id -u)" == "0" ]]
+          echo "HOSTNAME=$(hostname)"
+          echo "=== RPC/NFS dependency assessment ==="
+          for unit in rpcbind.service rpcbind.socket nfs-server.service nfs-client.target rpc-statd.service rpc-statd-notify.service; do
+            printf '%s active=%s enabled=%s\n' "$unit" "$(systemctl is-active "$unit" 2>/dev/null || echo inactive)" "$(systemctl is-enabled "$unit" 2>/dev/null || echo unknown)"
+          done
+          echo "NFS_MOUNTS_BEGIN"
+          findmnt -rn -t nfs,nfs4 || true
+          echo "NFS_MOUNTS_END"
+          echo "=== Public firewalld services ==="
+          firewall-cmd --state
+          firewall-cmd --get-active-zones
+          for service in ssh http https; do
+            printf 'PUBLIC_%s_RUNTIME=%s\n' "$service" "$(firewall-cmd --zone=public --query-service="$service" >/dev/null 2>&1 && echo yes || echo no)"
+            printf 'PUBLIC_%s_PERMANENT=%s\n' "$service" "$(firewall-cmd --permanent --zone=public --query-service="$service" >/dev/null 2>&1 && echo yes || echo no)"
+          done
+          echo "=== SSH effective global settings ==="
+          sshd -t
+          sshd -T | awk '$1 ~ /^(port|permitrootlogin|passwordauthentication|pubkeyauthentication|kbdinteractiveauthentication|x11forwarding|allowtcpforwarding)$/ {print toupper($1) "=" $2}'
+          echo "=== Active SSH access preconditions ==="
+          getent passwd rocky
+          id rocky
+          sudo -n -u rocky test -r /home/rocky/.ssh/authorized_keys
+          echo "ROCKY_AUTHORIZED_KEYS_READABLE=YES"
+          echo "AUDIT=PASS"
+          echo "HOST_MUTATIONS=NONE"
+          REMOTE
+
+      - name: Apply selected changes with backup and automatic rollback timer
+        id: apply
+        if: inputs.operation == 'apply'
+        shell: bash
+        env:
+          HOST: ${{ secrets.ORACLE_SSH_HOST }}
+          USER: ${{ secrets.ORACLE_SSH_USER }}
+          RPCBIND: ${{ inputs.rpcbind }}
+          WEB_SERVICES: ${{ inputs.web_services }}
+          X11_FORWARDING: ${{ inputs.x11_forwarding }}
+          TCP_FORWARDING: ${{ inputs.tcp_forwarding }}
+          ROOT_LOGIN: ${{ inputs.root_login }}
+        run: |
+          set -euo pipefail
+          [[ "$USER" == "rocky" ]]
+          ssh -i "$HOME/.ssh/oracle_admin_key" -p 22 \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=20 \
+            "$USER@$HOST" "sudo -n bash -s -- '$RPCBIND' '$WEB_SERVICES' '$X11_FORWARDING' '$TCP_FORWARDING' '$ROOT_LOGIN'" | tee "$RUNNER_TEMP/anerp-hardening-apply.log" <<'REMOTE'
+          set -euo pipefail
+          rpcbind_choice="$1"
+          web_choice="$2"
+          x11_choice="$3"
+          tcp_choice="$4"
+          root_choice="$5"
+          [[ "$SUDO_USER" == "rocky" && "$(id -u)" == "0" ]]
+          for value in "$rpcbind_choice" "$web_choice" "$x11_choice" "$tcp_choice" "$root_choice"; do
+            case "$value" in keep|disable|remove) ;; *) echo "Invalid change selection." >&2; exit 1 ;; esac
+          done
+
+          # Refuse ambiguous SSH configuration ownership rather than overwrite it.
+          managed="/etc/ssh/sshd_config.d/00-anerp-hardening.conf"
+          if [[ -e "$managed" ]] && ! grep -q '^# Managed by ANERP controlled host hardening workflow$' "$managed"; then
+            echo "Refusing to overwrite an existing unmanaged $managed." >&2
+            exit 1
+          fi
+          if [[ "$root_choice" == "disable" || "$x11_choice" == "disable" || "$tcp_choice" == "disable" ]]; then
+            sshd -t
+            effective="$(sshd -T -C user=rocky,host=localhost,addr=127.0.0.1)"
+            grep -qx 'pubkeyauthentication yes' <<< "$effective" || { echo "rocky public-key authentication is not enabled; refusing SSH hardening." >&2; exit 1; }
+            grep -qx 'passwordauthentication no' <<< "$effective" || { echo "Expected password authentication to be disabled; refusing SSH hardening." >&2; exit 1; }
+            getent passwd rocky >/dev/null
+            test -r /home/rocky/.ssh/authorized_keys
+            systemctl is-active --quiet sshd
+          fi
+          if [[ "$rpcbind_choice" == "disable" ]]; then
+            if findmnt -rn -t nfs,nfs4 | grep -q .; then
+              echo "NFS mounts exist; refusing to disable rpcbind." >&2
+              exit 1
+            fi
+            for unit in nfs-server.service nfs-client.target rpc-statd.service rpc-statd-notify.service; do
+              if systemctl is-active --quiet "$unit"; then
+                echo "$unit is active; refusing to disable rpcbind." >&2
+                exit 1
+              fi
+            done
+            for unit in rpcbind.service rpcbind.socket; do
+              status="$(systemctl is-enabled "$unit" 2>/dev/null || true)"
+              [[ "$status" == enabled || "$status" == disabled ]] || {
+                echo "$unit has unexpected enablement state '$status'; refusing rpcbind change." >&2
+                exit 1
+              }
+            done
+          fi
+          if [[ "$web_choice" == "remove" ]]; then
+            firewall-cmd --state >/dev/null
+            firewall-cmd --get-active-zones | grep -q '^public$' || {
+              echo "Public firewalld zone is not active; refusing web-service removal." >&2
+              exit 1
+            }
+            ssh_allowed="$(firewall-cmd --zone=public --query-service=ssh >/dev/null 2>&1 && echo yes || echo no)"
+            ssh_port_allowed="$(firewall-cmd --zone=public --query-port=22/tcp >/dev/null 2>&1 && echo yes || echo no)"
+            [[ "$ssh_allowed" == yes || "$ssh_port_allowed" == yes ]] || {
+              echo "SSH is not explicitly allowed in the public zone; refusing firewall changes." >&2
+              exit 1
+            }
+          fi
+
+          backup_id="$(date -u +%Y%m%d%H%M%S)-$$"
+          backup="/var/backups/anerp-hardening/$backup_id"
+          install -d -m 700 "$backup"
+          cp -a /etc/ssh/sshd_config "$backup/sshd_config"
+          if [[ -d /etc/ssh/sshd_config.d ]]; then
+            cp -a /etc/ssh/sshd_config.d "$backup/sshd_config.d"
+            touch "$backup/sshd_dropins_existed"
+          fi
+          for unit in rpcbind.service rpcbind.socket; do
+            printf '%s\n' "$(systemctl is-enabled "$unit" 2>/dev/null || echo unknown)" > "$backup/$unit.enabled"
+            printf '%s\n' "$(systemctl is-active "$unit" 2>/dev/null || echo inactive)" > "$backup/$unit.active"
+          done
+          : > "$backup/firewall-services.state"
+          for service in http https; do
+            for scope in runtime permanent; do
+              flag=()
+              [[ "$scope" == permanent ]] && flag=(--permanent)
+              state="$(firewall-cmd "${flag[@]}" --zone=public --query-service="$service" >/dev/null 2>&1 && echo yes || echo no)"
+              printf '%s %s %s\n' "$service" "$scope" "$state" >> "$backup/firewall-services.state"
+            done
+          done
+          chmod -R go-rwx "$backup"
+
+          cat > "$backup/rollback.sh" <<'ROLLBACK'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          backup="$1"
+          [[ -d "$backup" ]]
+          cp -a "$backup/sshd_config" /etc/ssh/sshd_config
+          rm -rf /etc/ssh/sshd_config.d
+          if [[ -f "$backup/sshd_dropins_existed" ]]; then
+            cp -a "$backup/sshd_config.d" /etc/ssh/sshd_config.d
+          fi
+          if command -v restorecon >/dev/null 2>&1; then restorecon -RF /etc/ssh || true; fi
+
+          while read -r service scope state; do
+            [[ -n "$service" ]] || continue
+            flag=()
+            [[ "$scope" == permanent ]] && flag=(--permanent)
+            current="$(firewall-cmd "${flag[@]}" --zone=public --query-service="$service" >/dev/null 2>&1 && echo yes || echo no)"
+            if [[ "$current" != "$state" ]]; then
+              if [[ "$state" == yes ]]; then
+                firewall-cmd "${flag[@]}" --zone=public --add-service="$service"
+              else
+                firewall-cmd "${flag[@]}" --zone=public --remove-service="$service" || true
+              fi
+            fi
+          done < "$backup/firewall-services.state"
+
+          for unit in rpcbind.service rpcbind.socket; do
+            enabled="$(cat "$backup/$unit.enabled")"
+            active="$(cat "$backup/$unit.active")"
+            case "$enabled" in
+              enabled) systemctl enable "$unit" ;;
+              disabled) systemctl disable "$unit" ;;
+              *) ;;
+            esac
+            if [[ "$active" == active ]]; then systemctl start "$unit"; else systemctl stop "$unit" || true; fi
+          done
+          systemctl daemon-reload
+          sshd -t
+          systemctl reload sshd
+          echo "ROLLBACK_COMPLETE=YES"
+          ROLLBACK
+          chmod 700 "$backup/rollback.sh"
+
+          unit="anerp-hardening-rollback-$backup_id"
+          systemd-run --unit="$unit" --on-active=180s "$backup/rollback.sh" "$backup"
+          rollback_on_error() {
+            status=$?
+            trap - ERR
+            "$backup/rollback.sh" "$backup" || true
+            systemctl stop "$unit.timer" >/dev/null 2>&1 || true
+            exit "$status"
+          }
+          trap rollback_on_error ERR
+
+          if [[ "$rpcbind_choice" == disable ]]; then
+            systemctl disable --now rpcbind.service rpcbind.socket
+            echo "RPCBIND_CHANGE=DISABLED"
+          fi
+          if [[ "$web_choice" == remove ]]; then
+            for service in http https; do
+              firewall-cmd --zone=public --remove-service="$service" >/dev/null 2>&1 || true
+              firewall-cmd --permanent --zone=public --remove-service="$service" >/dev/null 2>&1 || true
+            done
+            echo "WEB_SERVICES_CHANGE=REMOVED_FROM_PUBLIC_ZONE"
+          fi
+
+          ssh_lines="# Managed by ANERP controlled host hardening workflow"
+          [[ "$x11_choice" != disable ]] || ssh_lines+=$'\nX11Forwarding no'
+          [[ "$tcp_choice" != disable ]] || ssh_lines+=$'\nAllowTcpForwarding no'
+          [[ "$root_choice" != disable ]] || ssh_lines+=$'\nPermitRootLogin no'
+          if [[ "$x11_choice" == disable || "$tcp_choice" == disable || "$root_choice" == disable ]]; then
+            install -d -m 755 /etc/ssh/sshd_config.d
+            printf '%s\n' "$ssh_lines" > "$managed"
+            chmod 600 "$managed"
+            if command -v restorecon >/dev/null 2>&1; then restorecon "$managed" || true; fi
+            sshd -t
+            effective="$(sshd -T -C user=rocky,host=localhost,addr=127.0.0.1)"
+            grep -qx 'pubkeyauthentication yes' <<< "$effective"
+            grep -qx 'passwordauthentication no' <<< "$effective"
+            [[ "$x11_choice" != disable ]] || grep -qx 'x11forwarding no' <<< "$effective"
+            [[ "$tcp_choice" != disable ]] || grep -qx 'allowtcpforwarding no' <<< "$effective"
+            [[ "$root_choice" != disable ]] || grep -qx 'permitrootlogin no' <<< "$effective"
+            systemctl reload sshd
+            echo "SSH_HARDENING_DROPIN=$managed"
+          fi
+
+          trap - ERR
+          echo "BACKUP_ID=$backup_id"
+          echo "BACKUP_PATH=$backup"
+          echo "ROLLBACK_TIMER=ARMED"
+          echo "APPLY_CHANGES_COMPLETE=YES"
+          REMOTE
+          backup_id="$(sed -n 's/^BACKUP_ID=//p' "$RUNNER_TEMP/anerp-hardening-apply.log" | tail -n 1)"
+          [[ "$backup_id" =~ ^[0-9]{14}-[0-9]+$ ]] || {
+            echo "Could not read backup ID from remote hardening transaction." >&2
+            exit 1
+          }
+          echo "backup_id=$backup_id" >> "$GITHUB_OUTPUT"
+
+      - name: Recheck administrator SSH and selected effective settings
+        id: recheck
+        if: inputs.operation == 'apply'
+        shell: bash
+        env:
+          HOST: ${{ secrets.ORACLE_SSH_HOST }}
+          USER: ${{ secrets.ORACLE_SSH_USER }}
+          X11_FORWARDING: ${{ inputs.x11_forwarding }}
+          TCP_FORWARDING: ${{ inputs.tcp_forwarding }}
+          ROOT_LOGIN: ${{ inputs.root_login }}
+        run: |
+          set -euo pipefail
+          ssh -i "$HOME/.ssh/oracle_admin_key" -p 22 \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=20 \
+            "$USER@$HOST" "sudo -n bash -s -- '$X11_FORWARDING' '$TCP_FORWARDING' '$ROOT_LOGIN'" <<'REMOTE'
+          set -euo pipefail
+          [[ "$(id -un)" == rocky ]]
+          sudo -n true
+          sudo -n sshd -t
+          effective="$(sudo -n sshd -T -C user=rocky,host=localhost,addr=127.0.0.1)"
+          grep -qx 'pubkeyauthentication yes' <<< "$effective"
+          grep -qx 'passwordauthentication no' <<< "$effective"
+          [[ "$1" != disable ]] || grep -qx 'x11forwarding no' <<< "$effective"
+          [[ "$2" != disable ]] || grep -qx 'allowtcpforwarding no' <<< "$effective"
+          [[ "$3" != disable ]] || grep -qx 'permitrootlogin no' <<< "$effective"
+          echo "FRESH_SSH_CONNECTION=PASS"
+          echo "ROCKY_ADMIN_ACCESS=PASS"
+          echo "SELECTED_SSH_SETTINGS=PASS"
+          REMOTE
+
+      - name: Cancel automatic rollback timer and retain backup
+        if: inputs.operation == 'apply' && steps.recheck.outcome == 'success'
+        shell: bash
+        env:
+          HOST: ${{ secrets.ORACLE_SSH_HOST }}
+          USER: ${{ secrets.ORACLE_SSH_USER }}
+          BACKUP_ID: ${{ steps.apply.outputs.backup_id }}
+        run: |
+          set -euo pipefail
+          [[ "$BACKUP_ID" =~ ^[0-9]{14}-[0-9]+$ ]]
+          unit="anerp-hardening-rollback-$BACKUP_ID"
+          ssh -i "$HOME/.ssh/oracle_admin_key" -p 22 \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=20 \
+            "$USER@$HOST" "sudo -n systemctl stop '$unit.timer' && echo ROLLBACK_TIMER=CANCELLED && echo BACKUP_ID='$BACKUP_ID'"
+          echo "Hardening transaction verified. Backup retained for manual restore."
+
+      - name: Restore selected backup
+        if: inputs.operation == 'restore'
+        shell: bash
+        env:
+          HOST: ${{ secrets.ORACLE_SSH_HOST }}
+          USER: ${{ secrets.ORACLE_SSH_USER }}
+          BACKUP_ID: ${{ inputs.backup_id }}
+        run: |
+          set -euo pipefail
+          [[ "$BACKUP_ID" =~ ^[0-9]{14}-[0-9]+$ ]]
+          ssh -i "$HOME/.ssh/oracle_admin_key" -p 22 \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=20 \
+            "$USER@$HOST" "sudo -n bash -s -- '$BACKUP_ID'" <<'REMOTE'
+          set -euo pipefail
+          backup_id="$1"
+          backup="/var/backups/anerp-hardening/$backup_id"
+          [[ "$SUDO_USER" == rocky && "$(id -u)" == 0 ]]
+          [[ "$backup_id" =~ ^[0-9]{14}-[0-9]+$ ]]
+          [[ -x "$backup/rollback.sh" && -f "$backup/sshd_config" ]]
+          "$backup/rollback.sh" "$backup"
+          echo "RESTORE_COMPLETE=YES"
+          echo "RESTORED_BACKUP_ID=$backup_id"
+          REMOTE
+
+      - name: Verify SSH after backup restoration
+        if: inputs.operation == 'restore'
+        shell: bash
+        env:
+          HOST: ${{ secrets.ORACLE_SSH_HOST }}
+          USER: ${{ secrets.ORACLE_SSH_USER }}
+        run: |
+          set -euo pipefail
+          ssh -i "$HOME/.ssh/oracle_admin_key" -p 22 \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=20 \
+            "$USER@$HOST" 'test "$(id -un)" = rocky && sudo -n true && sudo -n sshd -t && echo RESTORED_SSH_ACCESS=PASS'
+
+      - name: Remove ephemeral administrator key
+        if: always()
+        shell: bash
+        run: rm -f "$HOME/.ssh/oracle_admin_key"
