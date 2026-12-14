@@ -1,0 +1,172 @@
+name: Oracle final staging inventory and hardening review
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: oracle-final-staging-hardening-review
+  cancel-in-progress: false
+
+jobs:
+  staging-review:
+    name: Read-only container, network and host hardening inventory
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - name: Require existing administrator SSH secrets
+        shell: bash
+        env:
+          HOST: ${{ secrets.ORACLE_SSH_HOST }}
+          USER: ${{ secrets.ORACLE_SSH_USER }}
+          PRIVATE_KEY: ${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.ORACLE_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          missing=()
+          [[ -n "$HOST" ]] || missing+=(ORACLE_SSH_HOST)
+          [[ -n "$USER" ]] || missing+=(ORACLE_SSH_USER)
+          [[ -n "$PRIVATE_KEY" ]] || missing+=(ORACLE_SSH_PRIVATE_KEY)
+          [[ -n "$KNOWN_HOSTS" ]] || missing+=(ORACLE_SSH_KNOWN_HOSTS)
+          if (( ${#missing[@]} )); then
+            printf 'Missing repository Actions secrets: %s\n' "${missing[*]}" >&2
+            exit 1
+          fi
+          [[ "$HOST" =~ ^[A-Za-z0-9.-]+$ ]] || { echo "Invalid administrator host format." >&2; exit 1; }
+          [[ "$USER" == "rocky" ]] || { echo "This review requires the existing rocky administrator identity." >&2; exit 1; }
+
+      - name: Configure ephemeral administrator SSH identity
+        shell: bash
+        env:
+          HOST: ${{ secrets.ORACLE_SSH_HOST }}
+          PRIVATE_KEY: ${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.ORACLE_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          install -m 700 -d "$HOME/.ssh"
+          printf '%s\n' "$PRIVATE_KEY" | tr -d '\r' > "$HOME/.ssh/oracle_admin_key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/oracle_admin_key" "$HOME/.ssh/known_hosts"
+          ssh-keygen -y -f "$HOME/.ssh/oracle_admin_key" >/dev/null
+          ssh-keygen -F "$HOST" -f "$HOME/.ssh/known_hosts" >/dev/null
+          echo "Administrator SSH identity and host-key pin verified."
+
+      - name: Collect read-only staging inventory
+        shell: bash
+        env:
+          HOST: ${{ secrets.ORACLE_SSH_HOST }}
+          USER: ${{ secrets.ORACLE_SSH_USER }}
+        run: |
+          set -euo pipefail
+          trap 'rm -f "$HOME/.ssh/oracle_admin_key"' EXIT
+          ssh -i "$HOME/.ssh/oracle_admin_key" -p 22 \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=20 \
+            "$USER@$HOST" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          [[ "$(id -un)" == "rocky" && "$(id -u)" != "0" ]] || {
+            echo "Unexpected remote administrator identity." >&2
+            exit 1
+          }
+          sudo -n true
+          docker_bin="$(command -v docker)"
+          [[ -x "$docker_bin" ]] || { echo "Docker CLI unavailable." >&2; exit 1; }
+
+          echo "=== Host identity and security mode ==="
+          printf 'HOSTNAME=%s\n' "$(hostname)"
+          printf 'OS_RELEASE='
+          if [[ -f /etc/rocky-release ]]; then cat /etc/rocky-release; else . /etc/os-release; echo "${PRETTY_NAME:-unknown}"; fi
+          printf 'KERNEL=%s\n' "$(uname -r)"
+          printf 'ARCH=%s\n' "$(uname -m)"
+          printf 'SELINUX_MODE=%s\n' "$(getenforce 2>/dev/null || echo UNAVAILABLE)"
+
+          echo "=== Docker inventory: metadata only ==="
+          ids="$(sudo -n "$docker_bin" ps -aq)"
+          total="$(printf '%s\n' "$ids" | awk 'NF {n++} END {print n+0}')"
+          printf 'TOTAL_CONTAINERS=%s\n' "$total"
+          if [[ -n "$ids" ]]; then
+            while IFS= read -r cid; do
+              [[ -n "$cid" ]] || continue
+              short_id="${cid:0:12}"
+              name="$(sudo -n "$docker_bin" inspect --format '{{.Name}}' "$cid" | sed 's#^/##')"
+              image="$(sudo -n "$docker_bin" inspect --format '{{.Config.Image}}' "$cid")"
+              state="$(sudo -n "$docker_bin" inspect --format '{{.State.Status}}' "$cid")"
+              mode="$(sudo -n "$docker_bin" inspect --format '{{.HostConfig.NetworkMode}}' "$cid")"
+              restart="$(sudo -n "$docker_bin" inspect --format '{{.HostConfig.RestartPolicy.Name}}' "$cid")"
+              networks="$(sudo -n "$docker_bin" inspect --format '{{range $key, $value := .NetworkSettings.Networks}}{{$key}} {{end}}' "$cid" | xargs)"
+              ports="$(sudo -n "$docker_bin" inspect --format '{{json .HostConfig.PortBindings}}' "$cid")"
+              printf 'CONTAINER_ID=%s\n' "$short_id"
+              printf 'CONTAINER_NAME=%s\n' "$name"
+              printf 'CONTAINER_IMAGE=%s\n' "$image"
+              printf 'CONTAINER_STATE=%s\n' "$state"
+              printf 'CONTAINER_NETWORK_MODE=%s\n' "$mode"
+              printf 'CONTAINER_NETWORKS=%s\n' "${networks:-NONE}"
+              printf 'CONTAINER_RESTART_POLICY=%s\n' "$restart"
+              python3 - "$ports" <<'PY'
+          import json, sys
+          raw = sys.argv[1]
+          try:
+              bindings = json.loads(raw) if raw and raw != "null" else {}
+          except json.JSONDecodeError:
+              raise SystemExit("Unable to parse Docker port binding metadata.")
+          public = []
+          for container_port, entries in (bindings or {}).items():
+              for entry in entries or []:
+                  host_ip = entry.get("HostIp") or "0.0.0.0"
+                  host_port = entry.get("HostPort", "")
+                  print(f"CONTAINER_PORT_BINDING={container_port}->{host_ip}:{host_port}")
+                  if host_ip in ("0.0.0.0", "::"):
+                      public.append((container_port, host_ip, host_port))
+          print("PUBLIC_WILDCARD_PORT_BINDING=" + ("YES" if public else "NO"))
+          PY
+              echo "---"
+            done <<< "$ids"
+          fi
+
+          echo "=== Docker networks ==="
+          sudo -n "$docker_bin" network ls --format '{{.Name}}|{{.Driver}}|{{.Scope}}'
+
+          echo "=== Active firewalld zones and rules ==="
+          if command -v firewall-cmd >/dev/null 2>&1; then
+            fw_state="$(sudo -n firewall-cmd --state 2>&1)" || {
+              printf 'FIREWALLD_STATE_ERROR=%s\n' "$fw_state"
+              exit 1
+            }
+            printf 'FIREWALLD_STATE=%s\n' "$fw_state"
+            active_zones="$(sudo -n firewall-cmd --get-active-zones)"
+            printf '%s\n' "$active_zones"
+            zone_names="$(printf '%s\n' "$active_zones" | awk 'NF && $1 !~ /^[[:space:]]/ {print $1}')"
+            while IFS= read -r zone; do
+              [[ -n "$zone" ]] || continue
+              printf 'FIREWALL_ZONE=%s\n' "$zone"
+              sudo -n firewall-cmd --zone="$zone" --list-all
+            done <<< "$zone_names"
+          else
+            echo "FIREWALLD=NOT_INSTALLED"
+          fi
+
+          echo "=== Listening TCP/UDP sockets ==="
+          sudo -n ss -lntup
+
+          echo "=== Effective global SSH daemon settings ==="
+          if command -v sshd >/dev/null 2>&1; then
+            sudo -n sshd -T | awk '$1 ~ /^(port|permitrootlogin|passwordauthentication|pubkeyauthentication|kbdinteractiveauthentication|allowtcpforwarding|x11forwarding|maxauthtries|clientaliveinterval|clientalivecountmax)$/ {print "SSHD_" toupper($1) "=" $2}'
+          else
+            echo "SSHD_CONFIG_INSPECTION=UNAVAILABLE"
+          fi
+
+          echo "=== Resource snapshot ==="
+          free -h
+          df -h /
+          echo "INVENTORY=PASS"
+          echo "HOST_MUTATIONS=NONE"
+          echo "DOCKER_ACTION=NONE"
+          echo "SERVICE_ACTION=NONE"
+          echo "DATABASE_ACTION=NONE"
+          echo "FIREWALL_ACTION=NONE"
+          echo "SSH_CONFIGURATION_ACTION=NONE"
+          REMOTE
+          echo "Read-only Oracle staging inventory completed. No host, Docker, service or firewall state was changed."
