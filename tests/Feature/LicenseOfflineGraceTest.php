@@ -38,6 +38,14 @@ final class LicenseOfflineGraceTest extends TestCase
         File::deleteDirectory(storage_path('app/private'));
 
         Http::fake(function (Request $request) {
+            if (str_ends_with($request->url(), '/api/licensing/terms')) {
+                return Http::response([
+                    'termsVersion' => '2026-12-15',
+                    'required' => ['ova-eula', 'service-terms', 'privacy-policy'],
+                    'documents' => [],
+                ], 200);
+            }
+
             if (str_ends_with($request->url(), '/api/licensing/activate')) {
                 $payload = $request->data();
                 $claims = [
@@ -92,6 +100,50 @@ final class LicenseOfflineGraceTest extends TestCase
         File::deleteDirectory(storage_path('app/private'));
         File::delete($this->publicKeyPath);
         parent::tearDown();
+    }
+
+    public function test_staging_issuer_requests_include_the_vercel_protection_bypass_header(): void
+    {
+        $secret = str_repeat('A', 32);
+        Config::set('anerp.license_key_id', 'anerp-license-staging-v1');
+        Config::set('anerp.license_protection_bypass_secret', $secret);
+
+        $terms = (new LicenseClient())->terms();
+
+        self::assertSame('2026-12-15', $terms['termsVersion']);
+        Http::assertSent(fn (Request $request): bool =>
+            str_ends_with($request->url(), '/api/licensing/terms')
+            && $request->hasHeader('x-vercel-protection-bypass', $secret)
+        );
+    }
+
+    public function test_staging_issuer_fails_closed_when_the_bypass_secret_is_missing(): void
+    {
+        Config::set('anerp.license_key_id', 'anerp-license-staging-v1');
+        Config::set('anerp.license_protection_bypass_secret', '');
+
+        try {
+            (new LicenseClient())->terms();
+            self::fail('The protected staging issuer must not be contacted without its bypass secret.');
+        } catch (\\RuntimeException $exception) {
+            self::assertStringContainsString('requires a valid 32-character', $exception->getMessage());
+        }
+
+        Http::assertNothingSent();
+    }
+
+    public function test_production_issuer_never_receives_the_staging_bypass_header(): void
+    {
+        $secret = str_repeat('B', 32);
+        Config::set('anerp.license_key_id', 'anerp-license-v1');
+        Config::set('anerp.license_protection_bypass_secret', $secret);
+
+        (new LicenseClient())->terms();
+
+        Http::assertSent(fn (Request $request): bool =>
+            str_ends_with($request->url(), '/api/licensing/terms')
+            && ! $request->hasHeader('x-vercel-protection-bypass')
+        );
     }
 
     public function test_signed_entitlement_remains_active_within_the_configured_offline_grace(): void
