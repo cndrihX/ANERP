@@ -138,7 +138,7 @@ jobs:
             printf 'FIREWALLD_STATE=%s\n' "$fw_state"
             active_zones="$(sudo -n firewall-cmd --get-active-zones)"
             printf '%s\n' "$active_zones"
-            zone_names="$(printf '%s\n' "$active_zones" | awk 'NF && $1 !~ /^[[:space:]]/ {print $1}')"
+            zone_names="$(printf '%s\n' "$active_zones" | awk 'NF && $0 !~ /^[[:space:]]/ {print $1}')"
             while IFS= read -r zone; do
               [[ -n "$zone" ]] || continue
               printf 'FIREWALL_ZONE=%s\n' "$zone"
