@@ -1,0 +1,274 @@
+name: Oracle release delivery and control
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Deliver a release, activate an installed release, or roll back
+        type: choice
+        required: true
+        default: deliver
+        options:
+          - deliver
+          - activate
+          - rollback
+      ref:
+        description: Git branch, tag, or commit to package (deliver only)
+        type: string
+        required: false
+        default: main
+      release_id:
+        description: 12-character commit ID already installed under /opt/anerp/releases (activate only)
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: oracle-release-delivery
+  cancel-in-progress: false
+
+jobs:
+  deliver:
+    if: inputs.operation == 'deliver'
+    name: Package and transfer an immutable ANERP release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out selected source ref
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Build source archive and checksum
+        id: package
+        shell: bash
+        run: |
+          set -euo pipefail
+          commit="$(git rev-parse HEAD)"
+          release_id="${commit:0:12}"
+          package="$RUNNER_TEMP/anerp-$release_id.tar.gz"
+          raw_archive="$RUNNER_TEMP/anerp-$release_id.tar"
+          python3 - "$commit" "$GITHUB_RUN_ID" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" "$RUNNER_TEMP/manifest.json" <<'PY'
+          import json, sys
+          commit, run_id, run_url, destination = sys.argv[1:]
+          with open(destination, "w", encoding="utf-8") as f:
+              json.dump({"repository": "cndrihX/ANERP", "commit": commit, "run_id": run_id, "run_url": run_url}, f, sort_keys=True)
+              f.write("\\n")
+          PY
+          git archive --format=tar --output="$raw_archive" HEAD
+          tar --append --file="$raw_archive" -C "$RUNNER_TEMP" manifest.json
+          gzip -n "$raw_archive"
+          mv "$raw_archive.gz" "$package"
+          checksum="$(sha256sum "$package" | awk '{print $1}')"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "release_id=$release_id" >> "$GITHUB_OUTPUT"
+          echo "package=$package" >> "$GITHUB_OUTPUT"
+          echo "checksum=$checksum" >> "$GITHUB_OUTPUT"
+          echo "Release commit: $commit"
+          echo "Release ID: $release_id"
+          echo "Archive SHA-256: $checksum"
+          echo "Archive size: $(du -h "$package" | awk '{print $1}')"
+
+      - name: Configure deployment SSH identity
+        shell: bash
+        env:
+          HOST: ${{ secrets.ANERP_DEPLOY_HOST }}
+          USER: ${{ secrets.ANERP_DEPLOY_USER }}
+          PRIVATE_KEY: ${{ secrets.ANERP_DEPLOY_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.ANERP_DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          [[ -n "$HOST" && -n "$USER" && -n "$PRIVATE_KEY" && -n "$KNOWN_HOSTS" ]] || {
+            echo "One or more ANERP_DEPLOY_* repository secrets are missing." >&2
+            exit 1
+          }
+          [[ "$USER" == "anerp-deploy" ]] || { echo "Unexpected deployment account." >&2; exit 1; }
+          install -m 700 -d "$HOME/.ssh"
+          printf '%s\\n' "$PRIVATE_KEY" | tr -d '\\r' > "$HOME/.ssh/anerp_deploy_key"
+          printf '%s\\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/anerp_deploy_key" "$HOME/.ssh/known_hosts"
+          ssh-keygen -y -f "$HOME/.ssh/anerp_deploy_key" >/dev/null
+          ssh-keygen -F "$HOST" -f "$HOME/.ssh/known_hosts" >/dev/null
+          echo "Strict SSH identity and host-key pin configured."
+
+      - name: Transfer, verify and install immutable release
+        shell: bash
+        env:
+          HOST: ${{ secrets.ANERP_DEPLOY_HOST }}
+          USER: ${{ secrets.ANERP_DEPLOY_USER }}
+          RELEASE_ID: ${{ steps.package.outputs.release_id }}
+          COMMIT: ${{ steps.package.outputs.commit }}
+          PACKAGE: ${{ steps.package.outputs.package }}
+          CHECKSUM: ${{ steps.package.outputs.checksum }}
+        run: |
+          set -euo pipefail
+          trap 'rm -f "$HOME/.ssh/anerp_deploy_key"' EXIT
+          [[ "$RELEASE_ID" =~ ^[0-9a-f]{12}$ ]]
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$CHECKSUM" =~ ^[0-9a-f]{64}$ ]]
+          remote_file="/opt/anerp/releases/.incoming-$RELEASE_ID-$GITHUB_RUN_ID.tar.gz"
+          scp -i "$HOME/.ssh/anerp_deploy_key" -P 22 \\
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \\
+            -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \\
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=20 \\
+            "$PACKAGE" "$USER@$HOST:$remote_file"
+          ssh -i "$HOME/.ssh/anerp_deploy_key" -p 22 \\
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \\
+            -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \\
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=20 \\
+            "$USER@$HOST" "bash -s -- '$RELEASE_ID' '$GITHUB_RUN_ID' '$COMMIT' '$CHECKSUM'" <<'REMOTE'
+          set -euo pipefail
+          release_id="$1"
+          run_id="$2"
+          commit="$3"
+          expected_checksum="$4"
+          root="/opt/anerp"
+          releases="$root/releases"
+          incoming="$releases/.incoming-$release_id-$run_id.tar.gz"
+          target="$releases/$release_id"
+          [[ "$(id -un)" == "anerp-deploy" ]]
+          [[ "$release_id" =~ ^[0-9a-f]{12}$ && "$commit" =~ ^[0-9a-f]{40}$ && "$expected_checksum" =~ ^[0-9a-f]{64}$ ]]
+          [[ -f "$incoming" && -w "$releases" ]]
+          if [[ -e "$target" ]]; then
+            echo "Release $release_id already exists; immutable releases are never overwritten." >&2
+            exit 1
+          fi
+          printf '%s  %s\\n' "$expected_checksum" "$incoming" | sha256sum -c -
+          tar -tzf "$incoming" >/dev/null
+          staging="$(mktemp -d "$releases/.staging-$release_id.XXXXXX")"
+          cleanup() { rm -rf "$staging"; rm -f "$incoming"; }
+          trap cleanup EXIT
+          tar --no-same-owner --no-same-permissions -xzf "$incoming" -C "$staging"
+          test -f "$staging/manifest.json"
+          python3 - "$staging/manifest.json" "$commit" <<'PY'
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8") as f:
+              manifest = json.load(f)
+          if manifest.get("commit") != sys.argv[2]:
+              raise SystemExit("Manifest commit does not match requested release.")
+          PY
+          mv "$staging" "$target"
+          echo "RELEASE_INSTALLED=$release_id"
+          echo "RELEASE_COMMIT=$commit"
+          echo "RELEASE_SHA256=$expected_checksum"
+          echo "RELEASE_PATH=$target"
+          echo "ACTIVATION=NOT_CHANGED"
+          REMOTE
+          echo "Release transferred, checksum verified and installed. No activation or service changes performed."
+
+  control:
+    if: inputs.operation == 'activate' || inputs.operation == 'rollback'
+    name: Manually activate or roll back a staged release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate release-control request
+        shell: bash
+        env:
+          OPERATION: ${{ inputs.operation }}
+          RELEASE_ID: ${{ inputs.release_id }}
+        run: |
+          set -euo pipefail
+          [[ "$OPERATION" == "activate" || "$OPERATION" == "rollback" ]]
+          if [[ "$OPERATION" == "activate" ]]; then
+            [[ "$RELEASE_ID" =~ ^[0-9a-f]{12}$ ]] || {
+              echo "Activation requires a 12-character lowercase commit ID." >&2
+              exit 1
+            }
+          fi
+
+      - name: Configure deployment SSH identity
+        shell: bash
+        env:
+          HOST: ${{ secrets.ANERP_DEPLOY_HOST }}
+          USER: ${{ secrets.ANERP_DEPLOY_USER }}
+          PRIVATE_KEY: ${{ secrets.ANERP_DEPLOY_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.ANERP_DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          [[ -n "$HOST" && -n "$USER" && -n "$PRIVATE_KEY" && -n "$KNOWN_HOSTS" ]] || {
+            echo "One or more ANERP_DEPLOY_* repository secrets are missing." >&2
+            exit 1
+          }
+          [[ "$USER" == "anerp-deploy" ]] || { echo "Unexpected deployment account." >&2; exit 1; }
+          install -m 700 -d "$HOME/.ssh"
+          printf '%s\\n' "$PRIVATE_KEY" | tr -d '\\r' > "$HOME/.ssh/anerp_deploy_key"
+          printf '%s\\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/anerp_deploy_key" "$HOME/.ssh/known_hosts"
+          ssh-keygen -y -f "$HOME/.ssh/anerp_deploy_key" >/dev/null
+          ssh-keygen -F "$HOST" -f "$HOME/.ssh/known_hosts" >/dev/null
+
+      - name: Apply explicit activation or rollback
+        shell: bash
+        env:
+          HOST: ${{ secrets.ANERP_DEPLOY_HOST }}
+          USER: ${{ secrets.ANERP_DEPLOY_USER }}
+          OPERATION: ${{ inputs.operation }}
+          RELEASE_ID: ${{ inputs.release_id }}
+        run: |
+          set -euo pipefail
+          trap 'rm -f "$HOME/.ssh/anerp_deploy_key"' EXIT
+          ssh -i "$HOME/.ssh/anerp_deploy_key" -p 22 \\
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \\
+            -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \\
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=20 \\
+            "$USER@$HOST" "bash -s -- '$OPERATION' '$RELEASE_ID'" <<'REMOTE'
+          set -euo pipefail
+          operation="$1"
+          release_id="$2"
+          root="/opt/anerp"
+          releases="$root/releases"
+          current="$root/current"
+          previous="$root/previous"
+          [[ "$(id -un)" == "anerp-deploy" ]]
+          [[ -d "$releases" && -w "$root" ]]
+          if [[ "$operation" == "activate" ]]; then
+            [[ "$release_id" =~ ^[0-9a-f]{12}$ ]]
+            target="$releases/$release_id"
+            [[ -d "$target" && -f "$target/manifest.json" ]]
+            if [[ -L "$current" ]]; then
+              old_target="$(readlink -f "$current")"
+              case "$old_target" in "$releases"/*) ;; *) echo "Current symlink points outside releases; refusing." >&2; exit 1 ;; esac
+              if [[ "$old_target" != "$target" ]]; then
+                temp_previous="$root/.previous.$$"
+                ln -s "$old_target" "$temp_previous"
+                mv -Tf "$temp_previous" "$previous"
+              fi
+            elif [[ -e "$current" ]]; then
+              echo "$current exists but is not a symlink; refusing to replace it." >&2
+              exit 1
+            fi
+            temp_current="$root/.current.$$"
+            ln -s "$target" "$temp_current"
+            mv -Tf "$temp_current" "$current"
+            echo "ACTIVE_RELEASE=$release_id"
+          elif [[ "$operation" == "rollback" ]]; then
+            [[ -L "$current" && -L "$previous" ]] || {
+              echo "Rollback unavailable: both current and previous release symlinks are required." >&2
+              exit 1
+            }
+            old_target="$(readlink -f "$current")"
+            rollback_target="$(readlink -f "$previous")"
+            case "$old_target" in "$releases"/*) ;; *) echo "Current target outside releases; refusing." >&2; exit 1 ;; esac
+            case "$rollback_target" in "$releases"/*) ;; *) echo "Previous target outside releases; refusing." >&2; exit 1 ;; esac
+            [[ -d "$rollback_target" && -f "$rollback_target/manifest.json" ]]
+            temp_current="$root/.current.$$"
+            temp_previous="$root/.previous.$$"
+            ln -s "$rollback_target" "$temp_current"
+            ln -s "$old_target" "$temp_previous"
+            mv -Tf "$temp_previous" "$previous"
+            mv -Tf "$temp_current" "$current"
+            echo "ROLLED_BACK_TO=$(basename "$rollback_target")"
+          else
+            echo "Unsupported release operation." >&2
+            exit 1
+          fi
+          echo "CURRENT_TARGET=$(readlink -f "$current")"
+          echo "SERVICE_ACTION=NONE"
+          echo "DATABASE_ACTION=NONE"
+          REMOTE
+          echo "Release pointer operation completed. No services were started, stopped or restarted."
