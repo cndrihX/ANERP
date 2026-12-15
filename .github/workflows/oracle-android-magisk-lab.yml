@@ -239,13 +239,144 @@ jobs:
           echo "ANDROID_API_LEVEL=$API_LEVEL"
           echo "ANDROID_IMAGE=$IMAGE_PACKAGE"
           echo "AVD_NAME=$AVD_NAME"
-          "$ANDROID_HOME/emulator/emulator" -accel-check
-          if ldd "$ANDROID_HOME/emulator/emulator" 2>/dev/null | grep -q "not found"; then
-            echo "FAIL: Android Emulator host shared-library dependencies are missing."
-            ldd "$ANDROID_HOME/emulator/emulator" 2>&1 | tee "$REPORT_DIR/emulator-ldd.txt"
-            exit 15
+          echo "=== STAGE MISSING ROCKY 9 HOST LIBRARIES USER-LOCALLY ==="
+          HOST_LIBS="$LAB_ROOT/host-libs"
+          mkdir -p "$HOST_LIBS"
+          ROCKY_BASE="https://download.rockylinux.org/pub/rocky/9/AppStream/x86_64/os"
+          REPOMD="$LAB_ROOT/rocky-appstream-repomd.xml"
+          PRIMARY_META="$LAB_ROOT/rocky-appstream-primary.xml.gz"
+          curl -fL --retry 4 --retry-all-errors "$ROCKY_BASE/repodata/repomd.xml" -o "$REPOMD"
+          META_INFO="$(python3 - "$REPOMD" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          root = ET.parse(sys.argv[1]).getroot()
+          ns = "{http://linux.duke.edu/metadata/repo}"
+          primary = next((node for node in root.findall(ns + "data") if node.get("type") == "primary"), None)
+          if primary is None:
+              raise SystemExit("Rocky AppStream repomd.xml has no primary metadata entry.")
+          location = primary.find(ns + "location")
+          checksum = primary.find(ns + "checksum")
+          if location is None or checksum is None or checksum.get("type") != "sha256":
+              raise SystemExit("Rocky AppStream primary metadata lacks a SHA-256 checksum.")
+          print(location.get("href"))
+          print(checksum.text.strip())
+          PY
+          )"
+          PRIMARY_PATH="$(printf '%s\n' "$META_INFO" | sed -n '1p')"
+          PRIMARY_SHA="$(printf '%s\n' "$META_INFO" | sed -n '2p')"
+          [[ "$PRIMARY_PATH" == repodata/*primary.xml.gz && "$PRIMARY_SHA" =~ ^[0-9a-f]{64}$ ]] || {
+            echo "FAIL: unexpected Rocky AppStream primary metadata path or digest."
+            exit 28
+          }
+          curl -fL --retry 4 --retry-all-errors "$ROCKY_BASE/$PRIMARY_PATH" -o "$PRIMARY_META"
+          echo "$PRIMARY_SHA  $PRIMARY_META" | sha256sum -c -
+          LIB_INFO="$(python3 - "$PRIMARY_META" <<'PY'
+          import gzip, sys, xml.etree.ElementTree as ET
+          root = ET.fromstring(gzip.decompress(open(sys.argv[1], "rb").read()))
+          ns = "{http://linux.duke.edu/metadata/common}"
+          for package in root.findall(ns + "package"):
+              name = package.findtext(ns + "name")
+              arch = package.findtext(ns + "arch")
+              version = package.find(ns + "version") if package.find(ns + "version") is not None else None
+              if name != "libxkbfile" or arch != "x86_64" or version is None:
+                  continue
+              if version.get("ver") != "1.1.0" or version.get("rel") != "8.el9":
+                  continue
+              checksum = package.find(ns + "checksum")
+              location = package.find(ns + "location")
+              if checksum is None or checksum.get("type") != "sha256" or location is None:
+                  raise SystemExit("libxkbfile RPM metadata is missing SHA-256 or location.")
+              print(location.get("href"))
+              print(checksum.text.strip())
+              raise SystemExit(0)
+          raise SystemExit("Rocky AppStream metadata does not contain libxkbfile 1.1.0-8.el9 x86_64.")
+          PY
+          )"
+          LIB_RPM_PATH="$(printf '%s\n' "$LIB_INFO" | sed -n '1p')"
+          LIB_RPM_SHA="$(printf '%s\n' "$LIB_INFO" | sed -n '2p')"
+          [[ "$LIB_RPM_PATH" == Packages/l/libxkbfile-1.1.0-8.el9.x86_64.rpm && "$LIB_RPM_SHA" =~ ^[0-9a-f]{64}$ ]] || {
+            echo "FAIL: unexpected libxkbfile package metadata."
+            exit 29
+          }
+          LIB_RPM="$LAB_ROOT/libxkbfile-1.1.0-8.el9.x86_64.rpm"
+          curl -fL --retry 4 --retry-all-errors "$ROCKY_BASE/$LIB_RPM_PATH" -o "$LIB_RPM"
+          echo "$LIB_RPM_SHA  $LIB_RPM" | sha256sum -c -
+          if command -v rpm >/dev/null 2>&1; then
+            RPM_ID="$(rpm -qp --qf '%{NAME} %{VERSION}-%{RELEASE} %{ARCH}\n' "$LIB_RPM")"
+            echo "ROCKY_HOST_PACKAGE=$RPM_ID"
+            [[ "$RPM_ID" == "libxkbfile 1.1.0-8.el9 x86_64" ]] || {
+              echo "FAIL: downloaded Rocky package identity mismatch."
+              exit 30
+            }
+            rpm --checksig "$LIB_RPM" 2>&1 | tee "$REPORT_DIR/libxkbfile-rpm-signature.txt" || true
           fi
-
+          command -v rpm2cpio >/dev/null || {
+            echo "FAIL: rpm2cpio is not installed; cannot safely extract the verified Rocky RPM without root."
+            exit 31
+          }
+          cat > "$LAB_ROOT/extract-libxkbfile.py" <<'PY'
+          import os, stat, sys
+          destination = sys.argv[1]
+          os.makedirs(destination, exist_ok=True)
+          stream = sys.stdin.buffer
+          extracted = []
+          while True:
+              header = stream.read(110)
+              if not header:
+                  break
+              if len(header) != 110 or header[:6] not in (b"070701", b"070702"):
+                  raise SystemExit("Invalid newc CPIO header in verified Rocky RPM.")
+              fields = [int(header[6+i*8:14+i*8], 16) for i in range(13)]
+              mode, size, namesize = fields[1], fields[6], fields[11]
+              name = stream.read(namesize).rstrip(b"\0").decode("utf-8", "strict")
+              pad = (4 - ((110 + namesize) % 4)) % 4
+              if pad:
+                  stream.read(pad)
+              data = stream.read(size)
+              if len(data) != size:
+                  raise SystemExit("Truncated CPIO member in verified Rocky RPM.")
+              pad = (4 - (size % 4)) % 4
+              if pad:
+                  stream.read(pad)
+              if name == "TRAILER!!!":
+                  break
+              base = os.path.basename(name)
+              if not name.startswith("./usr/lib64/") or not base.startswith("libxkbfile.so"):
+                  continue
+              target = os.path.join(destination, base)
+              if stat.S_ISLNK(mode):
+                  link = data.decode("utf-8", "strict")
+                  if os.path.isabs(link) or ".." in link.split("/"):
+                      raise SystemExit("Unexpected symlink target in Rocky libxkbfile RPM.")
+                  if os.path.lexists(target):
+                      os.unlink(target)
+                  os.symlink(link, target)
+              elif stat.S_ISREG(mode):
+                  with open(target, "wb") as output:
+                      output.write(data)
+                  os.chmod(target, mode & 0o777)
+              extracted.append(target)
+          if not extracted:
+              raise SystemExit("Verified Rocky RPM did not contain libxkbfile.so files.")
+          for path in extracted:
+              print(path)
+          PY
+          rpm2cpio "$LIB_RPM" | python3 "$LAB_ROOT/extract-libxkbfile.py" "$HOST_LIBS"
+          if [[ ! -e "$HOST_LIBS/libxkbfile.so.1" && -s "$HOST_LIBS/libxkbfile.so.1.0.2" ]]; then
+            ln -s libxkbfile.so.1.0.2 "$HOST_LIBS/libxkbfile.so.1"
+          fi
+          [[ -s "$HOST_LIBS/libxkbfile.so.1" ]] || {
+            echo "FAIL: libxkbfile.so.1 was not extracted into the user-local host library directory."
+            exit 32
+          }
+          export LD_LIBRARY_PATH="$HOST_LIBS:$ANDROID_HOME/emulator/lib64:$ANDROID_HOME/emulator/lib64/qt/lib:${LD_LIBRARY_PATH:-}"
+          QEMU_BIN="$ANDROID_HOME/emulator/qemu/linux-x86_64/qemu-system-x86_64"
+          LD_LIBRARY_PATH="$LD_LIBRARY_PATH" ldd "$QEMU_BIN" 2>&1 | tee "$REPORT_DIR/qemu-ldd.txt"
+          if grep -q "not found" "$REPORT_DIR/qemu-ldd.txt"; then
+            echo "FAIL: QEMU still has unresolved host shared-library dependencies."
+            exit 33
+          fi
+          echo "ROCKY_HOST_LIBS=PASS"
+          "$ANDROID_HOME/emulator/emulator" -accel-check
           echo "=== INSTALL AVDROOT (PINNED RELEASE AND CHECKSUM) ==="
           AVDROOT_URL="https://github.com/ejfkdev/avdroot/releases/download/v0.1.1/avdroot_linux_amd64"
           AVDROOT_SHA256="b101fe8ae9e99c82191a3327215b155b49b9ab94ea7bebf4b602ac76a6893627"
