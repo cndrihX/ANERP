@@ -147,11 +147,16 @@ jobs:
           )
           "${COMPOSE[@]}" config --quiet
           # Parse the standalone gateway config before creating/restarting its service.
-          docker run --rm --network host \
+          docker run --rm --network host --entrypoint nginx \
             -v "$API_DIR/gateway.conf:/etc/nginx/conf.d/default.conf:ro,Z" \
-            nginx:1.28-alpine nginx -t
+            nginx:1.28-alpine -t
           # Keep the existing database and Redis; start only the isolated API and
           # its restrictive gateway. No worker, scheduler or customer web service.
+          # A single-file bind mount can remain attached to an old inode when
+          # install(1) replaces the host file. Recreate only the gateway so it
+          # cannot keep serving an older allowlist configuration.
+          docker rm -f aner-blueprint-api-gateway >/dev/null 2>&1 || true
+          echo "STAGING_GATEWAY_OLD_CONTAINER_REMOVED=YES"
           "${COMPOSE[@]}" up -d --build blueprint_api blueprint_gateway
           wait_healthy() {
             local service="$1" id status
