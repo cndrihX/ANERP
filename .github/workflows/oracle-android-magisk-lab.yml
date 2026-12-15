@@ -177,32 +177,62 @@ jobs:
           fi
           cat "$REPORT_DIR/sdkmanager-licenses.txt"
 
-          echo "=== INSTALL EMULATOR PLATFORM TOOLS ==="
-          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --install "platform-tools" "emulator"
+          echo "=== INSTALL PLATFORM TOOLS AND EMULATOR WITH ANDROID CLI ==="
+          ANDROID_CLI="$ANDROID_HOME/cmdline-tools/latest/bin/android"
+          [[ -x "$ANDROID_CLI" ]] || {
+            echo "FAIL: Android CLI is missing after sdkmanager bootstrap."
+            find "$ANDROID_HOME/cmdline-tools" -maxdepth 4 -type f -printf '%m %p\\n' | head -80 || true
+            exit 27
+          }
+          "$ANDROID_CLI" --version
+          "$ANDROID_CLI" --sdk="$ANDROID_HOME" sdk install "platform-tools" "emulator"
           export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
 
-          echo "=== DISCOVER AND INSTALL AVAILABLE GOOGLE APIS SYSTEM IMAGE ==="
+          echo "=== INSTALL GOOGLE APIS SYSTEM IMAGE VIA ANDROID CLI ==="
           API_LEVEL=""
           IMAGE_PACKAGE=""
-          for api in 37 36 35 34; do
-            for channel in 0 1 2 3; do
-              candidate="system-images;android-${api};google_apis;x86_64"
-              candidate_log="$REPORT_DIR/sdk-image-api-${api}-channel-${channel}.txt"
-              echo "Trying package $candidate on SDK channel $channel"
-              if "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --channel="$channel" --install "$candidate" > "$candidate_log" 2>&1 \
-                && [[ -d "$ANDROID_HOME/system-images/android-${api}/google_apis/x86_64" ]]; then
-                API_LEVEL="$api"
-                IMAGE_PACKAGE="$candidate"
-                echo "ANDROID_IMAGE_INSTALL=PASS"
-                cat "$candidate_log"
-                break 2
-              fi
-              tail -n 12 "$candidate_log" || true
-            done
-          done
+          try_image() {
+            local api="$1"
+            local flavor="$2"
+            local channel="$3"
+            local package="system-images/android-${api}/${flavor}/x86_64"
+            local log="$REPORT_DIR/sdk-image-api-${api}-${flavor}-${channel}.txt"
+            local channel_args=()
+            case "$channel" in
+              stable) ;;
+              beta) channel_args+=(--beta) ;;
+              canary) channel_args+=(--canary) ;;
+            esac
+            echo "Trying Android SDK package: $package ($channel)"
+            if "$ANDROID_CLI" --sdk="$ANDROID_HOME" sdk install "${channel_args[@]}" "$package" > "$log" 2>&1 \
+              && [[ -d "$ANDROID_HOME/system-images/android-${api}/${flavor}/x86_64" ]]; then
+              API_LEVEL="$api"
+              IMAGE_PACKAGE="system-images;android-${api};${flavor};x86_64"
+              echo "ANDROID_IMAGE_INSTALL=PASS"
+              cat "$log"
+              return 0
+            fi
+            tail -n 24 "$log" || true
+            return 1
+          }
+
+          # Android 17 is tried first from stable, beta, then canary repositories.
+          try_image 37 google_apis stable || try_image 37 google_apis beta || try_image 37 google_apis canary || true
+          # Android 16 Google APIs is the first fallback; AOSP image is the last fallback.
+          if [[ -z "$IMAGE_PACKAGE" ]]; then
+            try_image 36 google_apis stable || try_image 36 google_apis beta || try_image 36 google_apis canary || true
+          fi
+          if [[ -z "$IMAGE_PACKAGE" ]]; then
+            try_image 36 default stable || true
+          fi
+          if [[ -z "$IMAGE_PACKAGE" ]]; then
+            try_image 35 google_apis stable || try_image 35 google_apis beta || try_image 35 google_apis canary || true
+          fi
           [[ -n "$IMAGE_PACKAGE" ]] || {
-            echo "FAIL: Google APIs x86_64 system image could not be installed for Android 17, 16, 15 or 14."
+            echo "FAIL: no compatible x86_64 Google APIs or AOSP Android system image installed."
+            echo "Available system-image packages:"
+            "$ANDROID_CLI" --sdk="$ANDROID_HOME" sdk list --all --canary "system-images/*" > "$REPORT_DIR/android-cli-system-images.txt" 2>&1 || true
+            cat "$REPORT_DIR/android-cli-system-images.txt"
             exit 14
           }
           AVD_NAME="Oreshnik_API_${API_LEVEL}_Magisk"
