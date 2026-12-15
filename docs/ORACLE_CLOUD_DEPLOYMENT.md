@@ -224,12 +224,11 @@ legal acceptance was recorded, and no public ingress or TLS was opened.
 
 ### Remaining first-boot gates
 
-1. Have the authenticated Platform Super Admin issue a QA-only
-   subscription for the active `ANERP QA Test Company` through
-   `/platform/licenses`. The staging database has one active test branch and
-   no licence yet. Do not bypass the application API with a direct SQL insert.
-   The enabled plan prices are currently unset; this is internal QA, not a paid
-   customer subscription.
+1. The active `ANERP QA Test Company` now has an active Preview-only
+   quarterly licence issued through the normal Platform Super Admin workflow.
+   Its licence ID and current term are recorded in the Preview licence test
+   section below. It remains unactivated and unbound to an OVA installation.
+   Do not issue a second licence or alter the term as part of first boot.
 2. Have the authorised company representative/installer accept the current
    EULA, Service Terms and Privacy Policy in the activation flow. Each document
    uses its own published version (EULA and Service Terms `2026-12-15`;
@@ -267,3 +266,59 @@ issued by an authenticated Platform Super Admin, and the authorised installer
 must accept the current legal documents during activation. Migrations and app
 startup remain stopped until those steps are completed. Off-host encrypted
 backup recovery and a real ESXi import/boot remain separate acceptance tests.
+
+## Preview OVA licence pre-activation checks — 15 December 2026
+
+The Preview issuer and OVA staging profile were tested from the Oracle VM by
+GitHub Actions run [49471454240](https://github.com/cndrihX/ANERP/actions/runs/49471454240)
+using the dedicated workflow
+[`oracle-preview-license-preactivation-check.yml`](.github/workflows/oracle-preview-license-preactivation-check.yml).
+The workflow verified the exact Preview issuer URL and staging key identifier
+in the protected root environment, validated the effective Compose configuration,
+and confirmed the packaged OVA staging public-key source is readable.
+
+The live issuer checks passed:
+
+- The Preview licensing terms endpoint returned HTTP 200 with all three required
+  documents: EULA, Service Terms and Privacy Policy (terms version `2026-12-15`).
+- A malformed activation request was rejected with HTTP 400 and returned no
+  entitlement token or activation secret.
+- Validation using fabricated installation credentials for the QA licence was
+  rejected with HTTP 403 and status `locked`; no entitlement was issued.
+
+The isolated Preview database currently records:
+
+- Company: `ANERP QA Test Company` (active).
+- Licence: `427d5c32-0c7f-424c-a1f1-4b59918e074f`, plan
+  `ova_quarterly`, status `active`.
+- Issued/start time: `2026-12-15T04:13:07Z`.
+- Recorded expiry: `2028-03-15T04:13:07Z`.
+- `activated_at`, `installation_id` and `last_validated_at` are still null;
+  there are zero activation rows and zero legal-terms acceptance rows.
+
+**Term review required:** the plan code represents a three-month quarterly plan,
+while the recorded expiry is fifteen months after issue. This may reflect a
+prior annual term plus a later quarterly extension; it has not been changed by
+the smoke test. Confirm the intended cumulative term through the licensing
+history before using it as a definitive expiry expectation.
+
+This was a pre-activation and fail-closed test only. The workflow did not accept
+legal terms, activate or bind the licence, issue an entitlement token, write to
+the Preview licence tables, start or restart OVA services, or run migrations.
+The result is **pre-activation checks passed**, not end-to-end OVA activation.
+
+### Remaining activation gates
+
+1. The authorised QA company representative/installer must review and accept
+   the currently published EULA, Service Terms and Privacy Policy in the OVA
+   activation flow. The assistant must not create this acceptance on the
+   representative's behalf.
+2. After that acceptance is recorded, activate the installed OVA through its
+   real first-boot flow using the Preview issuer and staging public key. Then
+   test the returned RS256 entitlement locally and online validation against
+   the same installation/fingerprint.
+3. Test rejection of a wrong key ID, wrong installation ID/fingerprint, expired
+   subscription and revoked/suspended licence. Exercise offline grace and
+   reconnect validation only after successful activation.
+4. Keep production credentials and the production issuer entirely separate.
+   Do not treat these Preview checks as production readiness or customer UAT.
