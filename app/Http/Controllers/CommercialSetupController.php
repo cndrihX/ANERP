@@ -16,16 +16,40 @@ use Throwable;
 
 final class CommercialSetupController extends Controller
 {
-    public function index()
+    public function index(LicenseClient $licenseClient)
     {
         $configured = Company::query()->where('is_sandbox', false)->exists();
+        $termsVersion = null;
+        $termsDocuments = [];
+        $termsError = null;
+        if (!$configured) {
+            try {
+                $terms = $licenseClient->terms();
+                $termsVersion = (string) ($terms['termsVersion'] ?? '');
+                $termsDocuments = is_array($terms['documents'] ?? null) ? $terms['documents'] : [];
+                $required = ['ova-eula', 'service-terms', 'privacy-policy'];
+                $found = array_column($termsDocuments, 'code');
+                if ($termsVersion === '' || array_diff($required, $found)) {
+                    throw new RuntimeException('The licensing service did not publish all required legal documents.');
+                }
+            } catch (Throwable $exception) {
+                report($exception);
+                $termsError = 'The current legal documents could not be retrieved from ANERP. Connect this OVA to the licensing service before first-boot setup.';
+                $termsDocuments = [];
+                $termsVersion = null;
+            }
+        }
+
         return view('setup.index', [
             'configured' => $configured,
             'completed' => request()->boolean('completed'),
+            'termsVersion' => $termsVersion,
+            'termsDocuments' => $termsDocuments,
+            'termsError' => $termsError,
         ]);
     }
 
-    public function store(Request $request, SignedCommercialArtifactVerifier $verifier)
+    public function store(Request $request, SignedCommercialArtifactVerifier $verifier, LicenseClient $licenseClient)
     {
         $data = $request->validate([
             'license_artifact' => ['required', 'file', 'max:2048'],
@@ -33,6 +57,10 @@ final class CommercialSetupController extends Controller
             'owner_name' => ['required', 'string', 'max:160'],
             'owner_email' => ['required', 'email', 'max:255'],
             'owner_password' => ['required', 'string', 'min:12', 'confirmed'],
+            'accepted_by' => ['required', 'string', 'min:2', 'max:160'],
+            'terms_version' => ['required', 'string', 'regex:/^\\d{4}-\\d{2}-\\d{2}$/'],
+            'accepted_documents' => ['required', 'array', 'size:3'],
+            'accepted_documents.*' => ['required', 'string', 'regex:/^(ova-eula|service-terms|privacy-policy):\\d{4}-\\d{2}-\\d{2}$/'],
             'irc_swt_confirmed' => ['required', 'accepted'],
             'superannuation_confirmed' => ['required', 'accepted'],
             'gst_confirmed' => ['required', 'accepted'],
@@ -70,9 +98,21 @@ final class CommercialSetupController extends Controller
 
         $artifactsApplied = false;
         try {
-            // Apply the offline entitlement first so a failed disk write cannot
-            // leave a live company tenant without its verified licence state.
-            $verifier->apply($licenseArtifact, $blueprintManifest);
+            // Stage the signed blueprint on this OVA and register its installation
+            // centrally before creating the live tenant. A retry reuses the same
+            // installation identity if the central response was lost or the
+            // local database transaction must be repeated.
+            $application = $verifier->apply($licenseArtifact, $blueprintManifest);
+            $licenseClient->activateCommercialArtifact(
+                $licenseArtifact,
+                $blueprintManifest,
+                (string) ($license['licenseId'] ?? ''),
+                $centralCompanyId,
+                (string) $application['installationId'],
+                (string) $data['accepted_by'],
+                (string) $data['terms_version'],
+                array_values($data['accepted_documents']),
+            );
             $artifactsApplied = true;
 
             DB::transaction(function () use ($data, $license, $manifest, $companyName, $centralCompanyId): void {
@@ -194,13 +234,12 @@ final class CommercialSetupController extends Controller
             });
 
         } catch (Throwable $exception) {
-            if ($artifactsApplied) {
-                $verifier->discard();
-            }
+            // Keep the encrypted staged artefacts and pending central identity.
+            // Re-uploading the same pair retries safely with the same installation ID.
             report($exception);
             throw ValidationException::withMessages(['installation' => $exception instanceof ValidationException
                 ? $exception->getMessage()
-                : 'The OVA setup could not be completed. No successful installation confirmation was recorded.']);
+                : 'The OVA setup could not be completed. The staged licence identity was retained so the same installation can be retried safely.']);
         }
 
         return redirect()->route('installation.setup', ['completed' => 1]);
