@@ -109,7 +109,7 @@ final class SignedCommercialArtifactVerifier
         return $payload;
     }
 
-    public function verifyPair(array $licenseArtifact, array $blueprintManifest): array
+    public function verifyPair(array $licenseArtifact, array $blueprintManifest, bool $requireUnexpired = true): array
     {
         $license = $this->verifyEnvelope($licenseArtifact, 'license');
         $manifest = $this->verifyEnvelope($blueprintManifest, 'blueprint-manifest');
@@ -127,7 +127,7 @@ final class SignedCommercialArtifactVerifier
             || ($manifest['currency'] ?? null) !== 'PGK'
             || ($license['status'] ?? null) !== 'active'
             || $expiresAt === false
-            || $expiresAt <= time()) {
+            || ($requireUnexpired && $expiresAt <= time())) {
             throw new RuntimeException('The signed licence and blueprint manifest do not describe the same active PNG company entitlement.');
         }
 
@@ -183,13 +183,41 @@ final class SignedCommercialArtifactVerifier
     public function apply(array $licenseArtifact, array $blueprintManifest): array
     {
         $verified = $this->verifyPair($licenseArtifact, $blueprintManifest);
-        $installationId = (string) Str::uuid();
         $fingerprint = app(LicenseClient::class)->installationFingerprint();
+        $fingerprintDigest = hash('sha256', $fingerprint);
+
+        // Preserve the installation identifier across first-boot retries. A
+        // central registration may have succeeded even when the local tenant
+        // transaction later failed; changing IDs would strand the subscription.
+        if (is_file($this->statePath()) && is_readable($this->statePath())) {
+            try {
+                $existing = json_decode(Crypt::decryptString((string) file_get_contents($this->statePath())), true, 64, JSON_THROW_ON_ERROR);
+            } catch (Throwable $exception) {
+                throw new RuntimeException('An existing commercial installation state cannot be read safely.', 0, $exception);
+            }
+            $sameArtifacts = is_array($existing)
+                && hash_equals((string) ($existing['licenseArtifact']['signature'] ?? ''), (string) ($licenseArtifact['signature'] ?? ''))
+                && hash_equals((string) ($existing['blueprintManifest']['signature'] ?? ''), (string) ($blueprintManifest['signature'] ?? ''));
+            if (!$sameArtifacts || !is_string($existing['installationId'] ?? null)
+                || !is_string($existing['fingerprintDigest'] ?? null)
+                || !hash_equals($existing['fingerprintDigest'], $fingerprintDigest)) {
+                throw new RuntimeException('A different commercial licence or installation identity is already staged on this OVA. Contact ANERP support before replacing it.');
+            }
+
+            return [
+                'companyId' => (string) $verified['license']['companyId'],
+                'companyName' => (string) ($verified['license']['companyName'] ?? ''),
+                'licenseId' => (string) ($verified['license']['licenseId'] ?? ''),
+                'installationId' => $existing['installationId'],
+            ];
+        }
+
+        $installationId = (string) Str::uuid();
         $state = [
             'licenseArtifact' => $licenseArtifact,
             'blueprintManifest' => $blueprintManifest,
             'installationId' => $installationId,
-            'fingerprintDigest' => hash('sha256', $fingerprint),
+            'fingerprintDigest' => $fingerprintDigest,
             'appliedAt' => now()->toIso8601String(),
         ];
 
@@ -231,7 +259,7 @@ final class SignedCommercialArtifactVerifier
                 throw new RuntimeException('The locally applied commercial artifact state is malformed.');
             }
 
-            $verified = $this->verifyPair($state['licenseArtifact'], $state['blueprintManifest']);
+            $verified = $this->verifyPair($state['licenseArtifact'], $state['blueprintManifest'], false);
             $currentFingerprint = hash('sha256', app(LicenseClient::class)->installationFingerprint());
             if (!hash_equals($state['fingerprintDigest'], $currentFingerprint)) {
                 throw new RuntimeException('This signed licence is bound to a different OVA installation identity.');
