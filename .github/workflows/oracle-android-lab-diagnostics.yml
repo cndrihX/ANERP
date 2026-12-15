@@ -124,11 +124,22 @@ jobs:
           if [[ -x "$HOME/.local/bin/avdroot" ]]; then
             "$HOME/.local/bin/avdroot" verify Oreshnik_API_36_Magisk 2>&1 || true
           fi
-          echo "--- emulator binary dependencies ---"
-          if [[ -x "$SDK/emulator/emulator" ]]; then
-            "$SDK/emulator/emulator" -version 2>&1 | head -20 || true
-            ldd "$SDK/emulator/emulator" 2>&1 | grep -E 'not found|libGL|libEGL|libX|libvulkan|libstdc|libgcc' || true
+          echo "--- emulator binary inventory ---"
+          find "$SDK/emulator" -maxdepth 1 -type f -name 'emulator*' -printf '%m %f\n' 2>/dev/null | sort || true
+          for emulator_bin in "$SDK/emulator/emulator" "$SDK/emulator/emulator-headless"; do
+            if [[ -x "$emulator_bin" ]]; then
+              echo "--- $emulator_bin version ---"
+              "$emulator_bin" -version 2>&1 | head -12 || true
+              echo "--- $emulator_bin dependencies ---"
+              ldd "$emulator_bin" 2>&1 | grep -E 'not found|libGL|libEGL|libX|libvulkan|libstdc|libgcc' || true
+            fi
+          done
+          echo "--- host graphics drivers ---"
+          if command -v ldconfig >/dev/null 2>&1; then
+            ldconfig -p 2>/dev/null | grep -Ei 'lib(EGL|GLX|GL|vulkan|drm|xkbfile)' | head -80 || true
           fi
+          find /usr/lib64 /lib64 -maxdepth 4 -type f \( -name '*swrast*' -o -name '*lavapipe*' -o -name '*vulkan_lvp*' -o -name 'libEGL*' -o -name 'libGLX*' \) -printf '%p\n' 2>/dev/null | head -100 || true
+          rpm -qa 2>/dev/null | grep -Ei '^(mesa|vulkan|libdrm|libglvnd)' | sort | head -80 || true
           echo "--- user-local Rocky compatibility libraries and QEMU dependencies ---"
           HOST_LIBS="$LAB/host-libs"
           ls -la "$HOST_LIBS" 2>/dev/null || true
