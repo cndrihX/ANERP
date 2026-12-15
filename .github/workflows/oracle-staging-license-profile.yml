@@ -43,14 +43,13 @@ jobs:
         env:
           HOST: ${{ secrets.ORACLE_SSH_HOST }}
           USER: ${{ secrets.ORACLE_SSH_USER }}
+          BYPASS_SECRET: ${{ secrets.ANERP_LICENSE_PROTECTION_BYPASS_SECRET }}
         run: |
           set -euo pipefail
           trap 'rm -f "$HOME/.ssh/oracle_admin_key" "$HOME/.ssh/known_hosts"' EXIT
-          ssh -i "$HOME/.ssh/oracle_admin_key" -p 22 \
-            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
-            -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \
-            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=20 \
-            "$USER@$HOST" 'sudo -n bash -s' <<'REMOTE'
+          {
+            printf '%s\\n' "${BYPASS_SECRET:-}"
+            cat <<'REMOTE'
           set -Eeuo pipefail
           [[ "$(id -u)" == "0" && "${SUDO_USER:-rocky}" == "rocky" ]]
           [[ "$(hostname -s)" == "anerp-linux" ]]
@@ -90,6 +89,12 @@ jobs:
               "ANERP_LICENSE_KEY_ID": sys.argv[3],
               "ANERP_LICENSE_PUBLIC_KEY": sys.argv[4],
           }
+          bypass_secret = os.environ.get("ANERP_LICENSE_PROTECTION_BYPASS_SECRET", "")
+          if bypass_secret:
+              import re
+              if not re.fullmatch(r"[A-Za-z0-9]{32}", bypass_secret):
+                  raise SystemExit("ANERP_LICENSE_PROTECTION_BYPASS_SECRET must be exactly 32 alphanumeric characters.")
+              expected["ANERP_LICENSE_PROTECTION_BYPASS_SECRET"] = bypass_secret
           original = path.read_text(encoding="utf-8")
           newline = "\r\n" if "\r\n" in original else "\n"
           lines = original.splitlines(keepends=True)
@@ -209,4 +214,9 @@ jobs:
           echo "DATABASE_MIGRATIONS=NOT_RUN"
           echo "COMPANY_OR_ADMIN_CREATION=NOT_RUN"
           REMOTE
+          } | ssh -i "$HOME/.ssh/oracle_admin_key" -p 22 \\
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \\
+            -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \\
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=20 \\
+            "$USER@$HOST" "sudo -n bash -c 'IFS= read -r ANERP_LICENSE_PROTECTION_BYPASS_SECRET; export ANERP_LICENSE_PROTECTION_BYPASS_SECRET; exec bash -s'"
           echo "Oracle staging issuer profile sync completed."
