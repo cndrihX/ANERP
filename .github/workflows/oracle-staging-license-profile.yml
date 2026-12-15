@@ -209,6 +209,67 @@ jobs:
             exit 1
           }
           echo "COMPOSE_APP_STAGING_ISSUER=VERIFIED"
+
+          # Read-only HTTPS smoke tests from the Oracle VM. Keep the bypass
+          # header in a root-only temporary curl config, never argv or logs.
+          [[ "$BYPASS_STATUS" == "CONFIGURED" ]]
+          WORK_DIR="$(mktemp -d /tmp/anerp-staging-connectivity.XXXXXX)"
+          umask 077
+          BYPASS_CONFIG="$(mktemp /tmp/anerp-vercel-bypass.XXXXXX)"
+          trap 'rm -rf "$WORK_DIR"; rm -f "$BYPASS_CONFIG"' EXIT
+          printf 'header = "x-vercel-protection-bypass: %s"\n' "$ANERP_LICENSE_PROTECTION_BYPASS_SECRET" > "$BYPASS_CONFIG"
+          chmod 0600 "$BYPASS_CONFIG"
+
+          SIGNIN_HTTP_STATUS="$(curl --silent --show-error --connect-timeout 10 --max-time 30 --output "$WORK_DIR/signin.html" --write-out '%{http_code}' --config "$BYPASS_CONFIG" "$TARGET_URL/demo/signin")"
+          [[ "$SIGNIN_HTTP_STATUS" == "200" ]] || {
+            echo "STAGING_SIGNIN_HTTP_STATUS=$SIGNIN_HTTP_STATUS"
+            echo "Protected sign-in page request failed." >&2
+            exit 1
+          }
+          python3 - "$WORK_DIR/signin.html" <<'PY'
+          import sys
+          from pathlib import Path
+          html = Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace")
+          if len(html) < 256 or "<html" not in html.lower():
+              raise SystemExit("Sign-in response was not a valid HTML page.")
+          if "vercel security checkpoint" in html.lower():
+              raise SystemExit("Vercel security challenge was returned instead of the application page.")
+          print("STAGING_SIGNIN_PAGE=VERIFIED")
+          PY
+          echo "STAGING_SIGNIN_HTTP_STATUS=200"
+
+          TERMS_HTTP_STATUS="$(curl --silent --show-error --connect-timeout 10 --max-time 30 --output "$WORK_DIR/terms.json" --write-out '%{http_code}' --config "$BYPASS_CONFIG" "$TARGET_URL/api/licensing/terms")"
+          [[ "$TERMS_HTTP_STATUS" == "200" ]] || {
+            echo "STAGING_TERMS_HTTP_STATUS=$TERMS_HTTP_STATUS"
+            echo "Protected licensing terms API request failed." >&2
+            exit 1
+          }
+          python3 - "$WORK_DIR/terms.json" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+          payload = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          required = {"ova-eula", "service-terms", "privacy-policy"}
+          declared = set(payload.get("required", []))
+          documents = {
+              item.get("code"): item.get("version")
+              for item in payload.get("documents", [])
+              if isinstance(item, dict) and isinstance(item.get("code"), str)
+          }
+          if payload.get("termsVersion") != "2026-12-15":
+              raise SystemExit("Staging terms version did not match the reviewed release.")
+          if declared != required or not required.issubset(documents):
+              raise SystemExit("The terms API did not return all three required published documents.")
+          if any(not isinstance(documents[code], str) or not documents[code].strip() for code in required):
+              raise SystemExit("A required published terms document has no version.")
+          print("STAGING_LICENSE_TERMS_API=VERIFIED")
+          print("STAGING_TERMS_VERSION=2026-12-15")
+          print("STAGING_TERMS_DOCUMENTS=3_REQUIRED")
+          for code in sorted(required):
+              print("STAGING_TERMS_DOCUMENT_VERSION_" + code.upper().replace("-", "_") + "=" + documents[code])
+          PY
+          echo "STAGING_TERMS_HTTP_STATUS=200"
+          echo "TLS_CERTIFICATE_VALIDATION=ENABLED"
           echo "APPLICATION_SERVICES=NOT_STARTED_OR_RESTARTED"
           echo "DATABASE_AND_REDIS=UNCHANGED"
           echo "LICENCE_ACTIVATION=NOT_RUN"
