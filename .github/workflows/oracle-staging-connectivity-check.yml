@@ -32,8 +32,8 @@ jobs:
           [[ "$HOST" =~ ^[A-Za-z0-9.-]+$ && "$USER" == "rocky" ]]
           [[ -n "$PRIVATE_KEY" && -n "$KNOWN_HOSTS" ]]
           install -m 700 -d "$HOME/.ssh"
-          printf '%s\\n' "$PRIVATE_KEY" | tr -d '\\r' > "$HOME/.ssh/oracle_admin_key"
-          printf '%s\\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          printf '%s\n' "$PRIVATE_KEY" | tr -d '\r' > "$HOME/.ssh/oracle_admin_key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
           chmod 600 "$HOME/.ssh/oracle_admin_key" "$HOME/.ssh/known_hosts"
           ssh-keygen -y -f "$HOME/.ssh/oracle_admin_key" >/dev/null
           ssh-keygen -F "$HOST" -f "$HOME/.ssh/known_hosts" >/dev/null
@@ -52,7 +52,7 @@ jobs:
             exit 1
           }
           {
-            printf '%s\\n' "$BYPASS_SECRET"
+            printf '%s\n' "$BYPASS_SECRET"
             cat <<'REMOTE'
           set -Eeuo pipefail
           [[ "$(id -u)" == "0" && "${SUDO_USER:-rocky}" == "rocky" ]]
@@ -65,15 +65,10 @@ jobs:
           trap 'rm -rf "$WORK_DIR"' EXIT
 
           bypass_config() {
-            # Alphanumeric-only secret, kept out of logs and argv.
-            printf 'header = "x-vercel-protection-bypass: %s"\\n' "$ANERP_LICENSE_PROTECTION_BYPASS_SECRET"
+            printf 'header = "x-vercel-protection-bypass: %s"\n' "$ANERP_LICENSE_PROTECTION_BYPASS_SECRET"
           }
 
-          SIGNIN_HTTP_STATUS="$(curl --silent --show-error \\
-            --connect-timeout 10 --max-time 30 \\
-            --output "$WORK_DIR/signin.html" --write-out '%{http_code}' \\
-            --config <(bypass_config) \\
-            "$TARGET_URL/demo/signin")"
+          SIGNIN_HTTP_STATUS="$(curl --silent --show-error --connect-timeout 10 --max-time 30 --output "$WORK_DIR/signin.html" --write-out '%{http_code}' --config <(bypass_config) "$TARGET_URL/demo/signin")"
           [[ "$SIGNIN_HTTP_STATUS" == "200" ]] || {
             echo "STAGING_SIGNIN_HTTP_STATUS=$SIGNIN_HTTP_STATUS"
             echo "Protected sign-in page request failed." >&2
@@ -91,11 +86,7 @@ jobs:
           PY
           echo "STAGING_SIGNIN_HTTP_STATUS=200"
 
-          TERMS_HTTP_STATUS="$(curl --silent --show-error \\
-            --connect-timeout 10 --max-time 30 \\
-            --output "$WORK_DIR/terms.json" --write-out '%{http_code}' \\
-            --config <(bypass_config) \\
-            "$TARGET_URL/api/licensing/terms")"
+          TERMS_HTTP_STATUS="$(curl --silent --show-error --connect-timeout 10 --max-time 30 --output "$WORK_DIR/terms.json" --write-out '%{http_code}' --config <(bypass_config) "$TARGET_URL/api/licensing/terms")"
           [[ "$TERMS_HTTP_STATUS" == "200" ]] || {
             echo "STAGING_TERMS_HTTP_STATUS=$TERMS_HTTP_STATUS"
             echo "Protected licensing terms API request failed." >&2
@@ -134,9 +125,5 @@ jobs:
           echo "DATABASE_MIGRATIONS=NOT_RUN"
           echo "APPLICATION_SERVICES=UNCHANGED"
           REMOTE
-          } | ssh -i "$HOME/.ssh/oracle_admin_key" -p 22 \\
-            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \\
-            -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \\
-            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=20 \\
-            "$USER@$HOST" "sudo -n bash -c 'IFS= read -r ANERP_LICENSE_PROTECTION_BYPASS_SECRET; export ANERP_LICENSE_PROTECTION_BYPASS_SECRET; exec bash -s'"
+          } | ssh -i "$HOME/.ssh/oracle_admin_key" -p 22 -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ecdsa-sha2-nistp256 -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=20 "$USER@$HOST" "sudo -n bash -c 'IFS= read -r ANERP_LICENSE_PROTECTION_BYPASS_SECRET; export ANERP_LICENSE_PROTECTION_BYPASS_SECRET; exec bash -s'"
           echo "Oracle protected staging connectivity checks completed."
