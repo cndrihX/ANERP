@@ -60,7 +60,6 @@ jobs:
           REPORT_DIR="$LAB_ROOT/reports"
           ANDROID_HOME="$HOME/android-sdk"
           JAVA_HOME="$LAB_ROOT/jdk17"
-          AVD_NAME="Oreshnik_API_37_Magisk"
           PACKAGE="com.cndrih.oreshnik"
           mkdir -p "$LAB_ROOT" "$REPORT_DIR" "$HOME/.local/bin" "$HOME/.cache"
           REPORT="$REPORT_DIR/Oreshnik-Android-Magisk-report.txt"
@@ -146,8 +145,10 @@ jobs:
             echo "FAIL: neither Android 17 nor Android 16 Google APIs x86_64 image is available."
             exit 14
           }
+          AVD_NAME="Oreshnik_API_${API_LEVEL}_Magisk"
           echo "ANDROID_API_LEVEL=$API_LEVEL"
           echo "ANDROID_IMAGE=$IMAGE_PACKAGE"
+          echo "AVD_NAME=$AVD_NAME"
 
           echo "=== INSTALL EMULATOR AND SYSTEM IMAGE ==="
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" --install \
