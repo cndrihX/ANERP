@@ -203,6 +203,16 @@ Verified results:
 - The matching ANERP-WEB Preview deployment is `READY` on
   `feat/sandbox-session-lifecycle`, commit
   `202a2db6c921e1dce86932b4a9fa89e0349412ba`; Preview SSO remains enabled.
+- Oracle-origin protected HTTPS check run `49457744272` passed. Both
+  `/demo/signin` and `/api/licensing/terms` returned HTTP 200 with normal TLS
+  certificate validation. The terms API returned all three required documents:
+  EULA `2026-12-15`, Service Terms `2026-12-15`, Privacy Policy `2026-12-09`.
+- Immutable OVA release `ee6956e15b3d` (commit
+  `ee6956e15b3d5b12cbd5d745a88d9cda0f0eba01`) was transferred, checksum
+  verified and installed at `/opt/anerp/releases/ee6956e15b3d` by run
+  `49457804171`. Archive SHA-256:
+  `47f01831b80085ac4936e6ce9bf107ada20a2c11064158204573f46a59c4af80`.
+  The current release pointer was not changed (`ACTIVATION=NOT_CHANGED`).
 
 The initial dump is only 826 bytes because the staging database has not yet
 received ANERP migrations or customer data. The backup remains on the VM boot
@@ -214,33 +224,46 @@ legal acceptance was recorded, and no public ingress or TLS was opened.
 
 ### Remaining first-boot gates
 
-1. Run a read-only Oracle-to-Vercel request to
-   `GET /api/licensing/terms` with the Preview bypass header. Verify HTTP 200,
-   terms version `2026-12-15` and the three required published documents. The
-   profile sync confirms secret provisioning only; this API request remains
-   outstanding.
-2. Have the Platform Super Admin issue a valid subscription for the existing
-   active staging company and deliver the one-time key through a secure channel.
-3. Have the authorised company representative/installer accept the current
-   EULA, Service Terms and Privacy Policy in the activation flow.
-4. Only then run the approved migration/activation sequence, start the
-   application containers and perform health, login, tenant-isolation and
-   backup/restore smoke tests.
+1. Have the authenticated Platform Super Admin issue a QA-only
+   subscription for the active `ANERP QA Test Company` through
+   `/platform/licenses`. The staging database has one active test branch and
+   no licence yet. Do not bypass the application API with a direct SQL insert.
+   The enabled plan prices are currently unset; this is internal QA, not a paid
+   customer subscription.
+2. Have the authorised company representative/installer accept the current
+   EULA, Service Terms and Privacy Policy in the activation flow. Each document
+   uses its own published version (EULA and Service Terms `2026-12-15`;
+   Privacy Policy `2026-12-09`).
+3. Only after the key and legal acceptance are in place, activate the installed
+   immutable release, run the approved production migrations, start app/web
+   services and perform health, login, tenant-isolation and backup/restore
+   smoke tests. Keep the previous release available for rollback.
+4. Configure an independent mounted/off-host encrypted backup destination and
+   verify recovery before treating the VM as a reliable production candidate.
 
 A real ESXi import/boot, off-host encrypted backup recovery, OCI ingress/TLS,
 customer UAT and production cutover remain separate acceptance gates.
 
 
-## Secure Preview issuer credential handoff — completed
+## Secure Preview issuer credential handoff and API connectivity — completed
 
-Repository secret `ANERP_LICENSE_PROTECTION_BYPASS_SECRET` has been added and
-transferred to Oracle by the staging profile sync workflow. Run
-`49455640693` completed successfully, verified the staging issuer settings
-in Compose, created a protected pre-change environment backup, and preserved
-`root:root` mode `0600` on `/opt/anerp/.env`.
+Repository secret `ANERP_LICENSE_PROTECTION_BYPASS_SECRET` was securely
+transferred to Oracle. Sync runs `49455640693` and `49457804288` passed;
+they verified `CONFIGURED`, the Compose staging issuer and root-owned
+`/opt/anerp/.env` mode `0600`, and created a pre-change environment backup.
 
-The Preview deployment remains protected by Vercel SSO. This successful sync
-proves secure credential provisioning, not an end-to-end HTTPS/API response.
-The next check is the read-only licensing terms endpoint from the Oracle host.
-No licence issuance, activation, terms acceptance, migrations or application
-service start is included in this milestone.
+Oracle-origin check `49457744272` passed both protected HTTPS requests:
+`/demo/signin` and `/api/licensing/terms` returned HTTP 200 with TLS
+certificate validation enabled. All three required terms documents were
+returned with their individual published versions. Preview SSO remains enabled.
+
+Release delivery run `49457804171` installed immutable OVA release
+`ee6956e15b3d` under `/opt/anerp/releases/ee6956e15b3d` after all exact-commit
+CI, security and container checks passed. Its archive checksum was verified;
+the current pointer was not changed and application services were not started.
+
+**Remaining first-boot boundaries:** the staging QA licence still needs to be
+issued by an authenticated Platform Super Admin, and the authorised installer
+must accept the current legal documents during activation. Migrations and app
+startup remain stopped until those steps are completed. Off-host encrypted
+backup recovery and a real ESXi import/boot remain separate acceptance tests.
