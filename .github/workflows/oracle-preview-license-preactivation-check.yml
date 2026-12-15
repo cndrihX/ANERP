@@ -1,0 +1,231 @@
+name: Oracle ANERP Preview licence pre-activation smoke test
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/oracle-preview-license-preactivation-check.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: oracle-preview-license-preactivation-check
+  cancel-in-progress: false
+
+jobs:
+  preview-license:
+    name: Verify OVA staging issuer profile and QA licence pre-activation state
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Configure pinned Oracle administrator SSH identity
+        shell: bash
+        env:
+          HOST: \${{ secrets.ORACLE_SSH_HOST }}
+          USER: \${{ secrets.ORACLE_SSH_USER }}
+          PRIVATE_KEY: \${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: \${{ secrets.ORACLE_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          [[ "$HOST" =~ ^[A-Za-z0-9.-]+$ && "$USER" == "rocky" ]]
+          [[ -n "$PRIVATE_KEY" && -n "$KNOWN_HOSTS" ]]
+          install -m 700 -d "$HOME/.ssh"
+          printf '%s\n' "$PRIVATE_KEY" | tr -d '\r' > "$HOME/.ssh/oracle_admin_key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/oracle_admin_key" "$HOME/.ssh/known_hosts"
+          ssh-keygen -y -f "$HOME/.ssh/oracle_admin_key" >/dev/null
+          ssh-keygen -F "$HOST" -f "$HOME/.ssh/known_hosts" >/dev/null
+
+      - name: Test the exact Preview issuer and active QA licence without accepting terms
+        shell: bash
+        env:
+          HOST: \${{ secrets.ORACLE_SSH_HOST }}
+          USER: \${{ secrets.ORACLE_SSH_USER }}
+          BYPASS_SECRET: \${{ secrets.ANERP_LICENSE_PROTECTION_BYPASS_SECRET }}
+        run: |
+          set -euo pipefail
+          trap 'rm -f "$HOME/.ssh/oracle_admin_key" "$HOME/.ssh/known_hosts"' EXIT
+          [[ "$BYPASS_SECRET" =~ ^[A-Za-z0-9]{32}$ ]] || {
+            echo "The protected Preview bypass secret is missing or malformed." >&2
+            exit 1
+          }
+
+          {
+            printf '%s\n' "$BYPASS_SECRET"
+            cat <<'REMOTE'
+          set -Eeuo pipefail
+          umask 077
+          [[ "$(id -u)" == "0" && "$(hostname -s)" == "anerp-linux" ]]
+
+          ROOT="/opt/anerp"
+          ENV_FILE="$ROOT/.env"
+          CURRENT="$ROOT/current"
+          TARGET_URL="https://anerp-web-git-feat-sandbox-session-lifecycle-casndrih.vercel.app"
+          LICENSE_ID="427d5c32-0c7f-424c-a1f1-4b59918e074f"
+          EXPECTED_KEY_ID="anerp-license-staging-v1"
+          EXPECTED_PUBLIC_KEY="/var/www/html/config/anerp-license-staging-public-key.pem"
+
+          [[ -f "$ENV_FILE" && ! -L "$ENV_FILE" ]]
+          [[ "$(stat -c '%U:%G:%a' "$ENV_FILE")" == "root:root:600" ]]
+          [[ -L "$CURRENT" ]]
+          RELEASE="$(readlink -f "$CURRENT")"
+          case "$RELEASE" in "$ROOT"/releases/*) ;; *) echo "Current release points outside /opt/anerp/releases." >&2; exit 1 ;; esac
+          [[ -f "$RELEASE/docker-compose.yml" && -f "$RELEASE/docker-compose.oracle.yml" ]]
+          [[ -L "$RELEASE/.env" && "$(readlink -f "$RELEASE/.env")" == "$ENV_FILE" ]]
+
+          python3 - "$ENV_FILE" "$TARGET_URL" "$EXPECTED_KEY_ID" "$EXPECTED_PUBLIC_KEY" <<'PY'
+          import sys
+          from pathlib import Path
+
+          expected = {
+              "ANERP_LICENSE_URL": sys.argv[2],
+              "ANERP_LICENSE_KEY_ID": sys.argv[3],
+              "ANERP_LICENSE_PUBLIC_KEY": sys.argv[4],
+          }
+          values = {}
+          for line in Path(sys.argv[1]).read_text(encoding="utf-8").splitlines():
+              if line.lstrip().startswith("#") or "=" not in line:
+                  continue
+              key, value = line.split("=", 1)
+              key = key.strip()
+              if key.startswith("export "):
+                  key = key[7:].strip()
+              if key in expected:
+                  values.setdefault(key, []).append(value.strip().strip('"').strip("'"))
+          for key, value in expected.items():
+              if values.get(key) != [value]:
+                  raise SystemExit("OVA staging configuration mismatch: " + key)
+          print("OVA_STAGING_ISSUER_PROFILE=VERIFIED")
+          PY
+
+          [[ -f "$EXPECTED_PUBLIC_KEY" ]]
+          openssl pkey -pubin -in "$EXPECTED_PUBLIC_KEY" -noout
+          echo "OVA_STAGING_PUBLIC_KEY=READABLE"
+
+          COMPOSE=(
+            docker compose
+            --project-name anerp
+            --project-directory "$RELEASE"
+            --env-file "$ENV_FILE"
+            --file "$RELEASE/docker-compose.yml"
+            --file "$RELEASE/docker-compose.oracle.yml"
+          )
+          "\${COMPOSE[@]}" config --quiet
+          echo "OVA_COMPOSE_CONFIGURATION=VALID"
+          echo "=== Existing OVA container state (read-only) ==="
+          "\${COMPOSE[@]}" ps --all || true
+
+          WORK_DIR="$(mktemp -d /tmp/anerp-preview-license-check.XXXXXX)"
+          BYPASS_CONFIG="$(mktemp /tmp/anerp-preview-bypass.XXXXXX)"
+          trap 'rm -rf "$WORK_DIR"; rm -f "$BYPASS_CONFIG"' EXIT
+          chmod 0700 "$WORK_DIR"
+          printf 'header = "x-vercel-protection-bypass: %s"\n' "$ANERP_LICENSE_PROTECTION_BYPASS_SECRET" > "$BYPASS_CONFIG"
+          chmod 0600 "$BYPASS_CONFIG"
+
+          TERMS_STATUS="$(curl --silent --show-error --connect-timeout 10 --max-time 30 \
+            --config "$BYPASS_CONFIG" --output "$WORK_DIR/terms.json" --write-out '%{http_code}' \
+            "$TARGET_URL/api/licensing/terms")"
+          [[ "$TERMS_STATUS" == "200" ]] || {
+            echo "PREVIEW_TERMS_HTTP_STATUS=$TERMS_STATUS"
+            echo "Preview issuer terms endpoint did not return HTTP 200." >&2
+            exit 1
+          }
+          python3 - "$WORK_DIR/terms.json" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          payload = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          required = {"ova-eula", "service-terms", "privacy-policy"}
+          declared = set(payload.get("required", []))
+          documents = {
+              item.get("code"): item.get("version")
+              for item in payload.get("documents", [])
+              if isinstance(item, dict) and isinstance(item.get("code"), str)
+          }
+          if declared != required or not required.issubset(documents):
+              raise SystemExit("The issuer did not return all three required terms documents.")
+          if not isinstance(payload.get("termsVersion"), str) or not payload["termsVersion"]:
+              raise SystemExit("The issuer terms version is missing.")
+          if any(not isinstance(documents[code], str) or not documents[code].strip() for code in required):
+              raise SystemExit("A required legal document has no published version.")
+          print("PREVIEW_TERMS_API=PASS")
+          print("PREVIEW_TERMS_VERSION=" + payload["termsVersion"])
+          print("PREVIEW_REQUIRED_DOCUMENTS=3")
+          PY
+
+          # A malformed activation request must be rejected before the issuer
+          # reaches the licence-key lookup or writes an activation attempt.
+          printf '%s\n' '{"licenseKey":"NOT-A-REAL-LICENSE"}' > "$WORK_DIR/invalid-activation.json"
+          ACTIVATE_STATUS="$(curl --silent --show-error --connect-timeout 10 --max-time 30 \
+            --config "$BYPASS_CONFIG" --header 'Content-Type: application/json' \
+            --data-binary @"$WORK_DIR/invalid-activation.json" \
+            --output "$WORK_DIR/activation.json" --write-out '%{http_code}' \
+            "$TARGET_URL/api/licensing/activate")"
+          [[ "$ACTIVATE_STATUS" == "400" ]] || {
+            echo "PREVIEW_INVALID_ACTIVATION_HTTP_STATUS=$ACTIVATE_STATUS"
+            echo "Malformed activation request was not rejected as expected." >&2
+            exit 1
+          }
+          python3 - "$WORK_DIR/activation.json" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          payload = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          if payload.get("ok") is not False:
+              raise SystemExit("Malformed activation unexpectedly returned success.")
+          if "error" not in payload:
+              raise SystemExit("Malformed activation response did not include a safe error.")
+          if "entitlementToken" in payload or "activationSecret" in payload:
+              raise SystemExit("Malformed activation unexpectedly returned credentials.")
+          print("PREVIEW_INVALID_ACTIVATION_GUARD=PASS")
+          PY
+
+          # The licence row is active but is deliberately not bound to an OVA.
+          # Synthetic installation credentials must therefore be refused.
+          cat > "$WORK_DIR/validate.json" <<JSON
+          {
+            "licenseId": "$LICENSE_ID",
+            "installationId": "00000000-0000-4000-8000-000000000099",
+            "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "activationSecret": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
+          }
+          JSON
+          VALIDATE_STATUS="$(curl --silent --show-error --connect-timeout 10 --max-time 30 \
+            --config "$BYPASS_CONFIG" --header 'Content-Type: application/json' \
+            --data-binary @"$WORK_DIR/validate.json" \
+            --output "$WORK_DIR/validate-response.json" --write-out '%{http_code}' \
+            "$TARGET_URL/api/licensing/validate")"
+          [[ "$VALIDATE_STATUS" == "403" ]] || {
+            echo "PREVIEW_UNBOUND_LICENCE_VALIDATE_HTTP_STATUS=$VALIDATE_STATUS"
+            echo "The unbound QA licence did not fail closed as expected." >&2
+            exit 1
+          }
+          python3 - "$WORK_DIR/validate-response.json" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          payload = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          if payload.get("ok") is not False or payload.get("status") != "locked":
+              raise SystemExit("Unbound licence validation response was not locked.")
+          if "entitlementToken" in payload:
+              raise SystemExit("Unbound licence validation unexpectedly returned an entitlement.")
+          print("PREVIEW_QA_LICENCE_UNBOUND_GUARD=PASS")
+          PY
+
+          echo "PREVIEW_ISSUER_PREACTIVATION_SMOKE_TEST=PASS"
+          echo "LICENCE_ACTIVATION=NOT_PERFORMED"
+          echo "LEGAL_TERMS_ACCEPTANCE=NOT_PERFORMED"
+          echo "LICENCE_DATABASE_MUTATIONS=NONE"
+          echo "OVA_APPLICATION_SERVICES=UNCHANGED"
+          REMOTE
+          } | ssh -i "$HOME/.ssh/oracle_admin_key" -p 22 \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=20 \
+            "$USER@$HOST" "sudo -n bash -c 'IFS= read -r ANERP_LICENSE_PROTECTION_BYPASS_SECRET; export ANERP_LICENSE_PROTECTION_BYPASS_SECRET; exec bash -s'"
+          echo "Oracle Preview licence pre-activation smoke test completed."
