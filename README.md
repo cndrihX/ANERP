@@ -1307,7 +1307,8 @@ This is the latest host-preparation record and supersedes earlier statements tha
 - [x] PostgreSQL backup checksum verification and isolated restore smoke test passed. The initial database dump was 826 bytes because no ANERP schema/customer data has been provisioned yet.
 - [x] Daily local PostgreSQL backup timer enabled; both `anerp-app` and `anerp-web` images built.
 - [x] Protected `/opt/anerp/.env` verified as `root:root`, mode `0600`; staging issuer URL, key ID and public-key path verified in effective Compose configuration.
-- [ ] Securely provision the Vercel Preview automation-bypass credential to the protected Oracle environment. It is currently absent; do not store it in Git or print it in workflow logs.
+- [x] Provision the Vercel Preview automation-bypass credential to the protected Oracle environment. Sync run `49455640693` reported `CONFIGURED`; `/opt/anerp/.env` remained `root:root` mode `0600`, and the staging issuer settings were verified in Compose.
+- [ ] Run a read-only Oracle-to-Vercel licensing API smoke test (`GET /api/licensing/terms`) with the bypass header and verify HTTP 200 plus all three required current documents. This live request has not yet been run.
 - [ ] Platform Super Admin must issue a real subscription licence for the existing active staging company and transfer the one-time activation key securely.
 - [ ] The authorised company representative/installer must accept the currently published EULA, Service Terms and Privacy Policy during first activation. Do not fabricate acceptance.
 - [ ] After those gates pass, run the production migrations and perform the first application/web boot and smoke tests.
@@ -1335,8 +1336,14 @@ GitHub → `cndrihX/ANERP` → Settings → Secrets and variables → Actions as
 protection enabled. Do not paste the value into chat, a commit, issue, workflow
 input, or deployment log.
 
-Latest safe verification: workflow run `49454534497` passed the pinned SSH
-handoff, environment permissions and Compose issuer checks. It correctly
-reported the bypass credential as pending because the repository secret has
-not yet been supplied. No application service or database migration was
+Latest verification: Oracle staging profile sync run `49455640693`
+completed successfully. It reported `STAGING_BYPASS_SECRET_STATUS=CONFIGURED`,
+verified the staging issuer in Compose, preserved `root:root` mode `0600`,
+and created a protected pre-change environment backup. The matching Vercel
+Preview deployment is `READY` at commit
+`202a2db6c921e1dce86932b4a9fa89e0349412ba`; Preview SSO remains enabled.
+
+The sync workflow confirms provisioning, not HTTP reachability. The read-only
+`GET /api/licensing/terms` request from Oracle is still outstanding. No app
+service, database migration, subscription activation or terms acceptance was
 started.
