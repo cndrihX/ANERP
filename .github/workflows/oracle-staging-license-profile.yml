@@ -48,7 +48,7 @@ jobs:
           set -euo pipefail
           trap 'rm -f "$HOME/.ssh/oracle_admin_key" "$HOME/.ssh/known_hosts"' EXIT
           {
-            printf '%s\\n' "${BYPASS_SECRET:-}"
+            printf '%s\n' "${BYPASS_SECRET:-}"
             cat <<'REMOTE'
           set -Eeuo pipefail
           [[ "$(id -u)" == "0" && "${SUDO_USER:-rocky}" == "rocky" ]]
@@ -214,9 +214,9 @@ jobs:
           echo "DATABASE_MIGRATIONS=NOT_RUN"
           echo "COMPANY_OR_ADMIN_CREATION=NOT_RUN"
           REMOTE
-          } | ssh -i "$HOME/.ssh/oracle_admin_key" -p 22 \\
-            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \\
-            -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \\
-            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=20 \\
+          } | ssh -i "$HOME/.ssh/oracle_admin_key" -p 22 \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=20 \
             "$USER@$HOST" "sudo -n bash -c 'IFS= read -r ANERP_LICENSE_PROTECTION_BYPASS_SECRET; export ANERP_LICENSE_PROTECTION_BYPASS_SECRET; exec bash -s'"
           echo "Oracle staging issuer profile sync completed."
