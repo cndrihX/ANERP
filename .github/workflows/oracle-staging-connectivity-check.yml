@@ -1,0 +1,142 @@
+name: Oracle ANERP protected staging connectivity check
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/oracle-staging-connectivity-check.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: oracle-staging-connectivity-check
+  cancel-in-progress: false
+
+jobs:
+  smoke-test:
+    name: Verify Oracle to protected ANERP-WEB Preview over HTTPS
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Configure pinned Oracle administrator SSH identity
+        shell: bash
+        env:
+          HOST: ${{ secrets.ORACLE_SSH_HOST }}
+          USER: ${{ secrets.ORACLE_SSH_USER }}
+          PRIVATE_KEY: ${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.ORACLE_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          [[ "$HOST" =~ ^[A-Za-z0-9.-]+$ && "$USER" == "rocky" ]]
+          [[ -n "$PRIVATE_KEY" && -n "$KNOWN_HOSTS" ]]
+          install -m 700 -d "$HOME/.ssh"
+          printf '%s\\n' "$PRIVATE_KEY" | tr -d '\\r' > "$HOME/.ssh/oracle_admin_key"
+          printf '%s\\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/oracle_admin_key" "$HOME/.ssh/known_hosts"
+          ssh-keygen -y -f "$HOME/.ssh/oracle_admin_key" >/dev/null
+          ssh-keygen -F "$HOST" -f "$HOME/.ssh/known_hosts" >/dev/null
+
+      - name: Run read-only protected HTTPS checks from Oracle
+        shell: bash
+        env:
+          HOST: ${{ secrets.ORACLE_SSH_HOST }}
+          USER: ${{ secrets.ORACLE_SSH_USER }}
+          BYPASS_SECRET: ${{ secrets.ANERP_LICENSE_PROTECTION_BYPASS_SECRET }}
+        run: |
+          set -euo pipefail
+          trap 'rm -f "$HOME/.ssh/oracle_admin_key" "$HOME/.ssh/known_hosts"' EXIT
+          [[ "$BYPASS_SECRET" =~ ^[A-Za-z0-9]{32}$ ]] || {
+            echo "The staging automation bypass secret is missing or malformed." >&2
+            exit 1
+          }
+          {
+            printf '%s\\n' "$BYPASS_SECRET"
+            cat <<'REMOTE'
+          set -Eeuo pipefail
+          [[ "$(id -u)" == "0" && "${SUDO_USER:-rocky}" == "rocky" ]]
+          [[ "$(hostname -s)" == "anerp-linux" ]]
+
+          TARGET_URL="https://anerp-web-git-feat-sandbox-session-lifecycle-casndrih.vercel.app"
+          [[ "${ANERP_LICENSE_PROTECTION_BYPASS_SECRET:-}" =~ ^[A-Za-z0-9]{32}$ ]]
+
+          WORK_DIR="$(mktemp -d /tmp/anerp-staging-connectivity.XXXXXX)"
+          trap 'rm -rf "$WORK_DIR"' EXIT
+
+          bypass_config() {
+            # Alphanumeric-only secret, kept out of logs and argv.
+            printf 'header = "x-vercel-protection-bypass: %s"\\n' "$ANERP_LICENSE_PROTECTION_BYPASS_SECRET"
+          }
+
+          SIGNIN_HTTP_STATUS="$(curl --silent --show-error \\
+            --connect-timeout 10 --max-time 30 \\
+            --output "$WORK_DIR/signin.html" --write-out '%{http_code}' \\
+            --config <(bypass_config) \\
+            "$TARGET_URL/demo/signin")"
+          [[ "$SIGNIN_HTTP_STATUS" == "200" ]] || {
+            echo "STAGING_SIGNIN_HTTP_STATUS=$SIGNIN_HTTP_STATUS"
+            echo "Protected sign-in page request failed." >&2
+            exit 1
+          }
+          python3 - "$WORK_DIR/signin.html" <<'PY'
+          import sys
+          from pathlib import Path
+          html = Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace")
+          if len(html) < 256 or "<html" not in html.lower():
+              raise SystemExit("Sign-in response was not a valid HTML page.")
+          if "vercel security checkpoint" in html.lower():
+              raise SystemExit("Vercel security challenge was returned instead of the application page.")
+          print("STAGING_SIGNIN_PAGE=VERIFIED")
+          PY
+          echo "STAGING_SIGNIN_HTTP_STATUS=200"
+
+          TERMS_HTTP_STATUS="$(curl --silent --show-error \\
+            --connect-timeout 10 --max-time 30 \\
+            --output "$WORK_DIR/terms.json" --write-out '%{http_code}' \\
+            --config <(bypass_config) \\
+            "$TARGET_URL/api/licensing/terms")"
+          [[ "$TERMS_HTTP_STATUS" == "200" ]] || {
+            echo "STAGING_TERMS_HTTP_STATUS=$TERMS_HTTP_STATUS"
+            echo "Protected licensing terms API request failed." >&2
+            exit 1
+          }
+          python3 - "$WORK_DIR/terms.json" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          payload = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          required = {"ova-eula", "service-terms", "privacy-policy"}
+          declared = set(payload.get("required", []))
+          documents = {
+              item.get("code"): item.get("version")
+              for item in payload.get("documents", [])
+              if isinstance(item, dict) and isinstance(item.get("code"), str)
+          }
+          if payload.get("termsVersion") != "2026-12-15":
+              raise SystemExit("Staging terms version did not match the reviewed release.")
+          if declared != required or not required.issubset(documents):
+              raise SystemExit("The terms API did not return all three required published documents.")
+          if any(not isinstance(documents[code], str) or not documents[code].strip() for code in required):
+              raise SystemExit("A required published terms document has no version.")
+          print("STAGING_LICENSE_TERMS_API=VERIFIED")
+          print("STAGING_TERMS_VERSION=2026-12-15")
+          print("STAGING_TERMS_DOCUMENTS=3_REQUIRED")
+          for code in sorted(required):
+              print("STAGING_TERMS_DOCUMENT_VERSION_" + code.upper().replace("-", "_") + "=" + documents[code])
+          PY
+          echo "STAGING_TERMS_HTTP_STATUS=200"
+          echo "TLS_CERTIFICATE_VALIDATION=ENABLED"
+          echo "HOST_STATE_CHANGES=NONE"
+          echo "DATABASE_WRITES=NONE"
+          echo "LICENCE_ACTIVATION=NOT_RUN"
+          echo "DATABASE_MIGRATIONS=NOT_RUN"
+          echo "APPLICATION_SERVICES=UNCHANGED"
+          REMOTE
+          } | ssh -i "$HOME/.ssh/oracle_admin_key" -p 22 \\
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \\
+            -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \\
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=20 \\
+            "$USER@$HOST" "sudo -n bash -c 'IFS= read -r ANERP_LICENSE_PROTECTION_BYPASS_SECRET; export ANERP_LICENSE_PROTECTION_BYPASS_SECRET; exec bash -s'"
+          echo "Oracle protected staging connectivity checks completed."
