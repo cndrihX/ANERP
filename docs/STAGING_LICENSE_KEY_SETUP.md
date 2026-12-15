@@ -52,3 +52,25 @@ bypass secret has **not** been provisioned. The next step is to transfer that
 credential through a secure secret-management path; do not place it in source
 control or workflow logs. A real staging company licence and authorised legal
 acceptance are also required before first activation.
+
+
+## Secure handoff of the Preview automation bypass
+
+The Oracle sync workflow now supports the repository Actions secret
+`ANERP_LICENSE_PROTECTION_BYPASS_SECRET`. Generate this as a **Project
+Protection Bypass for Automation** secret in the ANERP-WEB Vercel project,
+then add the exact value under GitHub repository Settings → Secrets and
+variables → Actions in `cndrihX/ANERP`.
+
+After saving the secret, run the **Oracle ANERP staging licence profile sync**
+workflow. It sends the value only over the existing pinned SSH connection's
+standard input, validates the required 32-character alphanumeric format, backs
+up the current environment file and atomically writes the value to
+`/opt/anerp/.env` while preserving `root:root` mode `0600`. The secret
+is not added to Git, a remote command argument or logs. Keep Vercel Preview
+SSO protection enabled; do not create a public bypass or disable protection.
+
+The latest sync run passed but reported
+`PENDING_SECURE_PROVISIONING`, because the repository secret is not yet
+present. No licence has been issued/activated and no customer terms have been
+accepted by this automation.
