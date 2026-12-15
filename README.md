@@ -1308,42 +1308,45 @@ This is the latest host-preparation record and supersedes earlier statements tha
 - [x] Daily local PostgreSQL backup timer enabled; both `anerp-app` and `anerp-web` images built.
 - [x] Protected `/opt/anerp/.env` verified as `root:root`, mode `0600`; staging issuer URL, key ID and public-key path verified in effective Compose configuration.
 - [x] Provision the Vercel Preview automation-bypass credential to the protected Oracle environment. Sync run `49455640693` reported `CONFIGURED`; `/opt/anerp/.env` remained `root:root` mode `0600`, and the staging issuer settings were verified in Compose.
-- [ ] Run a read-only Oracle-to-Vercel licensing API smoke test (`GET /api/licensing/terms`) with the bypass header and verify HTTP 200 plus all three required current documents. This live request has not yet been run.
-- [ ] Platform Super Admin must issue a real subscription licence for the existing active staging company and transfer the one-time activation key securely.
+- [x] Oracle-origin protected HTTPS smoke test passed: `/demo/signin` and `/api/licensing/terms` both returned HTTP 200 with TLS verification enabled. Runs `49457744272` and `49457804288` verified all three required terms documents. The active document versions are EULA `2026-12-15`, Service Terms `2026-12-15`, and Privacy Policy `2026-12-09`.
+- [ ] The platform Super Admin must issue a staging-only licence for the active `ANERP QA Test Company` through `/platform/licenses`, then keep its one-time key in the authorised installer's secure possession. The three active plans currently have no configured prices; do not treat the QA subscription as a customer sale.
 - [ ] The authorised company representative/installer must accept the currently published EULA, Service Terms and Privacy Policy during first activation. Do not fabricate acceptance.
 - [ ] After those gates pass, run the production migrations and perform the first application/web boot and smoke tests.
 - [ ] Configure an independent mounted/off-host encrypted backup destination and verify recovery. Current verified backup is on the Oracle boot volume only.
 
-The runtime-preparation workflow deliberately left application services stopped. It did not run database migrations, create company/admin records, activate a licence, accept legal terms, or change public ingress/TLS. This is a successfully prepared database/cache host, not a first-boot or production-readiness claim.
+The runtime-preparation workflow deliberately left application services stopped. It did not run database migrations, create company/admin records, activate a licence, accept legal terms, or change public ingress/TLS. This is a prepared staging host, not a first-boot or production-readiness claim.
+
+The immutable OVA release for commit `ee6956e15b3d5b12cbd5d745a88d9cda0f0eba01`
+was installed at `/opt/anerp/releases/ee6956e15b3d` by Oracle delivery
+run `49457804171`. Archive SHA-256:
+`47f01831b80085ac4936e6ce9bf107ada20a2c11064158204573f46a59c4af80`.
+The shared `/opt/anerp/.env` link and its root-only permissions were verified.
+The workflow explicitly reported `ACTIVATION=NOT_CHANGED`; the new release
+was staged but not made current, and no services were started.
 
 
-### Secure staging bypass-secret handoff — prepared
+### Secure staging bypass-secret handoff and HTTPS test — completed
 
-The workflow `.github/workflows/oracle-staging-license-profile.yml` now accepts
-one repository Actions secret named `ANERP_LICENSE_PROTECTION_BYPASS_SECRET`.
-It validates the 32-character alphanumeric value, transports it only through
-the pinned SSH session's standard input, creates a protected pre-change
-environment backup and atomically updates root-owned `/opt/anerp/.env`.
-The value is never written to the repository, passed as a remote command-line
-argument, or printed in logs. A run without the secret preserves the existing
-configuration and reports `PENDING_SECURE_PROVISIONING`.
+The repository Actions secret `ANERP_LICENSE_PROTECTION_BYPASS_SECRET` is
+provisioned on Oracle through the pinned SSH standard-input handoff. Sync run
+`49455640693` and repeat verification run `49457804288` reported
+`CONFIGURED`; the protected `/opt/anerp/.env` remained `root:root` mode
+`0600`, a pre-change backup was created, and Compose verified the staging
+issuer values. The secret was never committed or printed.
 
-To complete the handoff, generate a Project Protection Bypass for Automation
-secret for the ANERP-WEB Vercel project, add it in
-GitHub → `cndrihX/ANERP` → Settings → Secrets and variables → Actions as
-`ANERP_LICENSE_PROTECTION_BYPASS_SECRET`, then run the
-**Oracle ANERP staging licence profile sync** workflow. Keep Preview SSO
-protection enabled. Do not paste the value into chat, a commit, issue, workflow
-input, or deployment log.
+Oracle-origin connectivity check `49457744272` passed. It verified:
+- Protected Preview `/demo/signin`: HTTP 200 and valid HTML.
+- Protected Preview `/api/licensing/terms`: HTTP 200 over TLS with certificate validation.
+- All three required documents are published: EULA `2026-12-15`, Service Terms
+  `2026-12-15`, Privacy Policy `2026-12-09`.
 
-Latest verification: Oracle staging profile sync run `49455640693`
-completed successfully. It reported `STAGING_BYPASS_SECRET_STATUS=CONFIGURED`,
-verified the staging issuer in Compose, preserved `root:root` mode `0600`,
-and created a protected pre-change environment backup. The matching Vercel
-Preview deployment is `READY` at commit
-`202a2db6c921e1dce86932b4a9fa89e0349412ba`; Preview SSO remains enabled.
+The Vercel Preview deployment remains SSO-protected. No production URL or
+production signing key was used.
 
-The sync workflow confirms provisioning, not HTTP reachability. The read-only
-`GET /api/licensing/terms` request from Oracle is still outstanding. No app
-service, database migration, subscription activation or terms acceptance was
-started.
+**Remaining first-boot gates:** issue the QA-only company licence through the
+authenticated Platform Super Admin page `/platform/licenses`; have the
+authorised installer accept each current legal document during activation;
+then complete the approved migration/startup and smoke-test sequence. No
+licence has been issued, no terms have been accepted, and application services
+remain stopped. Off-host encrypted backup recovery and a real ESXi import/boot
+remain separate checks.
