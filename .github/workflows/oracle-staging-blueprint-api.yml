@@ -146,6 +146,10 @@ jobs:
             --file "$API_DIR/docker-compose.oracle-staging-api.yml"
           )
           "${COMPOSE[@]}" config --quiet
+          # Parse the standalone gateway config before creating/restarting its service.
+          docker run --rm --network host \
+            -v "$API_DIR/gateway.conf:/etc/nginx/conf.d/default.conf:ro,Z" \
+            nginx:1.28-alpine nginx -t
           # Keep the existing database and Redis; start only the isolated API and
           # its restrictive gateway. No worker, scheduler or customer web service.
           "${COMPOSE[@]}" up -d --build blueprint_api blueprint_gateway
@@ -163,7 +167,13 @@ jobs:
             return 1
           }
           wait_healthy blueprint_api
-          docker exec aner-blueprint-api-gateway nginx -t
+          if ! docker exec aner-blueprint-api-gateway nginx -t; then
+            echo "=== staging gateway container state ===" >&2
+            docker inspect --format '{{json .State}}' aner-blueprint-api-gateway >&2 || true
+            echo "=== staging gateway container logs ===" >&2
+            docker logs --tail=120 aner-blueprint-api-gateway >&2 || true
+            exit 1
+          fi
           curl --fail --silent --show-error --max-time 20 http://127.0.0.1:18081/api/v1/blueprints -o /tmp/anerp-blueprints.json
           python3 - /tmp/anerp-blueprints.json <<'PY'
           import json,sys
