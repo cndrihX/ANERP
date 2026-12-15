@@ -7,6 +7,9 @@ on:
       - .github/workflows/oracle-staging-blueprint-api.yml
       - deploy/docker-compose.oracle-staging-api.yml
       - deploy/nginx/staging-blueprint-gateway.conf
+      - deploy/Dockerfile
+      - config/industry_blueprints.php
+      - app/Services/IndustryBlueprintRegistry.php
   workflow_dispatch:
 
 permissions:
@@ -172,6 +175,7 @@ jobs:
             return 1
           }
           wait_healthy blueprint_api
+          docker exec aner-blueprint-api php -r '$c = require "config/industry_blueprints.php"; if (!is_array($c["catalogue"] ?? null) || count($c["catalogue"]) !== 30) { fwrite(STDERR, "Packaged PNG blueprint configuration missing or incomplete.\\n"); exit(1); } echo "PACKAGED_BLUEPRINT_CONFIG=30\\n";'
           if ! docker exec aner-blueprint-api-gateway nginx -t; then
             echo "=== staging gateway container state ===" >&2
             docker inspect --format '{{json .State}}' aner-blueprint-api-gateway >&2 || true
