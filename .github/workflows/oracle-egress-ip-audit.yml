@@ -1,3 +1,4 @@
+# Read-only audit. Never emit the full OCI instance metadata document.
 name: Oracle staging egress identity audit
 
 on:
