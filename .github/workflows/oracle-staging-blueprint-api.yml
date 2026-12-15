@@ -179,7 +179,19 @@ jobs:
             docker logs --tail=120 aner-blueprint-api-gateway >&2 || true
             exit 1
           fi
-          curl --fail --silent --show-error --max-time 20 http://127.0.0.1:18081/api/v1/blueprints -o /tmp/anerp-blueprints.json
+          CATALOGUE_STATUS="$(curl --silent --show-error --max-time 20 -o /tmp/anerp-blueprints.json -w '%{http_code}' http://127.0.0.1:18081/api/v1/blueprints)"
+          if [[ "$CATALOGUE_STATUS" != "200" ]]; then
+            echo "BLUEPRINT_CATALOGUE_HTTP_STATUS=$CATALOGUE_STATUS" >&2
+            echo "=== OVA blueprint API container state ===" >&2
+            docker inspect --format '{{json .State}}' aner-blueprint-api >&2 || true
+            echo "=== OVA blueprint API stdout/stderr ===" >&2
+            docker logs --tail=160 aner-blueprint-api >&2 || true
+            echo "=== Laravel log tail (redacted to exception messages) ===" >&2
+            docker exec aner-blueprint-api sh -lc 'for f in $(find storage/logs -maxdepth 1 -type f -name "*.log" 2>/dev/null | sort); do echo "LOG_FILE=$f"; tail -n 120 "$f" | sed -E "s/(password|secret|token|key)([^[:alnum:]_]*)([^ ,;]+)/\\1\\2[REDACTED]/Ig"; done' >&2 || true
+            echo "=== Blueprint routes ===" >&2
+            docker exec aner-blueprint-api php artisan route:list --path=api/v1/blueprints --except-vendor >&2 || true
+            exit 1
+          fi
           python3 - /tmp/anerp-blueprints.json <<'PY'
           import json,sys
           payload=json.load(open(sys.argv[1],encoding="utf-8"))
