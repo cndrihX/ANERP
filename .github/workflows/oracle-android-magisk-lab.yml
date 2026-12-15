@@ -12,7 +12,7 @@ permissions:
 
 concurrency:
   group: oracle-android-magisk-lab
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   deploy-and-smoke-test:
