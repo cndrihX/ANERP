@@ -1314,3 +1314,29 @@ This is the latest host-preparation record and supersedes earlier statements tha
 - [ ] Configure an independent mounted/off-host encrypted backup destination and verify recovery. Current verified backup is on the Oracle boot volume only.
 
 The runtime-preparation workflow deliberately left application services stopped. It did not run database migrations, create company/admin records, activate a licence, accept legal terms, or change public ingress/TLS. This is a successfully prepared database/cache host, not a first-boot or production-readiness claim.
+
+
+### Secure staging bypass-secret handoff — prepared
+
+The workflow `.github/workflows/oracle-staging-license-profile.yml` now accepts
+one repository Actions secret named `ANERP_LICENSE_PROTECTION_BYPASS_SECRET`.
+It validates the 32-character alphanumeric value, transports it only through
+the pinned SSH session's standard input, creates a protected pre-change
+environment backup and atomically updates root-owned `/opt/anerp/.env`.
+The value is never written to the repository, passed as a remote command-line
+argument, or printed in logs. A run without the secret preserves the existing
+configuration and reports `PENDING_SECURE_PROVISIONING`.
+
+To complete the handoff, generate a Project Protection Bypass for Automation
+secret for the ANERP-WEB Vercel project, add it in
+GitHub → `cndrihX/ANERP` → Settings → Secrets and variables → Actions as
+`ANERP_LICENSE_PROTECTION_BYPASS_SECRET`, then run the
+**Oracle ANERP staging licence profile sync** workflow. Keep Preview SSO
+protection enabled. Do not paste the value into chat, a commit, issue, workflow
+input, or deployment log.
+
+Latest safe verification: workflow run `49454534497` passed the pinned SSH
+handoff, environment permissions and Compose issuer checks. It correctly
+reported the bypass credential as pending because the repository secret has
+not yet been supplied. No application service or database migration was
+started.
