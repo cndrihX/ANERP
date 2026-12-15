@@ -1,0 +1,100 @@
+name: Oracle Android lab host diagnostics
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/oracle-android-lab-diagnostics.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: oracle-android-lab-diagnostics
+  cancel-in-progress: false
+
+jobs:
+  inspect-host:
+    name: Inspect Oracle Rocky Linux Android emulator prerequisites
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate existing ANERP deployment SSH secrets
+        shell: bash
+        env:
+          HOST: ${{ secrets.ANERP_DEPLOY_HOST }}
+          USER: ${{ secrets.ANERP_DEPLOY_USER }}
+          PRIVATE_KEY: ${{ secrets.ANERP_DEPLOY_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.ANERP_DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          [[ -n "$HOST" && -n "$USER" && -n "$PRIVATE_KEY" && -n "$KNOWN_HOSTS" ]] || {
+            echo "One or more existing ANERP_DEPLOY_* secrets are missing." >&2
+            exit 1
+          }
+          [[ "$USER" == "anerp-deploy" ]] || {
+            echo "Unexpected SSH account; refusing remote execution." >&2
+            exit 1
+          }
+          install -m 700 -d "$HOME/.ssh"
+          printf '%s\n' "$PRIVATE_KEY" | tr -d '\r' > "$HOME/.ssh/anerp_deploy_key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/anerp_deploy_key" "$HOME/.ssh/known_hosts"
+          ssh-keygen -y -f "$HOME/.ssh/anerp_deploy_key" >/dev/null
+          ssh-keygen -F "$HOST" -f "$HOME/.ssh/known_hosts" >/dev/null
+          echo "Existing deployment SSH identity and pinned host key validated."
+
+      - name: Read-only Rocky Linux host inspection
+        shell: bash
+        env:
+          HOST: ${{ secrets.ANERP_DEPLOY_HOST }}
+          USER: ${{ secrets.ANERP_DEPLOY_USER }}
+        run: |
+          set -euo pipefail
+          trap 'rm -f "$HOME/.ssh/anerp_deploy_key"' EXIT
+          ssh -i "$HOME/.ssh/anerp_deploy_key" -p 22 \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=20 \
+            "$USER@$HOST" "bash -s" <<'REMOTE'
+          set -u
+          echo "=== OS ==="
+          sed -n '1,8p' /etc/os-release 2>/dev/null || true
+          echo "=== IDENTITY ==="
+          id
+          echo "=== CPU ==="
+          uname -m
+          nproc
+          lscpu 2>/dev/null | grep -E '^(Architecture|CPU\(s\)|Vendor ID|Model name|Virtualization|Hypervisor vendor):' || true
+          echo "=== NESTED VIRTUALIZATION FLAGS ==="
+          grep -m1 -oE '(vmx|svm)' /proc/cpuinfo 2>/dev/null || true
+          echo "=== KVM DEVICE ==="
+          if [[ -e /dev/kvm ]]; then
+            stat -c 'device=%n mode=%A owner=%U:%G' /dev/kvm
+            [[ -r /dev/kvm && -w /dev/kvm ]] && echo "KVM_ACCESS=READ_WRITE" || echo "KVM_ACCESS=DENIED"
+          else
+            echo "KVM_ACCESS=NO_DEVICE"
+          fi
+          echo "=== GROUPS ==="
+          id -nG
+          echo "=== MEMORY ==="
+          free -h 2>/dev/null || true
+          echo "=== STORAGE ==="
+          df -h "$HOME" / 2>/dev/null || true
+          echo "=== AVAILABLE VIRTUALIZATION / CONTAINER TOOLS ==="
+          for bin in qemu-system-x86_64 qemu-kvm virsh emulator adb sdkmanager docker podman; do
+            command -v "$bin" 2>/dev/null || true
+          done
+          echo "=== NON-INTERACTIVE SUDO POLICY (READ ONLY) ==="
+          sudo -n -l 2>&1 | head -20 || true
+          echo "=== SELINUX ==="
+          command -v getenforce >/dev/null 2>&1 && getenforce || true
+          echo "=== OUTBOUND DOWNLOAD CHECK ==="
+          if command -v curl >/dev/null 2>&1 && curl -fsSI --max-time 12 https://dl.google.com/android/repository/repository2-1.xml >/dev/null; then
+            echo "GOOGLE_ANDROID_REPOSITORY=REACHABLE"
+          else
+            echo "GOOGLE_ANDROID_REPOSITORY=UNREACHABLE"
+          fi
+          REMOTE
+          echo "Read-only host inspection completed."
