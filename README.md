@@ -1294,3 +1294,23 @@ The manual [Oracle post-hardening verification workflow](.github/workflows/oracl
 The Oracle post-hardening verification workflow also inventories IPv4/IPv6 TCP and UDP listeners using `ss` plus `/proc/net` fallback. Its documentation includes the manual [OCI ingress acceptance checklist](docs/ORACLE_POST_HARDENING_VERIFICATION.md#oci-cloud-ingress--manual-console-evidence-required); cloud rules are not claimed verified until reviewed in the OCI Console.
 
 The manual [Oracle listener exposure audit](.github/workflows/oracle-listener-exposure-audit.yml) records interface addresses, default routes and exact IPv4/IPv6 TCP/UDP bind addresses from `ss` and `/proc/net` without changing host state. Compare its result with every attached OCI Network Security Group and subnet Security List using the [listener and OCI ingress acceptance checklist](docs/ORACLE_POST_HARDENING_VERIFICATION.md#oci-cloud-ingress-comparison).
+
+
+## Oracle staging runtime verification — 15 December 2026
+
+This is the latest host-preparation record and supersedes earlier statements that the replacement Oracle runtime was still awaiting preparation.
+
+- [x] Exact source commit `7de549f5db1c93d45be26a3b2371772a1a8f675d` passed Phase 2 SQLite tests, PostgreSQL RLS/tenant-isolation tests, secret scanning, PHP dependency audit, container vulnerability scanning and both deployment build checks.
+- [x] GitHub Actions Oracle runtime-preparation run `49452718556` completed successfully. Immutable release `7de549f5db1c` was installed.
+- [x] Oracle PostgreSQL 17 authenticated health check and Redis health check passed.
+- [x] SELinux remained Enforcing; persistent container mounts were labelled.
+- [x] PostgreSQL backup checksum verification and isolated restore smoke test passed. The initial database dump was 826 bytes because no ANERP schema/customer data has been provisioned yet.
+- [x] Daily local PostgreSQL backup timer enabled; both `anerp-app` and `anerp-web` images built.
+- [x] Protected `/opt/anerp/.env` verified as `root:root`, mode `0600`; staging issuer URL, key ID and public-key path verified in effective Compose configuration.
+- [ ] Securely provision the Vercel Preview automation-bypass credential to the protected Oracle environment. It is currently absent; do not store it in Git or print it in workflow logs.
+- [ ] Platform Super Admin must issue a real subscription licence for the existing active staging company and transfer the one-time activation key securely.
+- [ ] The authorised company representative/installer must accept the currently published EULA, Service Terms and Privacy Policy during first activation. Do not fabricate acceptance.
+- [ ] After those gates pass, run the production migrations and perform the first application/web boot and smoke tests.
+- [ ] Configure an independent mounted/off-host encrypted backup destination and verify recovery. Current verified backup is on the Oracle boot volume only.
+
+The runtime-preparation workflow deliberately left application services stopped. It did not run database migrations, create company/admin records, activate a licence, accept legal terms, or change public ingress/TLS. This is a successfully prepared database/cache host, not a first-boot or production-readiness claim.
