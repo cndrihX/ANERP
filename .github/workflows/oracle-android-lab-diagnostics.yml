@@ -1,4 +1,5 @@
 name: Oracle Android lab host diagnostics
+# Read-only poll of emulator, ADB, QEMU and Magisk runtime state.
 
 on:
   push:
