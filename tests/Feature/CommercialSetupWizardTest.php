@@ -17,7 +17,7 @@ final class CommercialSetupWizardTest extends TestCase
     use RefreshDatabase;
 
     private $privateKey;
-    private string $publicKeyPath;
+    private string $publicKeyPath;\n    private int $validationStatus = 200;
 
     protected function setUp(): void
     {
@@ -31,12 +31,67 @@ final class CommercialSetupWizardTest extends TestCase
         $this->publicKeyPath = $directory . '/commercial-setup-test-public.pem';
         File::put($this->publicKeyPath, $details['key']);
         Config::set('anerp.license_public_key_path', $this->publicKeyPath);
+        Config::set('anerp.license_url', 'https://licensing.example.test');
+        Config::set('anerp.license_key_id', 'anerp-license-v1');
+        Config::set('anerp.offline_grace_hours', 72);
+        Config::set('anerp.validation_interval_seconds', 21600);
+
+        Http::fake(function (Request $request) {
+            $payload = $request->data();
+            if (str_ends_with($request->url(), '/api/licensing/claim-commercial')) {
+                $claims = [
+                    'iss' => rtrim((string) config('anerp.license_url'), '/'),
+                    'aud' => 'anerp-ova',
+                    'sub' => (string) $payload['licenseId'],
+                    'companyId' => (string) $payload['companyId'],
+                    'companyName' => 'Sample PNG Company',
+                    'installationId' => (string) $payload['installationId'],
+                    'fingerprintDigest' => hash('sha256', (string) $payload['fingerprint']),
+                    'iat' => time(),
+                    'exp' => time() + (365 * 86400),
+                    'licenseExpiresAt' => now()->addYear()->toIso8601String(),
+                    'planCode' => 'ova_annual',
+                    'planName' => 'Commercial OVA Licence',
+                    'entitlements' => ['maxUsers' => 10, 'maxBranches' => 1, 'maxWarehouses' => 1, 'enabledModules' => ['sales']],
+                ];
+                return Http::response([
+                    'entitlementToken' => $this->signedEntitlementToken($claims),
+                    'activationSecret' => (string) $payload['activationSecret'],
+                    'controlPolicy' => ['updateCheckIntervalHours' => 6],
+                ], 200);
+            }
+
+            if (str_ends_with($request->url(), '/api/licensing/validate')) {
+                if ($this->validationStatus !== 200) {
+                    return Http::response(['status' => 'locked', 'error' => 'This company subscription has been suspended or revoked.'], $this->validationStatus);
+                }
+                $claims = [
+                    'iss' => rtrim((string) config('anerp.license_url'), '/'),
+                    'aud' => 'anerp-ova',
+                    'sub' => (string) $payload['licenseId'],
+                    'companyId' => '00000000-0000-4000-8000-000000000010',
+                    'companyName' => 'Sample PNG Company',
+                    'installationId' => (string) $payload['installationId'],
+                    'fingerprintDigest' => hash('sha256', (string) $payload['fingerprint']),
+                    'iat' => time(),
+                    'exp' => time() + (365 * 86400),
+                    'licenseExpiresAt' => now()->addYear()->toIso8601String(),
+                ];
+                return Http::response([
+                    'entitlementToken' => $this->signedEntitlementToken($claims),
+                    'controlPolicy' => ['updateCheckIntervalHours' => 6],
+                ], 200);
+            }
+
+            return Http::response(['error' => 'Not found'], 404);
+        });
+        Http::preventStrayRequests();
     }
 
     protected function tearDown(): void
     {
         File::delete($this->publicKeyPath);
-        File::delete(storage_path('app/private/anerp-commercial-artifacts.json.enc'));
+        File::delete(storage_path('app/private/anerp-commercial-artifacts.json.enc'));\n        File::delete(storage_path('app/private/anerp-license.json.enc'));
         parent::tearDown();
     }
 
@@ -79,6 +134,44 @@ final class CommercialSetupWizardTest extends TestCase
         self::assertTrue($status['active']);
         self::assertTrue($status['commercialArtifact']);
         self::assertSame($pair['license']['payload']['companyId'], $status['claims']['companyId']);
+        self::assertTrue($status['commercialArtifact']);
+        Http::assertSent(fn (Request $request): bool =>
+            str_ends_with($request->url(), '/api/licensing/claim-commercial')
+            && $request->data()['licenseArtifactSignature'] === $pair['license']['signature']
+            && $request->data()['manifestSignature'] === $pair['manifest']['signature']
+            && $request->data()['acceptedBy'] === 'Sample Authorised Representative'
+            && $request->data()['acceptedDocuments'] === [
+                'ova-eula:2026-12-15',
+                'service-terms:2026-12-15',
+                'privacy-policy:2026-12-09',
+            ]
+        );
+    }
+
+    public function test_setup_requires_current_legal_acceptances_before_creating_a_company(): void
+    {
+        $pair = $this->signedPair();
+        $data = $this->formData($pair);
+        unset($data['accepted_documents']);
+
+        $response = $this->post('/setup', $data);
+
+        $response->assertSessionHasErrors('accepted_documents');
+        self::assertSame(0, Company::query()->count());
+        Http::assertNothingSent();
+    }
+
+    public function test_a_central_revocation_locks_a_registered_commercial_ova(): void
+    {
+        $pair = $this->signedPair();
+        $response = $this->post('/setup', $this->formData($pair));
+        $response->assertRedirect(route('installation.setup', ['completed' => 1]));
+
+        $this->validationStatus = 403;
+        $status = app(LicenseClient::class)->forceValidate();
+
+        self::assertFalse($status['active']);
+        self::assertStringContainsString('suspended or revoked', strtolower((string) ($status['reason'] ?? '')));
     }
 
     private function formData(array $pair): array
@@ -90,6 +183,13 @@ final class CommercialSetupWizardTest extends TestCase
             'owner_email' => 'owner@sample.pg',
             'owner_password' => 'Strong-First-Boot-Password-2026',
             'owner_password_confirmation' => 'Strong-First-Boot-Password-2026',
+            'accepted_by' => 'Sample Authorised Representative',
+            'terms_version' => '2026-12-15',
+            'accepted_documents' => [
+                'ova-eula:2026-12-15',
+                'service-terms:2026-12-15',
+                'privacy-policy:2026-12-09',
+            ],
             'irc_swt_confirmed' => '1',
             'superannuation_confirmed' => '1',
             'gst_confirmed' => '1',
@@ -136,6 +236,16 @@ final class CommercialSetupWizardTest extends TestCase
                 ],
             ]),
         ];
+    }
+
+    private function signedEntitlementToken(array $claims): string
+    {
+        $encode = static fn (string $value): string => rtrim(strtr(base64_encode($value), '+/', '-_'), '=');
+        $header = $encode(json_encode(['alg' => 'RS256', 'kid' => 'anerp-license-v1'], JSON_THROW_ON_ERROR));
+        $payload = $encode(json_encode($claims, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+        $input = $header . '.' . $payload;
+        openssl_sign($input, $signature, $this->privateKey, OPENSSL_ALGO_SHA256);
+        return $input . '.' . $encode($signature);
     }
 
     private function signEnvelope(string $kind, array $payload): array
