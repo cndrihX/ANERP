@@ -28,6 +28,7 @@ final class CommercialSetupController extends Controller
                 $termsVersion = (string) ($terms['termsVersion'] ?? '');
                 $termsDocuments = is_array($terms['documents'] ?? null) ? $terms['documents'] : [];
                 $required = ['ova-eula', 'service-terms', 'privacy-policy'];
+                $termsDocuments = array_values(array_filter($termsDocuments, static fn ($document): bool => is_array($document) && in_array($document['code'] ?? '', $required, true)));
                 $found = array_column($termsDocuments, 'code');
                 if ($termsVersion === '' || array_diff($required, $found)) {
                     throw new RuntimeException('The licensing service did not publish all required legal documents.');
@@ -96,7 +97,6 @@ final class CommercialSetupController extends Controller
         }
         app(\App\Services\LicenseEntitlementGuard::class)->assertCapacity($license['entitlements'] ?? [], 'maxUsers', 1);
 
-        $artifactsApplied = false;
         try {
             // Stage the signed blueprint on this OVA and register its installation
             // centrally before creating the live tenant. A retry reuses the same
@@ -113,7 +113,6 @@ final class CommercialSetupController extends Controller
                 (string) $data['terms_version'],
                 array_values($data['accepted_documents']),
             );
-            $artifactsApplied = true;
 
             DB::transaction(function () use ($data, $license, $manifest, $companyName, $centralCompanyId): void {
                 if (Company::query()->where('is_sandbox', false)->exists()) {
