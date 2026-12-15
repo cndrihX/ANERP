@@ -25,6 +25,7 @@ final class SignedCommercialArtifactVerifierTest extends TestCase
         $this->publicKeyPath = $directory . '/commercial-artifact-test-public.pem';
         File::put($this->publicKeyPath, $details['key']);
         Config::set('anerp.license_public_key_path', $this->publicKeyPath);
+        Config::set('anerp.license_key_id', 'anerp-license-v1');
     }
 
     protected function tearDown(): void
@@ -42,6 +43,10 @@ final class SignedCommercialArtifactVerifierTest extends TestCase
             "env('ANERP_LICENSE_PUBLIC_KEY', base_path('config/anerp-license-public-key.pem'))",
             $configurationSource,
         );
+        self::assertStringContainsString(
+            "env('ANERP_LICENSE_KEY_ID', 'anerp-license-v1')",
+            $configurationSource,
+        );
     }
 
     public function test_two_signed_artifacts_are_verified_as_one_png_company_entitlement(): void
@@ -50,6 +55,31 @@ final class SignedCommercialArtifactVerifierTest extends TestCase
         $verified = app(SignedCommercialArtifactVerifier::class)->verifyPair($pair['license'], $pair['manifest']);
         self::assertSame($pair['license']['payload']['companyId'], $verified['license']['companyId']);
         self::assertSame($pair['manifest']['payload']['blueprint']['blueprint_code'], $verified['manifest']['blueprint']['blueprint_code']);
+    }
+
+
+    public function test_configured_staging_key_id_is_accepted_for_the_isolated_staging_public_key(): void
+    {
+        Config::set('anerp.license_key_id', 'anerp-license-staging-v1');
+        $pair = $this->validPair();
+
+        $verified = app(SignedCommercialArtifactVerifier::class)->verifyPair($pair['license'], $pair['manifest']);
+
+        self::assertSame('anerp-license-staging-v1', $pair['license']['keyId']);
+        self::assertSame($pair['license']['payload']['companyId'], $verified['license']['companyId']);
+    }
+
+    public function test_artifact_with_the_other_environment_key_id_is_rejected(): void
+    {
+        $pair = $this->validPair();
+        $stagingEnvelope = $this->signEnvelope(
+            'license',
+            $pair['license']['payload'],
+            'anerp-license-staging-v1',
+        );
+
+        $this->expectException(RuntimeException::class);
+        app(SignedCommercialArtifactVerifier::class)->verifyEnvelope($stagingEnvelope, 'license');
     }
 
     public function test_empty_json_objects_are_canonicalized_as_objects_before_payload_normalization(): void
@@ -142,9 +172,9 @@ final class SignedCommercialArtifactVerifierTest extends TestCase
         ];
     }
 
-    private function signEnvelope(string $kind, array $payload): array
+    private function signEnvelope(string $kind, array $payload, ?string $keyId = null): array
     {
-        $envelope = ['format' => 'anerp-signed-artifact', 'schemaVersion' => '1.0', 'kind' => $kind, 'algorithm' => 'RS256', 'keyId' => 'anerp-license-v1', 'payload' => $payload];
+        $envelope = ['format' => 'anerp-signed-artifact', 'schemaVersion' => '1.0', 'kind' => $kind, 'algorithm' => 'RS256', 'keyId' => $keyId ?? (string) config('anerp.license_key_id', 'anerp-license-v1'), 'payload' => $payload];
         openssl_sign($this->canonicalJson($envelope), $signature, $this->privateKey, OPENSSL_ALGO_SHA256);
         return $envelope + ['signature' => base64_encode($signature)];
     }

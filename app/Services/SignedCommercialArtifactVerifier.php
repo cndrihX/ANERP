@@ -72,11 +72,16 @@ final class SignedCommercialArtifactVerifier
 
     public function verifyEnvelope(array $envelope, string $expectedKind): array
     {
+        $expectedKeyId = (string) config('anerp.license_key_id', 'anerp-license-v1');
+        if (!in_array($expectedKeyId, ['anerp-license-v1', 'anerp-license-staging-v1'], true)) {
+            throw new RuntimeException('The configured ANERP commercial artifact key ID is unsupported.');
+        }
+
         if (($envelope['format'] ?? null) !== 'anerp-signed-artifact'
             || ($envelope['schemaVersion'] ?? null) !== '1.0'
             || ($envelope['kind'] ?? null) !== $expectedKind
             || ($envelope['algorithm'] ?? null) !== 'RS256'
-            || ($envelope['keyId'] ?? null) !== 'anerp-license-v1'
+            || ($envelope['keyId'] ?? null) !== $expectedKeyId
             || (!is_array($envelope['payload'] ?? null) && !(($envelope['payload'] ?? null) instanceof stdClass))
             || !is_string($envelope['signature'] ?? null)) {
             throw new RuntimeException("The {$expectedKind} artifact envelope is invalid or unsupported.");
