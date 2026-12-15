@@ -109,9 +109,24 @@ jobs:
           find "$HOME/.android/avd" -maxdepth 2 -mindepth 1 -printf '%p\n' 2>/dev/null | head -80 || true
           echo "--- Android processes ---"
           ps -eo pid,etime,comm,args | grep -E '[e]mulator|[a]vdmanager|[s]dkmanager|[a]ndroid sdk|[a]vdroot|[j]ava' | head -40 || true
+          echo "--- AVD inventory ---"
+          if [[ -x "$SDK/cmdline-tools/latest/bin/avdmanager" ]]; then
+            "$SDK/cmdline-tools/latest/bin/avdmanager" list avd 2>&1 | head -80 || true
+          fi
+          echo "--- ADB emulator status ---"
+          if [[ -x "$SDK/platform-tools/adb" ]]; then
+            "$SDK/platform-tools/adb" devices -l 2>&1 || true
+            "$SDK/platform-tools/adb" -s emulator-5554 shell getprop sys.boot_completed 2>&1 || true
+            "$SDK/platform-tools/adb" -s emulator-5554 shell getprop ro.build.version.release 2>&1 || true
+            "$SDK/platform-tools/adb" -s emulator-5554 shell su -c id 2>&1 || true
+          fi
+          echo "--- avdroot verification (read only) ---"
+          if [[ -x "$HOME/.local/bin/avdroot" ]]; then
+            "$HOME/.local/bin/avdroot" verify Oreshnik_API_36_Magisk 2>&1 || true
+          fi
           echo "--- lab report tail ---"
           if [[ -s "$LAB/reports/Oreshnik-Android-Magisk-report.txt" ]]; then
-            tail -60 "$LAB/reports/Oreshnik-Android-Magisk-report.txt"
+            tail -80 "$LAB/reports/Oreshnik-Android-Magisk-report.txt"
           fi
           REMOTE
           echo "Read-only host inspection completed."
