@@ -436,6 +436,87 @@ jobs:
           echo "AVD_GPU_MODE=software; VULKAN=disabled"
           echo "AVD_CPU_CORES=2"
 
+          echo "=== CLEAN UP ONLY STALE PROCESSES FOR THIS ORESHNIK AVD ==="
+          STALE_PIDS="$(python3 - "$ANDROID_HOME" "$AVD_NAME" <<'PY'
+          import os, sys
+          sdk, avd = sys.argv[1:]
+          uid = os.getuid()
+          matches = []
+          for name in os.listdir("/proc"):
+              if not name.isdigit():
+                  continue
+              pid = int(name)
+              try:
+                  if os.stat(f"/proc/{pid}").st_uid != uid:
+                      continue
+                  raw = open(f"/proc/{pid}/cmdline", "rb").read()
+                  argv = [part.decode("utf-8", "replace") for part in raw.split(b"\0") if part]
+                  if not argv or "-avd" not in argv:
+                      continue
+                  idx = argv.index("-avd")
+                  if idx + 1 >= len(argv) or argv[idx + 1] != avd:
+                      continue
+                  executable = os.path.basename(argv[0])
+                  if executable == "emulator" or executable.startswith("qemu-system-x86_64"):
+                      matches.append(pid)
+              except (FileNotFoundError, ProcessLookupError, PermissionError, IndexError):
+                  continue
+          print(" ".join(map(str, sorted(matches))))
+          PY
+          )"
+          if [[ -n "$STALE_PIDS" ]]; then
+            echo "Stopping stale process(es) for $AVD_NAME: $STALE_PIDS"
+            read -r -a STALE_PID_ARRAY <<< "$STALE_PIDS"
+            for stale_pid in "${STALE_PID_ARRAY[@]}"; do
+              kill -TERM "$stale_pid" 2>/dev/null || true
+            done
+            sleep 8
+            for stale_pid in "${STALE_PID_ARRAY[@]}"; do
+              if kill -0 "$stale_pid" 2>/dev/null; then
+                kill -KILL "$stale_pid" 2>/dev/null || true
+              fi
+            done
+            sleep 2
+          else
+            echo "No stale process found for $AVD_NAME."
+          fi
+          REMAINING_PIDS="$(python3 - "$ANDROID_HOME" "$AVD_NAME" <<'PY'
+          import os, sys
+          sdk, avd = sys.argv[1:]
+          uid = os.getuid()
+          matches = []
+          for name in os.listdir("/proc"):
+              if not name.isdigit():
+                  continue
+              pid = int(name)
+              try:
+                  if os.stat(f"/proc/{pid}").st_uid != uid:
+                      continue
+                  raw = open(f"/proc/{pid}/cmdline", "rb").read()
+                  argv = [part.decode("utf-8", "replace") for part in raw.split(b"\0") if part]
+                  if not argv or "-avd" not in argv:
+                      continue
+                  idx = argv.index("-avd")
+                  if idx + 1 < len(argv) and argv[idx + 1] == avd:
+                      executable = os.path.basename(argv[0])
+                      if executable == "emulator" or executable.startswith("qemu-system-x86_64"):
+                          matches.append(pid)
+              except (FileNotFoundError, ProcessLookupError, PermissionError, IndexError):
+                  continue
+          print(" ".join(map(str, sorted(matches))))
+          PY
+          )"
+          [[ -z "$REMAINING_PIDS" ]] || {
+            echo "FAIL: emulator process for $AVD_NAME is still running: $REMAINING_PIDS"
+            exit 34
+          }
+          echo "Removing stale lock files only inside $AVD_DIR."
+          find "$AVD_DIR" -mindepth 1 -maxdepth 2 \
+            \( -type d -o -type f \) -name '*.lock' -print -exec rm -rf {} +
+          "$ANDROID_HOME/platform-tools/adb" kill-server >/dev/null 2>&1 || true
+          "$ANDROID_HOME/platform-tools/adb" start-server
+          echo "ORESHNIK_AVD_STALE_LOCK_CLEANUP=PASS"
+
           echo "=== START EMULATOR ==="
           ADB="$ANDROID_HOME/platform-tools/adb"
           EMULATOR="$ANDROID_HOME/emulator/emulator"
