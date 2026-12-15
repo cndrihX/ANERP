@@ -48,29 +48,34 @@ remain stopped.
 
 The root-owned `/opt/anerp/.env` is verified as mode `0600`, and its staging
 issuer URL/key-ID/public-key settings are active in Compose. The automation
-bypass secret has **not** been provisioned. The next step is to transfer that
-credential through a secure secret-management path; do not place it in source
-control or workflow logs. A real staging company licence and authorised legal
-acceptance are also required before first activation.
+bypass secret is now provisioned. Oracle sync run `49455640693` reported
+`STAGING_BYPASS_SECRET_STATUS=CONFIGURED`, created a protected pre-change
+backup, and verified the effective Compose issuer configuration. A real
+staging company licence and authorised legal acceptance are still required
+before first activation.
 
 
-## Secure handoff of the Preview automation bypass
+## Secure handoff of the Preview automation bypass — completed
 
-The Oracle sync workflow now supports the repository Actions secret
-`ANERP_LICENSE_PROTECTION_BYPASS_SECRET`. Generate this as a **Project
-Protection Bypass for Automation** secret in the ANERP-WEB Vercel project,
-then add the exact value under GitHub repository Settings → Secrets and
-variables → Actions in `cndrihX/ANERP`.
+The repository Actions secret `ANERP_LICENSE_PROTECTION_BYPASS_SECRET` has
+been saved and transferred to Oracle by the pinned-SSH sync workflow. Run
+`49455640693` completed successfully and verified:
 
-After saving the secret, run the **Oracle ANERP staging licence profile sync**
-workflow. It sends the value only over the existing pinned SSH connection's
-standard input, validates the required 32-character alphanumeric format, backs
-up the current environment file and atomically writes the value to
-`/opt/anerp/.env` while preserving `root:root` mode `0600`. The secret
-is not added to Git, a remote command argument or logs. Keep Vercel Preview
-SSO protection enabled; do not create a public bypass or disable protection.
+- `STAGING_BYPASS_SECRET_STATUS=CONFIGURED`
+- `STAGING_ISSUER_PROFILE=VERIFIED`
+- `COMPOSE_APP_STAGING_ISSUER=VERIFIED`
+- `ENV_FILE_PERMISSIONS=ROOT_600`
+- A protected pre-change environment backup was created.
 
-The latest sync run passed but reported
-`PENDING_SECURE_PROVISIONING`, because the repository secret is not yet
-present. No licence has been issued/activated and no customer terms have been
-accepted by this automation.
+The value is not committed, logged or passed as a remote command-line
+argument. Vercel Preview SSO remains enabled.
+
+**Next verification:** send a read-only request from Oracle to
+`GET /api/licensing/terms` using the protected Preview bypass header. Confirm
+HTTP 200 and all three required published documents. The profile sync itself
+does not make this API request, so end-to-end HTTPS access is not yet marked
+verified.
+
+No licence has been issued or activated, no legal acceptance has been
+recorded, no database migration has run, and the ANERP application services
+remain stopped.
