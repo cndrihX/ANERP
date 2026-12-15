@@ -37,3 +37,18 @@ The OVA checks both the RS256 signature and the configured JWT `kid`. A token si
 ## Status boundary
 
 This branch prepares the signed-token trust boundary and image contents only. It does not prove a real ESXi import/boot, licence activation against a deployed OVA appliance, external IRC/ITAS filing, acquirer EFTPOS certification, provider-delivered mail/SMS, or customer acceptance. Those require a dedicated staging appliance/runtime and external test counterparties.
+
+
+## Oracle staging status — 15 December 2026
+
+The staging OVA runtime is now prepared on Oracle: PostgreSQL 17 and Redis are
+healthy, the initial local database backup passed checksum and isolated-restore
+checks, and app/web images have built. Application services and migrations
+remain stopped.
+
+The root-owned `/opt/anerp/.env` is verified as mode `0600`, and its staging
+issuer URL/key-ID/public-key settings are active in Compose. The automation
+bypass secret has **not** been provisioned. The next step is to transfer that
+credential through a secure secret-management path; do not place it in source
+control or workflow logs. A real staging company licence and authorised legal
+acceptance are also required before first activation.
