@@ -37,7 +37,7 @@ jobs:
               -H "Authorization: Bearer $GH_TOKEN" \
               -H "Accept: application/vnd.github+json" \
               "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/commits/$COMMIT/check-runs?per_page=100")"
-            state="$(python3 - "$required" <<'PY' <<< "$response"
+            state="$(printf '%s' "$response" | python3 -c '
           import json,sys
           data=json.load(sys.stdin)
           required={"Phase 2 SQLite migrations and workflow tests","Reporting and tenant-isolation tests","Secret scanning","Container vulnerability scan","PHP dependency audit","Build deployment image","build"}
@@ -58,8 +58,7 @@ jobs:
                       print(name+": "+str(item.get("conclusion")),file=sys.stderr)
           else:
               print("PASS")
-          PY
-          )"
+          ')"
             echo "EXACT_COMMIT_CHECKS=$state"
             case "$state" in
               PASS) break ;;
@@ -215,8 +214,15 @@ jobs:
         env:
           HOST: ${{ secrets.ORACLE_SSH_HOST }}
           USER: ${{ secrets.ORACLE_SSH_USER }}
+          PRIVATE_KEY: ${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.ORACLE_SSH_KNOWN_HOSTS }}
         run: |
           set -euo pipefail
+          printf '%s\\n' "$PRIVATE_KEY" | tr -d '\\r' > "$HOME/.ssh/oracle_admin_key"
+          printf '%s\\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/oracle_admin_key" "$HOME/.ssh/known_hosts"
+          ssh-keygen -y -f "$HOME/.ssh/oracle_admin_key" >/dev/null
+          ssh-keygen -F "$HOST" -f "$HOME/.ssh/known_hosts" >/dev/null
           ssh -i "$HOME/.ssh/oracle_admin_key" -p 22 \
             -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
             -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \
