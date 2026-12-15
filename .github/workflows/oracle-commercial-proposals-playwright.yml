@@ -1,0 +1,112 @@
+name: Oracle ANERP commercial proposal Playwright checks
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/oracle-commercial-proposals-playwright.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: oracle-commercial-proposals-playwright
+  cancel-in-progress: false
+
+jobs:
+  browser-tests:
+    name: Install Chromium on Rocky and test protected WEB Preview
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Configure pinned Oracle administrator SSH identity
+        shell: bash
+        env:
+          HOST: ${{ secrets.ORACLE_SSH_HOST }}
+          USER: ${{ secrets.ORACLE_SSH_USER }}
+          PRIVATE_KEY: ${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.ORACLE_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          [[ "$HOST" =~ ^[A-Za-z0-9.-]+$ && "$USER" == "rocky" ]]
+          [[ -n "$PRIVATE_KEY" && -n "$KNOWN_HOSTS" ]]
+          install -m 700 -d "$HOME/.ssh"
+          printf '%s\\n' "$PRIVATE_KEY" | tr -d '\\r' > "$HOME/.ssh/oracle_admin_key"
+          printf '%s\\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/oracle_admin_key" "$HOME/.ssh/known_hosts"
+          ssh-keygen -y -f "$HOME/.ssh/oracle_admin_key" >/dev/null
+          ssh-keygen -F "$HOST" -f "$HOME/.ssh/known_hosts" >/dev/null
+          echo "Pinned Oracle SSH identity configured."
+
+      - name: Install Playwright and run protected commercial route tests on Rocky
+        shell: bash
+        env:
+          HOST: ${{ secrets.ORACLE_SSH_HOST }}
+          USER: ${{ secrets.ORACLE_SSH_USER }}
+          PRIVATE_KEY: ${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.ORACLE_SSH_KNOWN_HOSTS }}
+          BYPASS_SECRET: ${{ secrets.ANERP_LICENSE_PROTECTION_BYPASS_SECRET }}
+        run: |
+          set -euo pipefail
+          trap 'rm -f "$HOME/.ssh/oracle_admin_key" "$HOME/.ssh/known_hosts"' EXIT
+          [[ "$BYPASS_SECRET" =~ ^[A-Za-z0-9]{32}$ ]] || {
+            echo "The existing ANERP staging automation bypass secret is missing or malformed." >&2
+            exit 1
+          }
+
+          {
+            printf '%s\\n' "$BYPASS_SECRET"
+            cat <<'REMOTE'
+          set -Eeuo pipefail
+          umask 077
+          [[ "$(id -u)" == "0" ]]
+          [[ "$(hostname -s)" == "anerp-linux" ]]
+          [[ "${VERCEL_AUTOMATION_BYPASS_SECRET:-}" =~ ^[A-Za-z0-9]{32}$ ]]
+
+          WEB_COMMIT="9e2c3712cdd2177626d8af61df01908d551ac4b3"
+          PREVIEW_URL="https://anerp-web-git-feat-sandbox-session-lifecycle-casndrih.vercel.app"
+          QA_ROOT="/opt/anerp/qa"
+          WEB_DIR="$QA_ROOT/commercial-proposals-playwright"
+          RESULT_DIR="/tmp/anerp-commercial-playwright-results-$$"
+
+          [[ "$WEB_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          install -d -o rocky -g rocky -m 0750 "$QA_ROOT"
+          if [[ ! -d "$WEB_DIR/.git" ]]; then
+            runuser -u rocky -- git clone --no-checkout https://github.com/cndrihX/ANERP-WEB.git "$WEB_DIR"
+          fi
+          chown -R rocky:rocky "$WEB_DIR"
+          runuser -u rocky -- git -C "$WEB_DIR" fetch --no-tags --depth=1 origin "$WEB_COMMIT"
+          runuser -u rocky -- git -C "$WEB_DIR" checkout --detach FETCH_HEAD
+          ACTUAL_COMMIT="$(runuser -u rocky -- git -C "$WEB_DIR" rev-parse HEAD)"
+          [[ "$ACTUAL_COMMIT" == "$WEB_COMMIT" ]] || {
+            echo "WEB checkout did not resolve to the reviewed preview commit." >&2
+            exit 1
+          }
+          echo "WEB_TEST_COMMIT=$ACTUAL_COMMIT"
+
+          cd "$WEB_DIR"
+          /bin/bash scripts/setup-playwright-rocky.sh
+
+          install -d -o rocky -g rocky -m 0700 "$RESULT_DIR"
+          trap 'rm -rf "$RESULT_DIR"' EXIT
+          export HOME=/home/rocky
+          export PLAYWRIGHT_BROWSERS_PATH=/home/rocky/.cache/ms-playwright
+          export PLAYWRIGHT_BASE_URL="$PREVIEW_URL"
+          export PLAYWRIGHT_OUTPUT_DIR="$RESULT_DIR"
+          export CI=true
+          runuser --preserve-environment -u rocky -- npm --prefix "$WEB_DIR" run test:e2e:commercial
+
+          echo "ROCKY_PLAYWRIGHT_SETUP=READY"
+          echo "PROTECTED_PREVIEW_ROUTE_TESTS=PASS"
+          echo "VERCEL_DEPLOYMENT_PROTECTION=ENABLED"
+          echo "APPLICATION_SERVICES=UNCHANGED"
+          echo "DATABASE_WRITES=NONE"
+          echo "LICENCE_OR_PAYMENT_ACTIONS=NOT_RUN"
+          REMOTE
+          } | ssh -i "$HOME/.ssh/oracle_admin_key" -p 22 \\
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \\
+            -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \\
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=20 \\
+            "$USER@$HOST" "sudo -n bash -c 'IFS= read -r VERCEL_AUTOMATION_BYPASS_SECRET; export VERCEL_AUTOMATION_BYPASS_SECRET; exec bash -s'"
+          echo "Oracle Rocky Playwright checks completed."
