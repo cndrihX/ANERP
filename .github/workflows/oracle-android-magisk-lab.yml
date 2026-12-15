@@ -420,7 +420,7 @@ jobs:
             "hw.cpu.ncore=2" \
             "vm.heapSize=512" \
             "hw.gpu.enabled=yes" \
-            "hw.gpu.mode=host" \
+            "hw.gpu.mode=software" \
             "disk.dataPartition.size=8G" \
             "PlayStore.enabled=false" \
             "fastboot.forceColdBoot=yes"; do
@@ -433,6 +433,7 @@ jobs:
           done
           echo "AVD_NAME=$AVD_NAME"
           echo "AVD_RAM_MIB=3072"
+          echo "AVD_GPU_MODE=software; VULKAN=disabled"
           echo "AVD_CPU_CORES=2"
 
           echo "=== START EMULATOR ==="
@@ -444,7 +445,7 @@ jobs:
             sleep 5
           fi
           nohup "$EMULATOR" -avd "$AVD_NAME" -no-window -no-audio -no-boot-anim \
-            -gpu host -feature -Vulkan -accel on -memory 3072 -cores 2 -no-snapshot \
+            -gpu software -feature -Vulkan -accel on -memory 3072 -cores 2 -no-snapshot \
             > "$EMULATOR_LOG" 2>&1 </dev/null &
           EMULATOR_PID="$!"
           echo "$EMULATOR_PID" > "$LAB_ROOT/emulator.pid"
