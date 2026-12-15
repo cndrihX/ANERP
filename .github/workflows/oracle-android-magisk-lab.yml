@@ -124,7 +124,10 @@ jobs:
           with zipfile.ZipFile(sys.argv[1]) as archive:
               archive.extractall(sys.argv[2])
           PY
-            test -x "$LAB_ROOT/cmdline-tools-unpack/cmdline-tools/bin/sdkmanager"
+            test -f "$LAB_ROOT/cmdline-tools-unpack/cmdline-tools/bin/sdkmanager"
+            # Python's zipfile extraction does not reliably preserve Unix executable
+            # mode bits; restore them before running the Android SDK shell tools.
+            chmod 755 "$LAB_ROOT/cmdline-tools-unpack/cmdline-tools/bin/"*
             rm -rf "$ANDROID_HOME/cmdline-tools/latest"
             mv "$LAB_ROOT/cmdline-tools-unpack/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
             rm -rf "$LAB_ROOT/cmdline-tools-unpack" "$LAB_ROOT/commandlinetools-linux.zip"
