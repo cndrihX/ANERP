@@ -7,6 +7,7 @@ use App\Models\Company;
 use App\Models\User;
 use App\Services\OrganizationArchitectureService;
 use App\Services\SignedCommercialArtifactVerifier;
+use App\Services\LicenseClient;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
