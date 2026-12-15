@@ -7,9 +7,11 @@ use App\Models\User;
 use App\Services\LicenseClient;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 final class CommercialSetupWizardTest extends TestCase
@@ -17,7 +19,8 @@ final class CommercialSetupWizardTest extends TestCase
     use RefreshDatabase;
 
     private $privateKey;
-    private string $publicKeyPath;\n    private int $validationStatus = 200;
+    private string $publicKeyPath;
+    private int $validationStatus = 200;
 
     protected function setUp(): void
     {
@@ -91,7 +94,8 @@ final class CommercialSetupWizardTest extends TestCase
     protected function tearDown(): void
     {
         File::delete($this->publicKeyPath);
-        File::delete(storage_path('app/private/anerp-commercial-artifacts.json.enc'));\n        File::delete(storage_path('app/private/anerp-license.json.enc'));
+        File::delete(storage_path('app/private/anerp-commercial-artifacts.json.enc'));
+        File::delete(storage_path('app/private/anerp-license.json.enc'));
         parent::tearDown();
     }
 
