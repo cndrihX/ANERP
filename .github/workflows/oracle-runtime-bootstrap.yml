@@ -301,6 +301,20 @@ jobs:
           print("STAGING_BYPASS_SECRET=" + ("CONFIGURED" if bypass and bypass[0] else "PENDING_SECURE_PROVISIONING"))
           PY
 
+          # The immutable archive intentionally contains no credentials.
+          # Link the protected root-owned .env before Compose reads the project.
+          if [[ -L "$release/.env" ]]; then
+            [[ "$(readlink -f "$release/.env")" == "$env_file" ]] || {
+              echo "Release .env symlink points somewhere unexpected." >&2
+              exit 1
+            }
+          elif [[ -e "$release/.env" ]]; then
+            echo "Release contains an unexpected real .env file." >&2
+            exit 1
+          else
+            ln -s "$env_file" "$release/.env"
+          fi
+
           COMPOSE=(
             docker compose
             --project-name anerp
