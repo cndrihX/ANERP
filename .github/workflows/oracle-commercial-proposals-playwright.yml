@@ -32,8 +32,8 @@ jobs:
           [[ "$HOST" =~ ^[A-Za-z0-9.-]+$ && "$USER" == "rocky" ]]
           [[ -n "$PRIVATE_KEY" && -n "$KNOWN_HOSTS" ]]
           install -m 700 -d "$HOME/.ssh"
-          printf '%s\\n' "$PRIVATE_KEY" | tr -d '\\r' > "$HOME/.ssh/oracle_admin_key"
-          printf '%s\\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          printf '%s\n' "$PRIVATE_KEY" | tr -d '\r' > "$HOME/.ssh/oracle_admin_key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
           chmod 600 "$HOME/.ssh/oracle_admin_key" "$HOME/.ssh/known_hosts"
           ssh-keygen -y -f "$HOME/.ssh/oracle_admin_key" >/dev/null
           ssh-keygen -F "$HOST" -f "$HOME/.ssh/known_hosts" >/dev/null
@@ -56,7 +56,7 @@ jobs:
           }
 
           {
-            printf '%s\\n' "$BYPASS_SECRET"
+            printf '%s\n' "$BYPASS_SECRET"
             cat <<'REMOTE'
           set -Eeuo pipefail
           umask 077
