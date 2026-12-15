@@ -100,10 +100,6 @@ jobs:
           print("OVA_STAGING_ISSUER_PROFILE=VERIFIED")
           PY
 
-          [[ -f "$EXPECTED_PUBLIC_KEY" ]]
-          openssl pkey -pubin -in "$EXPECTED_PUBLIC_KEY" -noout
-          echo "OVA_STAGING_PUBLIC_KEY=READABLE"
-
           COMPOSE=(
             docker compose
             --project-name anerp
@@ -114,6 +110,11 @@ jobs:
           )
           "${COMPOSE[@]}" config --quiet
           echo "OVA_COMPOSE_CONFIGURATION=VALID"
+          # The staging key is copied into the image by deploy/Dockerfile at
+          # /var/www/html/config; it is not a host file under the release tree.
+          # Run a read-only, network-isolated one-shot process to inspect it.
+          "${COMPOSE[@]}" run --rm --no-deps --read-only --network none --entrypoint php app \
+            -r '$key=@file_get_contents("/var/www/html/config/anerp-license-staging-public-key.pem"); if ($key===false || openssl_pkey_get_public($key)===false) { exit(1); } echo "OVA_STAGING_PUBLIC_KEY=READABLE\\n";'
           echo "=== Existing OVA container state (read-only) ==="
           "${COMPOSE[@]}" ps --all || true
 
