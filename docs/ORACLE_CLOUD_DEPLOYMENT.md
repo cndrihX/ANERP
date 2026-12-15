@@ -221,3 +221,18 @@ legal acceptance was recorded, and no public ingress or TLS was opened.
 
 A real ESXi import/boot, off-host encrypted backup recovery, OCI ingress/TLS,
 customer UAT and production cutover remain separate acceptance gates.
+
+
+## Secure Preview issuer credential handoff
+
+The staging profile sync workflow can now provision the Vercel automation
+bypass safely. Store a Project Protection Bypass for Automation value in the
+GitHub repository Actions secret
+`ANERP_LICENSE_PROTECTION_BYPASS_SECRET` (repository:
+`cndrihX/ANERP`), then run the Oracle ANERP staging licence profile sync
+workflow. The workflow streams the value through the pinned SSH standard-input
+channel; on Oracle it validates the format, backs up the existing protected
+environment file and atomically writes the secret with its existing
+`root:root` mode `0600`. It does not expose the value in Git, remote process
+arguments or logs. Preview SSO remains enabled. A successful sync confirms
+only credential provisioning, not licence activation or first boot.
