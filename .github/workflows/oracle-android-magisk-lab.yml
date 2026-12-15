@@ -1,0 +1,359 @@
+name: Oracle Android 17 Magisk lab setup and Oreshnik smoke test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: oracle-android-magisk-lab
+  cancel-in-progress: false
+
+jobs:
+  deploy-and-smoke-test:
+    name: Install rooted Android emulator and test Oreshnik
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Validate existing ANERP deployment SSH identity
+        shell: bash
+        env:
+          HOST: ${{ secrets.ANERP_DEPLOY_HOST }}
+          USER: ${{ secrets.ANERP_DEPLOY_USER }}
+          PRIVATE_KEY: ${{ secrets.ANERP_DEPLOY_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.ANERP_DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          [[ -n "$HOST" && -n "$USER" && -n "$PRIVATE_KEY" && -n "$KNOWN_HOSTS" ]] || {
+            echo "One or more existing ANERP_DEPLOY_* repository secrets are missing." >&2
+            exit 1
+          }
+          [[ "$USER" == "anerp-deploy" ]] || {
+            echo "Unexpected SSH account; refusing remote execution." >&2
+            exit 1
+          }
+          install -m 700 -d "$HOME/.ssh"
+          printf '%s\n' "$PRIVATE_KEY" | tr -d '\r' > "$HOME/.ssh/anerp_deploy_key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/anerp_deploy_key" "$HOME/.ssh/known_hosts"
+          ssh-keygen -y -f "$HOME/.ssh/anerp_deploy_key" >/dev/null
+          ssh-keygen -F "$HOST" -f "$HOME/.ssh/known_hosts" >/dev/null
+          echo "Existing pinned SSH identity validated."
+
+      - name: Install Android SDK, create Magisk-rooted AVD, install Oreshnik and smoke test
+        id: remote
+        shell: bash
+        env:
+          HOST: ${{ secrets.ANERP_DEPLOY_HOST }}
+          USER: ${{ secrets.ANERP_DEPLOY_USER }}
+        run: |
+          set +e
+          ssh -T -i "$HOME/.ssh/anerp_deploy_key" -p 22 \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=20 \
+            "$USER@$HOST" "bash -s" <<'REMOTE'
+          set -Eeuo pipefail
+
+          LAB_ROOT="$HOME/android-lab"
+          REPORT_DIR="$LAB_ROOT/reports"
+          ANDROID_HOME="$HOME/android-sdk"
+          JAVA_HOME="$LAB_ROOT/jdk17"
+          AVD_NAME="Oreshnik_API_37_Magisk"
+          PACKAGE="com.cndrih.oreshnik"
+          mkdir -p "$LAB_ROOT" "$REPORT_DIR" "$HOME/.local/bin" "$HOME/.cache"
+          REPORT="$REPORT_DIR/Oreshnik-Android-Magisk-report.txt"
+          EMULATOR_LOG="$REPORT_DIR/emulator.log"
+          APP_LOG="$REPORT_DIR/app-logcat.txt"
+          UI_XML="$REPORT_DIR/ui.xml"
+          SCREENSHOT="$REPORT_DIR/oreshnik-screen.png"
+          exec > >(tee -a "$REPORT") 2>&1
+
+          echo "=== ORESHNIK ANDROID LAB ==="
+          echo "Started: $(date -Is)"
+          echo "Host: $(hostname)"
+          echo "User: $(id -un)"
+          echo "Install root: $LAB_ROOT"
+          echo "No system-wide packages, firewall rules or ANERP services will be changed."
+
+          [[ "$(uname -m)" == "x86_64" ]] || { echo "FAIL: expected x86_64 host."; exit 10; }
+          [[ -c /dev/kvm && -r /dev/kvm && -w /dev/kvm ]] || {
+            echo "FAIL: /dev/kvm is unavailable or not readable/writable by the deployment user."
+            exit 11
+          }
+          FREE_KB="$(df -Pk "$HOME" | awk 'NR==2 {print $4}')"
+          (( FREE_KB > 12 * 1024 * 1024 )) || {
+            echo "FAIL: less than 12 GiB free under the deployment user's home filesystem."
+            exit 12
+          }
+          for command_name in curl tar python3 sha256sum tee awk grep; do
+            command -v "$command_name" >/dev/null || {
+              echo "FAIL: required host command missing: $command_name"
+              exit 13
+            }
+          done
+
+          echo "=== PREPARE JDK 17 (USER-LOCAL) ==="
+          if [[ ! -x "$JAVA_HOME/bin/java" ]]; then
+            mkdir -p "$JAVA_HOME"
+            curl -fL --retry 4 --retry-all-errors \
+              "https://api.adoptium.net/v3/binary/latest/17/ga/linux/x64/jdk/hotspot/normal/eclipse" \
+              -o "$LAB_ROOT/temurin-jdk17.tar.gz"
+            tar -xzf "$LAB_ROOT/temurin-jdk17.tar.gz" --strip-components=1 -C "$JAVA_HOME"
+            rm -f "$LAB_ROOT/temurin-jdk17.tar.gz"
+          fi
+          export JAVA_HOME
+          export PATH="$JAVA_HOME/bin:$HOME/.local/bin:$PATH"
+          export ANDROID_HOME
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_HOME" "$ANDROID_AVD_HOME" "$ANDROID_HOME/cmdline-tools"
+
+          echo "=== INSTALL ANDROID COMMAND-LINE TOOLS ==="
+          if [[ ! -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]]; then
+            curl -fL --retry 4 --retry-all-errors \
+              "https://dl.google.com/android/repository/commandlinetools-linux_latest.zip" \
+              -o "$LAB_ROOT/commandlinetools-linux.zip"
+            mkdir -p "$LAB_ROOT/cmdline-tools-unpack"
+            python3 - "$LAB_ROOT/commandlinetools-linux.zip" "$LAB_ROOT/cmdline-tools-unpack" <<'PY'
+          import sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as archive:
+              archive.extractall(sys.argv[2])
+          PY
+            test -x "$LAB_ROOT/cmdline-tools-unpack/cmdline-tools/bin/sdkmanager"
+            rm -rf "$ANDROID_HOME/cmdline-tools/latest"
+            mv "$LAB_ROOT/cmdline-tools-unpack/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+            rm -rf "$LAB_ROOT/cmdline-tools-unpack" "$LAB_ROOT/commandlinetools-linux.zip"
+          fi
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --version
+          set +o pipefail
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" --licenses >/dev/null
+          set -o pipefail
+
+          echo "=== SELECT ANDROID IMAGE ==="
+          SDK_LIST="$LAB_ROOT/sdkmanager-packages.txt"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" --list --channel=0 > "$SDK_LIST"
+          API_LEVEL="37"
+          IMAGE_PACKAGE="system-images;android-37;google_apis;x86_64"
+          if ! grep -Fq "$IMAGE_PACKAGE" "$SDK_LIST"; then
+            echo "Android 17 Google APIs x86_64 package is not offered by this SDK channel; falling back to Android 16."
+            API_LEVEL="36"
+            IMAGE_PACKAGE="system-images;android-36;google_apis;x86_64"
+          fi
+          grep -Fq "$IMAGE_PACKAGE" "$SDK_LIST" || {
+            echo "FAIL: neither Android 17 nor Android 16 Google APIs x86_64 image is available."
+            exit 14
+          }
+          echo "ANDROID_API_LEVEL=$API_LEVEL"
+          echo "ANDROID_IMAGE=$IMAGE_PACKAGE"
+
+          echo "=== INSTALL EMULATOR AND SYSTEM IMAGE ==="
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" --install \
+            "platform-tools" "emulator" "$IMAGE_PACKAGE"
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+          if ldd "$ANDROID_HOME/emulator/emulator" 2>/dev/null | grep -q "not found"; then
+            echo "FAIL: Android Emulator host shared-library dependencies are missing."
+            ldd "$ANDROID_HOME/emulator/emulator" 2>&1 | tee "$REPORT_DIR/emulator-ldd.txt"
+            exit 15
+          fi
+
+          echo "=== INSTALL AVDROOT (PINNED RELEASE AND CHECKSUM) ==="
+          AVDROOT_URL="https://github.com/ejfkdev/avdroot/releases/download/v0.1.1/avdroot_linux_amd64"
+          AVDROOT_SHA256="b101fe8ae9e99c82191a3327215b155b49b9ab94ea7bebf4b602ac76a6893627"
+          curl -fL --retry 4 --retry-all-errors "$AVDROOT_URL" -o "$HOME/.local/bin/avdroot"
+          echo "$AVDROOT_SHA256  $HOME/.local/bin/avdroot" | sha256sum -c -
+          chmod 755 "$HOME/.local/bin/avdroot"
+
+          echo "=== DOWNLOAD MAGISK 31.0 ==="
+          MAGISK_JSON="$LAB_ROOT/magisk-release.json"
+          curl -fsSL --retry 4 --retry-all-errors \
+            "https://api.github.com/repos/topjohnwu/Magisk/releases/tags/v31.0" -o "$MAGISK_JSON"
+          MAGISK_INFO="$(python3 - "$MAGISK_JSON" <<'PY'
+          import json, sys
+          release = json.load(open(sys.argv[1], encoding="utf-8"))
+          asset = next((a for a in release.get("assets", []) if a.get("name") == "Magisk-v31.0.apk"), None)
+          if not asset:
+              raise SystemExit("Magisk-v31.0.apk asset missing from the v31.0 release.")
+          digest = asset.get("digest") or ""
+          if not digest.startswith("sha256:"):
+              raise SystemExit("Magisk release did not provide a SHA-256 digest.")
+          print(asset["browser_download_url"])
+          print(digest.split(":", 1)[1])
+          PY
+          )"
+          MAGISK_URL="$(printf '%s\n' "$MAGISK_INFO" | sed -n '1p')"
+          MAGISK_SHA256="$(printf '%s\n' "$MAGISK_INFO" | sed -n '2p')"
+          MAGISK_APK="$LAB_ROOT/Magisk-v31.0.apk"
+          curl -fL --retry 4 --retry-all-errors "$MAGISK_URL" -o "$MAGISK_APK"
+          echo "$MAGISK_SHA256  $MAGISK_APK" | sha256sum -c -
+
+          echo "=== CREATE ANDROID VIRTUAL DEVICE ==="
+          AVD_DIR="$ANDROID_AVD_HOME/$AVD_NAME.avd"
+          if [[ ! -d "$AVD_DIR" ]]; then
+            echo "no" | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
+              --force --name "$AVD_NAME" --package "$IMAGE_PACKAGE" --device "pixel_2"
+          fi
+          CONFIG="$AVD_DIR/config.ini"
+          touch "$CONFIG"
+          for setting in \
+            "hw.ramSize=4096" \
+            "hw.cpu.ncore=2" \
+            "vm.heapSize=512" \
+            "hw.gpu.enabled=yes" \
+            "hw.gpu.mode=swiftshader_indirect" \
+            "disk.dataPartition.size=8G" \
+            "PlayStore.enabled=false" \
+            "fastboot.forceColdBoot=yes"; do
+            key="$(printf '%s' "$setting" | cut -d= -f1)"
+            if grep -q "^$key=" "$CONFIG"; then
+              sed -i "s|^$key=.*|$setting|" "$CONFIG"
+            else
+              printf '%s\n' "$setting" >> "$CONFIG"
+            fi
+          done
+          echo "AVD_NAME=$AVD_NAME"
+          echo "AVD_RAM_MIB=4096"
+          echo "AVD_CPU_CORES=2"
+
+          echo "=== START EMULATOR ==="
+          ADB="$ANDROID_HOME/platform-tools/adb"
+          EMULATOR="$ANDROID_HOME/emulator/emulator"
+          "$ADB" start-server
+          if "$ADB" -s emulator-5554 get-state >/dev/null 2>&1; then
+            "$ADB" -s emulator-5554 emu kill >/dev/null 2>&1 || true
+            sleep 5
+          fi
+          nohup "$EMULATOR" -avd "$AVD_NAME" -no-window -no-audio -no-boot-anim \
+            -gpu swiftshader_indirect -accel on -memory 4096 -cores 2 -no-snapshot \
+            > "$EMULATOR_LOG" 2>&1 </dev/null &
+          echo "$!" > "$LAB_ROOT/emulator.pid"
+          BOOTED="no"
+          for attempt in $(seq 1 180); do
+            if "$ADB" -s emulator-5554 get-state >/dev/null 2>&1; then
+              BOOT_STATUS="$("$ADB" -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
+              if [[ "$BOOT_STATUS" == "1" ]]; then
+                BOOTED="yes"
+                break
+              fi
+            fi
+            sleep 5
+          done
+          [[ "$BOOTED" == "yes" ]] || {
+            echo "FAIL: Android emulator did not finish booting in 15 minutes."
+            tail -120 "$EMULATOR_LOG" || true
+            exit 16
+          }
+          echo "ANDROID_BOOT=PASS"
+          "$ADB" -s emulator-5554 shell getprop ro.build.version.release
+          "$ADB" -s emulator-5554 shell getprop ro.build.version.sdk
+
+          echo "=== PATCH RAMDISK AND VERIFY MAGISK ROOT ==="
+          "$HOME/.local/bin/avdroot" root "$AVD_NAME" --yes --magisk "$MAGISK_APK" --timeout 10m
+          "$HOME/.local/bin/avdroot" verify "$AVD_NAME"
+          ROOT_ID="$("$ADB" -s emulator-5554 shell su -c id 2>&1 | tr -d '\r')"
+          echo "ROOT_ID=$ROOT_ID"
+          printf '%s' "$ROOT_ID" | grep -q "uid=0(root)" || {
+            echo "FAIL: Magisk su did not return uid=0."
+            exit 17
+          }
+          MAGISK_VERSION="$("$ADB" -s emulator-5554 shell su -c 'magisk -v' 2>&1 | tr -d '\r' || true)"
+          echo "MAGISK_VERSION=$MAGISK_VERSION"
+          echo "MAGISK_ROOT=PASS"
+
+          echo "=== FETCH AND VERIFY CURRENT ORESHNIK DEBUG APK ==="
+          ORESHNIK_RELEASE_JSON="$LAB_ROOT/oreshnik-latest-release.json"
+          curl -fsSL --retry 4 --retry-all-errors \
+            "https://api.github.com/repos/cndrihN/Oreshnik/releases/latest" -o "$ORESHNIK_RELEASE_JSON"
+          APK_INFO="$(python3 - "$ORESHNIK_RELEASE_JSON" <<'PY'
+          import json, sys
+          release = json.load(open(sys.argv[1], encoding="utf-8"))
+          asset = next((a for a in release.get("assets", []) if a.get("name") == "Oreshnik-debug.apk"), None)
+          if not asset:
+              raise SystemExit("Oreshnik-debug.apk asset missing from the latest release.")
+          digest = asset.get("digest") or ""
+          if not digest.startswith("sha256:"):
+              raise SystemExit("Oreshnik release did not provide a SHA-256 digest.")
+          print(release.get("tag_name", "unknown"))
+          print(asset["browser_download_url"])
+          print(digest.split(":", 1)[1])
+          PY
+          )"
+          ORESHNIK_TAG="$(printf '%s\n' "$APK_INFO" | sed -n '1p')"
+          ORESHNIK_URL="$(printf '%s\n' "$APK_INFO" | sed -n '2p')"
+          ORESHNIK_SHA256="$(printf '%s\n' "$APK_INFO" | sed -n '3p')"
+          ORESHNIK_APK="$LAB_ROOT/Oreshnik-debug.apk"
+          echo "ORESHNIK_RELEASE=$ORESHNIK_TAG"
+          curl -fL --retry 5 --retry-all-errors -C - "$ORESHNIK_URL" -o "$ORESHNIK_APK"
+          echo "$ORESHNIK_SHA256  $ORESHNIK_APK" | sha256sum -c -
+
+          echo "=== INSTALL AND LAUNCH ORESHNIK ==="
+          "$ADB" -s emulator-5554 install -r "$ORESHNIK_APK"
+          "$ADB" -s emulator-5554 shell pm path "$PACKAGE"
+          "$ADB" -s emulator-5554 shell dumpsys package "$PACKAGE" \
+            | grep -E "versionName=|versionCode=|userId=" | head -10 || true
+          "$ADB" -s emulator-5554 logcat -c
+          "$ADB" -s emulator-5554 shell monkey -p "$PACKAGE" -c android.intent.category.LAUNCHER 1
+          sleep 25
+          APP_PID="$("$ADB" -s emulator-5554 shell pidof "$PACKAGE" 2>/dev/null | tr -d '\r' || true)"
+          echo "ORESHNIK_PID=$APP_PID"
+          [[ -n "$APP_PID" ]] || {
+            echo "FAIL: Oreshnik process did not remain running after launch."
+            "$ADB" -s emulator-5554 logcat -d -v threadtime > "$APP_LOG" || true
+            exit 18
+          }
+
+          echo "=== COLLECT RUNTIME, UI AND CRASH EVIDENCE ==="
+          "$ADB" -s emulator-5554 logcat -d -v threadtime > "$APP_LOG"
+          "$ADB" -s emulator-5554 shell uiautomator dump /sdcard/oreshnik-window.xml >/dev/null 2>&1 || true
+          "$ADB" -s emulator-5554 pull /sdcard/oreshnik-window.xml "$UI_XML" >/dev/null 2>&1 || true
+          "$ADB" -s emulator-5554 shell screencap -p /sdcard/oreshnik-screen.png
+          "$ADB" -s emulator-5554 pull /sdcard/oreshnik-screen.png "$SCREENSHOT" >/dev/null
+          "$ADB" -s emulator-5554 shell dumpsys activity activities \
+            | grep -E "mResumedActivity|topResumedActivity|$PACKAGE" | tail -20 \
+            | tee "$REPORT_DIR/activity-state.txt" || true
+          "$ADB" -s emulator-5554 shell dumpsys package "$PACKAGE" \
+            > "$REPORT_DIR/package-details.txt" || true
+          "$ADB" -s emulator-5554 shell df -h /data | tee "$REPORT_DIR/data-storage.txt"
+
+          if grep -A15 -B5 "FATAL EXCEPTION" "$APP_LOG" | grep -q "$PACKAGE"; then
+            echo "ORESHNIK_LAUNCH=FAIL (app-specific fatal exception found)"
+            grep -A20 -B5 "FATAL EXCEPTION" "$APP_LOG" | tail -100
+            exit 19
+          fi
+          echo "ORESHNIK_INSTALL=PASS"
+          echo "ORESHNIK_LAUNCH=PASS"
+          echo "ORESHNIK_PROCESS=RUNNING"
+          echo "ANDROID_ROOT_CHECK=PASS"
+          echo "Finished: $(date -Is)"
+          echo "REPORT_PATH=$REPORT"
+          echo "SCREENSHOT_PATH=$SCREENSHOT"
+          REMOTE
+          remote_status=$?
+
+          mkdir -p "$RUNNER_TEMP/android-lab"
+          for file in \
+            Oreshnik-Android-Magisk-report.txt \
+            emulator.log app-logcat.txt ui.xml oreshnik-screen.png \
+            activity-state.txt package-details.txt data-storage.txt emulator-ldd.txt; do
+            scp -i "$HOME/.ssh/anerp_deploy_key" -P 22 \
+              -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+              -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \
+              -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=20 \
+              "$USER@$HOST:android-lab/reports/$file" "$RUNNER_TEMP/android-lab/$file" \
+              >/dev/null 2>&1 || true
+          done
+          rm -f "$HOME/.ssh/anerp_deploy_key"
+          echo "REMOTE_EXIT_CODE=$remote_status"
+          exit "$remote_status"
+
+      - name: Upload emulator screenshots and diagnostic logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: oracle-android-magisk-lab-evidence
+          path: ${{ runner.temp }}/android-lab/
+          if-no-files-found: warn
+          retention-days: 14
