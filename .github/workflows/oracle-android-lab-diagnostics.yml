@@ -129,6 +129,13 @@ jobs:
             "$SDK/emulator/emulator" -version 2>&1 | head -20 || true
             ldd "$SDK/emulator/emulator" 2>&1 | grep -E 'not found|libGL|libEGL|libX|libvulkan|libstdc|libgcc' || true
           fi
+          echo "--- user-local Rocky compatibility libraries and QEMU dependencies ---"
+          HOST_LIBS="$LAB/host-libs"
+          ls -la "$HOST_LIBS" 2>/dev/null || true
+          QEMU="$SDK/emulator/qemu/linux-x86_64/qemu-system-x86_64"
+          if [[ -x "$QEMU" && -s "$HOST_LIBS/libxkbfile.so.1" ]]; then
+            LD_LIBRARY_PATH="$HOST_LIBS:$SDK/emulator/lib64:$SDK/emulator/lib64/qt/lib" ldd "$QEMU" 2>&1 | tee "$LAB/reports/qemu-ldd-status.txt" || true
+          fi
           echo "--- emulator startup log ---"
           if [[ -s "$LAB/reports/emulator.log" ]]; then
             tail -120 "$LAB/reports/emulator.log"
