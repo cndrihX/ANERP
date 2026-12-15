@@ -227,7 +227,95 @@ class LicenseClient
         return $claims;
     }
 
-    private function verifyToken(string $token, ?string $expectedInstallation = null): ?array
+    /**
+     * Register a signed commercial blueprint installation with the central
+     * issuer. The encrypted pending state is persisted before the request so a
+     * lost HTTP response can be retried with the same installation ID/secret.
+     */
+    public function activateCommercialArtifact(
+        array $licenseArtifact,
+        array $blueprintManifest,
+        string $licenseId,
+        string $companyId,
+        string $installationId,
+        string $acceptedBy,
+        string $termsVersion,
+        array $acceptedDocuments,
+    ): array {
+        $licenseSignature = (string) ($licenseArtifact['signature'] ?? '');
+        $manifestSignature = (string) ($blueprintManifest['signature'] ?? '');
+        if (!Str::isUuid($licenseId) || !Str::isUuid($companyId) || !Str::isUuid($installationId)
+            || strlen($licenseSignature) < 200 || strlen($manifestSignature) < 200) {
+            throw new RuntimeException('The signed commercial licence identity is invalid.');
+        }
+
+        $fingerprint = $this->fingerprint();
+        $existing = $this->readState() ?? [];
+        $samePendingRegistration = (string) ($existing['licenseId'] ?? '') === $licenseId
+            && (string) ($existing['installationId'] ?? '') === $installationId
+            && hash_equals((string) ($existing['fingerprint'] ?? ''), $fingerprint)
+            && is_string($existing['activationSecret'] ?? null)
+            && strlen((string) $existing['activationSecret']) >= 40;
+        if (!empty($existing['licenseId']) && !$samePendingRegistration) {
+            throw new RuntimeException('A different ANERP licence is already registered on this OVA. Contact ANERP support before replacing it.');
+        }
+
+        $activationSecret = $samePendingRegistration
+            ? (string) $existing['activationSecret']
+            : Str::random(64);
+        $pendingState = [
+            'licenseId' => $licenseId,
+            'companyId' => $companyId,
+            'installationId' => $installationId,
+            'fingerprint' => $fingerprint,
+            'activationSecret' => $activationSecret,
+            'lastValidatedAt' => null,
+            'entitlementToken' => null,
+            'controlPolicy' => [],
+            'commercialArtifact' => true,
+            'pendingCommercialClaim' => true,
+        ];
+        $this->writeState($pendingState);
+
+        $response = $this->licensingRequest()->asJson()->timeout(30)->post($this->endpoint('claim-commercial'), [
+            'licenseId' => $licenseId,
+            'companyId' => $companyId,
+            'installationId' => $installationId,
+            'fingerprint' => $fingerprint,
+            'activationSecret' => $activationSecret,
+            'licenseArtifactSignature' => $licenseSignature,
+            'manifestSignature' => $manifestSignature,
+            'acceptedBy' => trim($acceptedBy),
+            'termsVersion' => $termsVersion,
+            'acceptedDocuments' => $acceptedDocuments,
+            'serverVersion' => (string) app()->version(),
+        ]);
+
+        if (!$response->successful()) {
+            $message = (string) ($response->json('error') ?: 'The central licensing server declined commercial OVA registration.');
+            throw new RuntimeException($message . ' (HTTP ' . $response->status() . ')');
+        }
+
+        $data = $response->json();
+        if (!is_array($data) || empty($data['entitlementToken'])) {
+            throw new RuntimeException('The central licensing server did not return a signed commercial entitlement.');
+        }
+        $claims = $this->verifyToken((string) $data['entitlementToken'], $installationId);
+        if (!$claims || !hash_equals($licenseId, (string) ($claims['sub'] ?? ''))
+            || !hash_equals($companyId, (string) ($claims['companyId'] ?? ''))) {
+            throw new RuntimeException('The central commercial entitlement does not match the signed company and installation.');
+        }
+
+        $pendingState['entitlementToken'] = (string) $data['entitlementToken'];
+        $pendingState['lastValidatedAt'] = now()->toIso8601String();
+        $pendingState['controlPolicy'] = $this->normaliseControlPolicy($data['controlPolicy'] ?? null);
+        $pendingState['pendingCommercialClaim'] = false;
+        $this->writeState($pendingState);
+
+        return $claims;
+    }
+
+    private function verifyToken(string $token, ?string $expectedInstallation = null, bool $allowExpiredForRevalidation = false): ?array
     {
         $parts = explode('.', $token);
         if (count($parts) !== 3) return null;
@@ -259,13 +347,13 @@ class LicenseClient
 
         $issuer = rtrim((string) config('anerp.license_url'), '/');
         if (($claims['iss'] ?? null) !== $issuer || ($claims['aud'] ?? null) !== 'anerp-ova') return null;
-        if (!is_numeric($claims['exp'] ?? null) || (int) $claims['exp'] <= time()) return null;
+        if (!is_numeric($claims['exp'] ?? null) || (!$allowExpiredForRevalidation && (int) $claims['exp'] <= time())) return null;
         if (!is_numeric($claims['iat'] ?? null) || (int) $claims['iat'] > time() + 300) return null;
         if (empty($claims['sub']) || empty($claims['companyId']) || empty($claims['installationId'])) return null;
         if ($expectedInstallation !== null && !hash_equals($expectedInstallation, (string) $claims['installationId'])) return null;
         $fingerprintDigest = hash('sha256', $this->fingerprint());
         if (empty($claims['fingerprintDigest']) || !hash_equals($fingerprintDigest, (string) $claims['fingerprintDigest'])) return null;
-        if (empty($claims['licenseExpiresAt']) || strtotime((string) $claims['licenseExpiresAt']) <= time()) return null;
+        if (empty($claims['licenseExpiresAt']) || (!$allowExpiredForRevalidation && strtotime((string) $claims['licenseExpiresAt']) <= time())) return null;
 
         return $claims;
     }
@@ -303,7 +391,7 @@ class LicenseClient
         ];
     }
 
-    private function refresh(array $state, array $claims): array
+    private function refresh(array $state, array $claims, bool $allowOfflineGrace = true): array
     {
         try {
             $response = $this->licensingRequest()->asJson()->timeout(15)->post($this->endpoint('validate'), [
@@ -317,7 +405,9 @@ class LicenseClient
                 return ['active' => false, 'reason' => (string) ($response->json('error') ?: 'The central licensing service has locked this installation.'), 'claims' => null];
             }
             if (!$response->successful()) {
-                return $this->offlineResult($state, $claims, 'Central validation is temporarily unavailable; the signed offline entitlement is within its configured grace period.');
+                return $allowOfflineGrace
+                    ? $this->offlineResult($state, $claims, 'Central validation is temporarily unavailable; the signed offline entitlement is within its configured grace period.')
+                    : ['active' => false, 'reason' => 'The subscription entitlement expired; reconnect to the central licensing service to verify a renewal.', 'claims' => null];
             }
 
             $token = (string) $response->json('entitlementToken');
@@ -334,34 +424,50 @@ class LicenseClient
 
             return ['active' => true, 'reason' => null, 'claims' => $newClaims, 'offline' => false, 'controlPolicy' => $state['controlPolicy']];
         } catch (ConnectionException) {
-            return $this->offlineResult($state, $claims, 'The licensing server is unreachable; the signed offline entitlement is within its configured grace period.');
+            return $allowOfflineGrace
+                ? $this->offlineResult($state, $claims, 'The licensing server is unreachable; the signed offline entitlement is within its configured grace period.')
+                : ['active' => false, 'reason' => 'The subscription entitlement expired and cannot be renewed while the licensing service is unreachable.', 'claims' => null];
         } catch (Throwable $exception) {
             report($exception);
-            return $this->offlineResult($state, $claims, 'Central validation could not complete; the signed offline entitlement is within its configured grace period.');
+            return $allowOfflineGrace
+                ? $this->offlineResult($state, $claims, 'Central validation could not complete; the signed offline entitlement is within its configured grace period.')
+                : ['active' => false, 'reason' => 'The expired subscription could not be revalidated with the central licensing service.', 'claims' => null];
         }
     }
 
-    public function status(bool $refreshIfDue = true): array
+    private function commercialActivationStatus(array $commercial, bool $refreshIfDue, bool $forceRefresh = false): array
     {
-        // A commercial first-boot installation is authorized entirely from its
-        // signed offline artifacts. Invalid or copied artifacts fail closed and
-        // do not fall back to a previously cached central activation token.
-        $commercial = app(SignedCommercialArtifactVerifier::class)->status();
-        if (($commercial['configured'] ?? false) === true) {
+        if (!($commercial['active'] ?? false)) {
             unset($commercial['configured']);
             return $commercial;
         }
 
         $state = $this->readState();
-        if (!$state || empty($state['entitlementToken']) || empty($state['installationId']) || empty($state['activationSecret'])) {
-            return ['active' => false, 'reason' => 'ANERP has not been activated with a company subscription.', 'claims' => null];
+        if (!$state || empty($state['licenseId']) || empty($state['installationId'])
+            || empty($state['activationSecret']) || empty($state['entitlementToken'])
+            || !empty($state['pendingCommercialClaim'])) {
+            return [
+                'active' => false,
+                'reason' => 'This signed commercial installation has not completed central licence registration.',
+                'claims' => null,
+                'commercialArtifact' => true,
+            ];
         }
 
-        $claims = $this->verifyToken((string) $state['entitlementToken'], (string) $state['installationId']);
-        if (!$claims) {
-            return ['active' => false, 'reason' => 'The signed entitlement is expired, invalid or does not match this installation.', 'claims' => null];
+        $claims = $this->verifyToken((string) $state['entitlementToken'], (string) $state['installationId'], true);
+        if (!$claims
+            || !hash_equals((string) $state['licenseId'], (string) ($claims['sub'] ?? ''))
+            || !hash_equals((string) ($commercial['claims']['companyId'] ?? ''), (string) ($claims['companyId'] ?? ''))) {
+            return [
+                'active' => false,
+                'reason' => 'The centrally registered entitlement does not match this signed commercial installation.',
+                'claims' => null,
+                'commercialArtifact' => true,
+            ];
         }
 
+        $tokenExpired = (int) ($claims['exp'] ?? 0) <= time()
+            || strtotime((string) ($claims['licenseExpiresAt'] ?? '')) <= time();
         $graceHours = max(0, min(720, (int) config('anerp.offline_grace_hours', 72)));
         $lastValidatedTimestamp = strtotime((string) ($state['lastValidatedAt'] ?? '')) ?: 0;
         $offlineAgeSeconds = $lastValidatedTimestamp > 0 ? max(0, time() - $lastValidatedTimestamp) : PHP_INT_MAX;
@@ -371,20 +477,94 @@ class LicenseClient
         $policyIntervalHours = max(1, min(168, (int) ($state['controlPolicy']['updateCheckIntervalHours'] ?? $defaultIntervalHours)));
         $interval = max(300, $policyIntervalHours * 3600);
         $lastValidated = strtotime((string) ($state['lastValidatedAt'] ?? '')) ?: 0;
-        if ($refreshIfDue && (time() - $lastValidated >= $interval || $graceExceeded)) {
-            $result = $this->refresh($state, $claims);
-            if (!$result['active']) return $result;
-            $claims = $result['claims'] ?? $claims;
+        if ($forceRefresh || ($refreshIfDue && ($tokenExpired || time() - $lastValidated >= $interval || $graceExceeded))) {
+            $result = $this->refresh($state, $claims, !$tokenExpired);
+            if (!$result['active']) return $result + ['commercialArtifact' => true];
             return [
                 'active' => true,
                 'reason' => $result['reason'] ?? null,
-                'claims' => $claims,
+                'claims' => $result['claims'] ?? $claims,
+                'offline' => (bool) ($result['offline'] ?? false),
+                'controlPolicy' => $result['controlPolicy'] ?? $state['controlPolicy'] ?? [],
+                'offlineGraceRemainingHours' => $result['offlineGraceRemainingHours'] ?? null,
+                'commercialArtifact' => true,
+            ];
+        }
+
+        if ($tokenExpired) {
+            return [
+                'active' => false,
+                'reason' => 'The signed entitlement has expired. Reconnect to the central licensing service to confirm renewal.',
+                'claims' => null,
+                'commercialArtifact' => true,
+            ];
+        }
+        if ($graceExceeded) {
+            return $this->offlineResult($state, $claims, 'The central licensing service has been unavailable beyond the configured offline grace period.')
+                + ['commercialArtifact' => true];
+        }
+        if (!$refreshIfDue && time() - $lastValidated >= $interval) {
+            return $this->offlineResult($state, $claims, 'Central validation is overdue; the signed offline entitlement remains within its configured grace period.')
+                + ['commercialArtifact' => true];
+        }
+
+        return [
+            'active' => true,
+            'reason' => null,
+            'claims' => $claims,
+            'offline' => false,
+            'controlPolicy' => $state['controlPolicy'] ?? [],
+            'commercialArtifact' => true,
+        ];
+    }
+
+    public function status(bool $refreshIfDue = true): array
+    {
+        // Commercial blueprint artefacts remain the trusted first-boot proof,
+        // but access is governed by a central installation binding and the
+        // same online/offline validation policy as key-activated installations.
+        $commercial = app(SignedCommercialArtifactVerifier::class)->status();
+        if (($commercial['configured'] ?? false) === true) {
+            return $this->commercialActivationStatus($commercial, $refreshIfDue);
+        }
+
+        $state = $this->readState();
+        if (!$state || empty($state['entitlementToken']) || empty($state['installationId']) || empty($state['activationSecret'])) {
+            return ['active' => false, 'reason' => 'ANERP has not been activated with a company subscription.', 'claims' => null];
+        }
+
+        $claims = $this->verifyToken((string) $state['entitlementToken'], (string) $state['installationId'], true);
+        if (!$claims) {
+            return ['active' => false, 'reason' => 'The signed entitlement is invalid or does not match this installation.', 'claims' => null];
+        }
+
+        $tokenExpired = (int) ($claims['exp'] ?? 0) <= time()
+            || strtotime((string) ($claims['licenseExpiresAt'] ?? '')) <= time();
+        $graceHours = max(0, min(720, (int) config('anerp.offline_grace_hours', 72)));
+        $lastValidatedTimestamp = strtotime((string) ($state['lastValidatedAt'] ?? '')) ?: 0;
+        $offlineAgeSeconds = $lastValidatedTimestamp > 0 ? max(0, time() - $lastValidatedTimestamp) : PHP_INT_MAX;
+        $graceExceeded = $graceHours === 0 || $lastValidatedTimestamp === 0 || $offlineAgeSeconds > ($graceHours * 3600);
+
+        $defaultIntervalHours = max(1, (int) ceil(((int) config('anerp.validation_interval_seconds', 21600)) / 3600));
+        $policyIntervalHours = max(1, min(168, (int) ($state['controlPolicy']['updateCheckIntervalHours'] ?? $defaultIntervalHours)));
+        $interval = max(300, $policyIntervalHours * 3600);
+        $lastValidated = strtotime((string) ($state['lastValidatedAt'] ?? '')) ?: 0;
+        if ($refreshIfDue && ($tokenExpired || time() - $lastValidated >= $interval || $graceExceeded)) {
+            $result = $this->refresh($state, $claims, !$tokenExpired);
+            if (!$result['active']) return $result;
+            return [
+                'active' => true,
+                'reason' => $result['reason'] ?? null,
+                'claims' => $result['claims'] ?? $claims,
                 'offline' => (bool) ($result['offline'] ?? false),
                 'controlPolicy' => $result['controlPolicy'] ?? $state['controlPolicy'] ?? [],
                 'offlineGraceRemainingHours' => $result['offlineGraceRemainingHours'] ?? null,
             ];
         }
 
+        if ($tokenExpired) {
+            return ['active' => false, 'reason' => 'The signed entitlement has expired. Reconnect to the central licensing service to confirm renewal.', 'claims' => null];
+        }
         if ($graceExceeded) {
             return $this->offlineResult($state, $claims, 'The central licensing service has been unavailable beyond the configured offline grace period.');
         }
@@ -443,22 +623,24 @@ class LicenseClient
     {
         $commercial = app(SignedCommercialArtifactVerifier::class)->status();
         if (($commercial['configured'] ?? false) === true) {
-            unset($commercial['configured']);
-            return $commercial;
+            return $this->commercialActivationStatus($commercial, true, true);
         }
 
         $state = $this->readState();
         if (!$state || empty($state['entitlementToken'])) {
             return ['active' => false, 'reason' => 'This appliance has no activated licence.', 'claims' => null];
         }
-        $claims = $this->verifyToken((string) $state['entitlementToken'], (string) $state['installationId']);
-        if (!$claims) return ['active' => false, 'reason' => 'The cached entitlement has expired or failed signature verification.', 'claims' => null];
+        $claims = $this->verifyToken((string) $state['entitlementToken'], (string) $state['installationId'], true);
+        if (!$claims) return ['active' => false, 'reason' => 'The cached entitlement failed signature verification.', 'claims' => null];
 
-        $result = $this->refresh($state, $claims);
+        $tokenExpired = (int) ($claims['exp'] ?? 0) <= time()
+            || strtotime((string) ($claims['licenseExpiresAt'] ?? '')) <= time();
+        $result = $this->refresh($state, $claims, !$tokenExpired);
         if (!$result['active'] || ($result['offline'] ?? false)) {
             return ['active' => false, 'reason' => $result['reason'] ?? 'Online validation is required.', 'claims' => $result['claims'] ?? null];
         }
 
         return $result;
     }
+}
 }
