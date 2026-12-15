@@ -178,3 +178,46 @@ timestamp, checksum, restore duration and validation result.
 A passing archive checksum alone is not a recovery test. Do not cut over or
 terminate the old VM until the encrypted off-host package has passed isolated
 restore verification and business-data checks.
+
+
+## Verified staging runtime state — 15 December 2026
+
+The guarded preparation workflow completed successfully on source commit
+`7de549f5db1c93d45be26a3b2371772a1a8f675d` (GitHub Actions run
+`49452718556`, release `7de549f5db1c`).
+
+Verified results:
+
+- PostgreSQL 17 is healthy and authenticated; Redis is healthy.
+- SELinux remains Enforcing and persistent container mounts are labelled.
+- The initial PostgreSQL dump was written to
+  `/opt/anerp/backups/postgres/anerp-postgres-20261215T031325Z.dump`;
+  its SHA-256 sidecar matched and an isolated restore smoke test passed.
+- The daily local PostgreSQL backup timer is enabled.
+- `anerp-app` and `anerp-web` images were built successfully.
+- The protected root environment is `root:root` mode `0600`; the staging
+  issuer settings were verified in the effective Compose app environment.
+
+The initial dump is only 826 bytes because the staging database has not yet
+received ANERP migrations or customer data. The backup remains on the VM boot
+volume; this is not off-host disaster recovery.
+
+**Application state is intentionally stopped.** No ANERP app/worker/scheduler/web
+service was started, no migration was run, no subscription was activated, no
+legal acceptance was recorded, and no public ingress or TLS was opened.
+
+### Remaining first-boot gates
+
+1. Securely provision the Vercel Preview automation-bypass secret to the
+   root-owned Oracle environment. The secret is still missing; never commit it
+   or expose it in Action logs.
+2. Have the Platform Super Admin issue a valid subscription for the existing
+   active staging company and deliver the one-time key through a secure channel.
+3. Have the authorised company representative/installer accept the current
+   EULA, Service Terms and Privacy Policy in the activation flow.
+4. Only then run the approved migration/activation sequence, start the
+   application containers and perform health, login, tenant-isolation and
+   backup/restore smoke tests.
+
+A real ESXi import/boot, off-host encrypted backup recovery, OCI ingress/TLS,
+customer UAT and production cutover remain separate acceptance gates.
