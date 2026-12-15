@@ -48,11 +48,25 @@ remain stopped.
 
 The root-owned `/opt/anerp/.env` is verified as mode `0600`, and its staging
 issuer URL/key-ID/public-key settings are active in Compose. The automation
-bypass secret is now provisioned. Oracle sync run `49455640693` reported
-`STAGING_BYPASS_SECRET_STATUS=CONFIGURED`, created a protected pre-change
-backup, and verified the effective Compose issuer configuration. A real
-staging company licence and authorised legal acceptance are still required
-before first activation.
+bypass secret is provisioned. Sync run `49455640693` and repeat verification
+run `49457804288` reported `STAGING_BYPASS_SECRET_STATUS=CONFIGURED` and
+verified the Compose issuer settings while creating a protected pre-change
+backup.
+
+Oracle-origin connectivity check `49457744272` passed: the protected Preview
+`/demo/signin` page and `/api/licensing/terms` endpoint both returned HTTP
+200 over HTTPS with certificate validation enabled. The terms response
+contained EULA `2026-12-15`, Service Terms `2026-12-15` and Privacy Policy
+`2026-12-09`.
+
+The immutable OVA release for commit
+`ee6956e15b3d5b12cbd5d745a88d9cda0f0eba01` is installed at
+`/opt/anerp/releases/ee6956e15b3d` (delivery run `49457804171`). Its
+archive SHA-256 is
+`47f01831b80085ac4936e6ce9bf107ada20a2c11064158204573f46a59c4af80`.
+The release was not made current and the application services remain stopped.
+A staging company licence and authorised legal acceptance are still required
+before activation.
 
 
 ## Secure handoff of the Preview automation bypass — completed
@@ -70,11 +84,19 @@ been saved and transferred to Oracle by the pinned-SSH sync workflow. Run
 The value is not committed, logged or passed as a remote command-line
 argument. Vercel Preview SSO remains enabled.
 
-**Next verification:** send a read-only request from Oracle to
-`GET /api/licensing/terms` using the protected Preview bypass header. Confirm
-HTTP 200 and all three required published documents. The profile sync itself
-does not make this API request, so end-to-end HTTPS access is not yet marked
-verified.
+**Read-only Preview connectivity: verified.** Oracle run `49457744272`
+requested both `/demo/signin` and `/api/licensing/terms` using the protected
+bypass header; both returned HTTP 200. TLS certificate validation remained
+enabled. The terms payload matched the published legal document versions
+listed above. The repeated profile sync in run `49457804288` also passed.
+
+The authenticated Super Admin licence-issuance step remains outstanding.
+The staging database contains one active QA company (`ANERP QA Test Company`),
+one active test branch and no licences, activations or terms acceptances.
+Use the Platform Super Admin page `/platform/licenses` to issue a QA-only
+subscription; do not insert licence rows directly into PostgreSQL. The active
+plan prices are currently unset, so this QA licence must not be treated as a
+paid customer order.
 
 No licence has been issued or activated, no legal acceptance has been
 recorded, no database migration has run, and the ANERP application services
