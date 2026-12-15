@@ -15,6 +15,7 @@ ENV COMPOSER_ALLOW_SUPERUSER=1
 RUN composer create-project laravel/laravel:^13.0 . --no-interaction --prefer-dist --no-progress --no-security-blocking
 COPY app/ app/
 COPY config/anerp.php config/anerp.php
+COPY config/industry_blueprints.php config/industry_blueprints.php
 COPY deploy/license-public-key.pem config/anerp-license-public-key.pem
 COPY deploy/license-staging-public-key.pem config/anerp-license-staging-public-key.pem
 COPY routes/ routes/
