@@ -32,8 +32,8 @@ jobs:
           [[ "$HOST" =~ ^[A-Za-z0-9.-]+$ && "$USER" == "rocky" ]]
           [[ -n "$PRIVATE_KEY" && -n "$KNOWN_HOSTS" ]]
           install -m 700 -d "$HOME/.ssh"
-          printf '%s\n' "$PRIVATE_KEY" | tr -d '\r' > "$HOME/.ssh/oracle_admin_key"
-          printf '%s\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          printf '%s\\n' "$PRIVATE_KEY" | tr -d '\\r' > "$HOME/.ssh/oracle_admin_key"
+          printf '%s\\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
           chmod 600 "$HOME/.ssh/oracle_admin_key" "$HOME/.ssh/known_hosts"
           ssh-keygen -y -f "$HOME/.ssh/oracle_admin_key" >/dev/null
           ssh-keygen -F "$HOST" -f "$HOME/.ssh/known_hosts" >/dev/null
@@ -56,7 +56,7 @@ jobs:
           }
 
           {
-            printf '%s\n' "$BYPASS_SECRET"
+            printf '%s\\n' "$BYPASS_SECRET"
             cat <<'REMOTE'
           set -Eeuo pipefail
           umask 077
@@ -64,7 +64,7 @@ jobs:
           [[ "$(hostname -s)" == "anerp-linux" ]]
           [[ "${VERCEL_AUTOMATION_BYPASS_SECRET:-}" =~ ^[A-Za-z0-9]{32}$ ]]
 
-          WEB_COMMIT="752b0a4e2d3573c1c8a8951696874e31b8750934"
+          WEB_COMMIT="e6341d492ebe2f5fa6e39428ce1e9204e9f76b01"
           PREVIEW_URL="https://anerp-web-git-feat-sandbox-session-lifecycle-casndrih.vercel.app"
           QA_ROOT="/opt/anerp/qa"
           WEB_DIR="$QA_ROOT/commercial-proposals-playwright"
@@ -98,11 +98,11 @@ jobs:
           runuser --preserve-environment -u rocky -- npm --prefix "$WEB_DIR" run test:e2e:commercial
 
           echo "ROCKY_PLAYWRIGHT_SETUP=READY"
-          echo "PROTECTED_PREVIEW_ROUTE_TESTS=PASS"
+          echo "ROCKY_PLAYWRIGHT_COMMERCIAL_PORTAL_AND_LICENCE_ACCESS_TESTS=PASS"
           echo "VERCEL_DEPLOYMENT_PROTECTION=ENABLED"
           echo "APPLICATION_SERVICES=UNCHANGED"
           echo "DATABASE_WRITES=NONE"
-          echo "LICENCE_OR_PAYMENT_ACTIONS=NOT_RUN"
+          echo "AUTHENTICATED_LICENCE_OR_PAYMENT_MUTATIONS=NOT_RUN"
           REMOTE
           } | ssh -i "$HOME/.ssh/oracle_admin_key" -p 22 \
             -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
