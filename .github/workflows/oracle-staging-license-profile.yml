@@ -1,4 +1,5 @@
 name: Oracle ANERP staging licence profile sync
+# Trigger note: rerun secure staging profile sync after Actions secret provisioning.
 
 on:
   push:
