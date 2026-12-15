@@ -31,7 +31,6 @@ jobs:
         run: |
           set -euo pipefail
           deadline=$((SECONDS + 1800))
-          required='{"ANERP CI","ANERP Security Checks","ANERP container build"}'
           while (( SECONDS < deadline )); do
             response="$(curl --retry 3 --retry-delay 2 --retry-all-errors -fsSL \
               -H "Authorization: Bearer $GH_TOKEN" \
@@ -218,8 +217,8 @@ jobs:
           KNOWN_HOSTS: ${{ secrets.ORACLE_SSH_KNOWN_HOSTS }}
         run: |
           set -euo pipefail
-          printf '%s\\n' "$PRIVATE_KEY" | tr -d '\\r' > "$HOME/.ssh/oracle_admin_key"
-          printf '%s\\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          printf '%s\n' "$PRIVATE_KEY" | tr -d '\r' > "$HOME/.ssh/oracle_admin_key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
           chmod 600 "$HOME/.ssh/oracle_admin_key" "$HOME/.ssh/known_hosts"
           ssh-keygen -y -f "$HOME/.ssh/oracle_admin_key" >/dev/null
           ssh-keygen -F "$HOST" -f "$HOME/.ssh/known_hosts" >/dev/null
