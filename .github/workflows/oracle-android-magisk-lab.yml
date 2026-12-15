@@ -1,6 +1,10 @@
 name: Oracle Android 17 Magisk lab setup and Oreshnik smoke test
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/oracle-android-magisk-lab.yml
   workflow_dispatch:
 
 permissions:
@@ -126,10 +130,49 @@ jobs:
             rm -rf "$LAB_ROOT/cmdline-tools-unpack" "$LAB_ROOT/commandlinetools-linux.zip"
           fi
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --version
-          set +o pipefail
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" --licenses >/dev/null
-          set -o pipefail
+          echo "JAVA_HOME=$JAVA_HOME"
+          "$JAVA_HOME/bin/java" -version 2>&1 | tee "$REPORT_DIR/java-version.txt"
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          [[ -x "$SDKMANAGER" ]] || {
+            echo "FAIL: sdkmanager missing or not executable: $SDKMANAGER"
+            find "$ANDROID_HOME/cmdline-tools" -maxdepth 4 -type f -name sdkmanager -ls || true
+            exit 20
+          }
+          chmod 755 "$SDKMANAGER"
+          if ! "$SDKMANAGER" --version > "$REPORT_DIR/sdkmanager-version.txt" 2>&1; then
+            echo "FAIL: sdkmanager --version failed."
+            cat "$REPORT_DIR/sdkmanager-version.txt"
+            exit 21
+          fi
+          cat "$REPORT_DIR/sdkmanager-version.txt"
+          if ! "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses > "$REPORT_DIR/sdkmanager-licenses.txt" 2>&1 <<'LICENSES'
+          y
+          y
+          y
+          y
+          y
+          y
+          y
+          y
+          y
+          y
+          y
+          y
+          y
+          y
+          y
+          y
+          y
+          y
+          y
+          y
+          LICENSES
+          then
+            echo "FAIL: sdkmanager license acceptance failed."
+            cat "$REPORT_DIR/sdkmanager-licenses.txt"
+            exit 22
+          fi
+          cat "$REPORT_DIR/sdkmanager-licenses.txt"
 
           echo "=== SELECT ANDROID IMAGE ==="
           SDK_LIST="$LAB_ROOT/sdkmanager-packages.txt"
