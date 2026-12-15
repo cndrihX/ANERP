@@ -64,7 +64,7 @@ jobs:
           [[ "$(hostname -s)" == "anerp-linux" ]]
           [[ "${VERCEL_AUTOMATION_BYPASS_SECRET:-}" =~ ^[A-Za-z0-9]{32}$ ]]
 
-          WEB_COMMIT="9e2c3712cdd2177626d8af61df01908d551ac4b3"
+          WEB_COMMIT="752b0a4e2d3573c1c8a8951696874e31b8750934"
           PREVIEW_URL="https://anerp-web-git-feat-sandbox-session-lifecycle-casndrih.vercel.app"
           QA_ROOT="/opt/anerp/qa"
           WEB_DIR="$QA_ROOT/commercial-proposals-playwright"
