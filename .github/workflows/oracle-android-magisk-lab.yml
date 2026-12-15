@@ -18,7 +18,7 @@ jobs:
   deploy-and-smoke-test:
     name: Install rooted Android emulator and test Oreshnik
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - name: Validate existing ANERP deployment SSH identity
         shell: bash
@@ -177,29 +177,38 @@ jobs:
           fi
           cat "$REPORT_DIR/sdkmanager-licenses.txt"
 
-          echo "=== SELECT ANDROID IMAGE ==="
-          SDK_LIST="$LAB_ROOT/sdkmanager-packages.txt"
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" --list --channel=0 > "$SDK_LIST"
-          API_LEVEL="37"
-          IMAGE_PACKAGE="system-images;android-37;google_apis;x86_64"
-          if ! grep -Fq "$IMAGE_PACKAGE" "$SDK_LIST"; then
-            echo "Android 17 Google APIs x86_64 package is not offered by this SDK channel; falling back to Android 16."
-            API_LEVEL="36"
-            IMAGE_PACKAGE="system-images;android-36;google_apis;x86_64"
-          fi
-          grep -Fq "$IMAGE_PACKAGE" "$SDK_LIST" || {
-            echo "FAIL: neither Android 17 nor Android 16 Google APIs x86_64 image is available."
+          echo "=== INSTALL EMULATOR PLATFORM TOOLS ==="
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --install "platform-tools" "emulator"
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+
+          echo "=== DISCOVER AND INSTALL AVAILABLE GOOGLE APIS SYSTEM IMAGE ==="
+          API_LEVEL=""
+          IMAGE_PACKAGE=""
+          for api in 37 36 35 34; do
+            for channel in 0 1 2 3; do
+              candidate="system-images;android-${api};google_apis;x86_64"
+              candidate_log="$REPORT_DIR/sdk-image-api-${api}-channel-${channel}.txt"
+              echo "Trying package $candidate on SDK channel $channel"
+              if "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --channel="$channel" --install "$candidate" > "$candidate_log" 2>&1 \
+                && [[ -d "$ANDROID_HOME/system-images/android-${api}/google_apis/x86_64" ]]; then
+                API_LEVEL="$api"
+                IMAGE_PACKAGE="$candidate"
+                echo "ANDROID_IMAGE_INSTALL=PASS"
+                cat "$candidate_log"
+                break 2
+              fi
+              tail -n 12 "$candidate_log" || true
+            done
+          done
+          [[ -n "$IMAGE_PACKAGE" ]] || {
+            echo "FAIL: Google APIs x86_64 system image could not be installed for Android 17, 16, 15 or 14."
             exit 14
           }
           AVD_NAME="Oreshnik_API_${API_LEVEL}_Magisk"
           echo "ANDROID_API_LEVEL=$API_LEVEL"
           echo "ANDROID_IMAGE=$IMAGE_PACKAGE"
           echo "AVD_NAME=$AVD_NAME"
-
-          echo "=== INSTALL EMULATOR AND SYSTEM IMAGE ==="
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" --install \
-            "platform-tools" "emulator" "$IMAGE_PACKAGE"
-          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
           "$ANDROID_HOME/emulator/emulator" -accel-check
           if ldd "$ANDROID_HOME/emulator/emulator" 2>/dev/null | grep -q "not found"; then
             echo "FAIL: Android Emulator host shared-library dependencies are missing."
@@ -310,29 +319,38 @@ jobs:
           echo "MAGISK_VERSION=$MAGISK_VERSION"
           echo "MAGISK_ROOT=PASS"
 
-          echo "=== FETCH AND VERIFY CURRENT ORESHNIK DEBUG APK ==="
+          echo "=== WAIT FOR ORESHNIK DEBUG AND INSTRUMENTATION APK RELEASE ==="
           ORESHNIK_RELEASE_JSON="$LAB_ROOT/oreshnik-latest-release.json"
-          curl -fsSL --retry 4 --retry-all-errors \
-            "https://api.github.com/repos/cndrihN/Oreshnik/releases/latest" -o "$ORESHNIK_RELEASE_JSON"
-          APK_INFO="$(python3 - "$ORESHNIK_RELEASE_JSON" <<'PY'
+          APK_INFO=""
+          for attempt in $(seq 1 60); do
+            if curl -fsSL --retry 2 --retry-all-errors \
+              "https://api.github.com/repos/cndrihN/Oreshnik/releases/latest" -o "$ORESHNIK_RELEASE_JSON"; then
+              APK_INFO="$(python3 - "$ORESHNIK_RELEASE_JSON" <<'PY'
           import json, sys
           release = json.load(open(sys.argv[1], encoding="utf-8"))
           assets = {a.get("name"): a for a in release.get("assets", [])}
           debug_asset = assets.get("Oreshnik-debug.apk")
           test_asset = assets.get("Oreshnik-androidTest.apk")
-          if not debug_asset:
-              raise SystemExit("Oreshnik-debug.apk asset missing from the latest release.")
-          if not test_asset:
-              raise SystemExit("Oreshnik-androidTest.apk asset missing; wait for the Oreshnik instrumentation-enabled release.")
+          if not debug_asset or not test_asset:
+              raise SystemExit(2)
           rows = [release.get("tag_name", "unknown")]
           for asset in (debug_asset, test_asset):
               digest = asset.get("digest") or ""
               if not digest.startswith("sha256:"):
-                  raise SystemExit("Oreshnik release asset did not provide a SHA-256 digest: " + asset.get("name", "unknown"))
+                  raise SystemExit("Oreshnik release asset has no SHA-256 digest: " + asset.get("name", "unknown"))
               rows.extend([asset["browser_download_url"], digest.split(":", 1)[1]])
           print("\n".join(rows))
           PY
-          )"
+              )" || APK_INFO=""
+            fi
+            [[ -n "$APK_INFO" ]] && break
+            echo "Waiting for Oreshnik build to publish its matching instrumentation APK (attempt $attempt/60)."
+            sleep 90
+          done
+          [[ -n "$APK_INFO" ]] || {
+            echo "FAIL: Oreshnik debug and instrumentation APK assets were not published within 90 minutes."
+            exit 26
+          }
           ORESHNIK_TAG="$(printf '%s\n' "$APK_INFO" | sed -n '1p')"
           ORESHNIK_URL="$(printf '%s\n' "$APK_INFO" | sed -n '2p')"
           ORESHNIK_SHA256="$(printf '%s\n' "$APK_INFO" | sed -n '3p')"
