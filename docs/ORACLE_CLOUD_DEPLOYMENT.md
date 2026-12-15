@@ -197,6 +197,12 @@ Verified results:
 - `anerp-app` and `anerp-web` images were built successfully.
 - The protected root environment is `root:root` mode `0600`; the staging
   issuer settings were verified in the effective Compose app environment.
+- The Vercel Preview automation-bypass credential was transferred securely by
+  sync run `49455640693`; the run reported `CONFIGURED`, backed up the
+  pre-change environment file and verified the Compose issuer settings.
+- The matching ANERP-WEB Preview deployment is `READY` on
+  `feat/sandbox-session-lifecycle`, commit
+  `202a2db6c921e1dce86932b4a9fa89e0349412ba`; Preview SSO remains enabled.
 
 The initial dump is only 826 bytes because the staging database has not yet
 received ANERP migrations or customer data. The backup remains on the VM boot
@@ -208,9 +214,11 @@ legal acceptance was recorded, and no public ingress or TLS was opened.
 
 ### Remaining first-boot gates
 
-1. Securely provision the Vercel Preview automation-bypass secret to the
-   root-owned Oracle environment. The secret is still missing; never commit it
-   or expose it in Action logs.
+1. Run a read-only Oracle-to-Vercel request to
+   `GET /api/licensing/terms` with the Preview bypass header. Verify HTTP 200,
+   terms version `2026-12-15` and the three required published documents. The
+   profile sync confirms secret provisioning only; this API request remains
+   outstanding.
 2. Have the Platform Super Admin issue a valid subscription for the existing
    active staging company and deliver the one-time key through a secure channel.
 3. Have the authorised company representative/installer accept the current
@@ -223,16 +231,16 @@ A real ESXi import/boot, off-host encrypted backup recovery, OCI ingress/TLS,
 customer UAT and production cutover remain separate acceptance gates.
 
 
-## Secure Preview issuer credential handoff
+## Secure Preview issuer credential handoff — completed
 
-The staging profile sync workflow can now provision the Vercel automation
-bypass safely. Store a Project Protection Bypass for Automation value in the
-GitHub repository Actions secret
-`ANERP_LICENSE_PROTECTION_BYPASS_SECRET` (repository:
-`cndrihX/ANERP`), then run the Oracle ANERP staging licence profile sync
-workflow. The workflow streams the value through the pinned SSH standard-input
-channel; on Oracle it validates the format, backs up the existing protected
-environment file and atomically writes the secret with its existing
-`root:root` mode `0600`. It does not expose the value in Git, remote process
-arguments or logs. Preview SSO remains enabled. A successful sync confirms
-only credential provisioning, not licence activation or first boot.
+Repository secret `ANERP_LICENSE_PROTECTION_BYPASS_SECRET` has been added and
+transferred to Oracle by the staging profile sync workflow. Run
+`49455640693` completed successfully, verified the staging issuer settings
+in Compose, created a protected pre-change environment backup, and preserved
+`root:root` mode `0600` on `/opt/anerp/.env`.
+
+The Preview deployment remains protected by Vercel SSO. This successful sync
+proves secure credential provisioning, not an end-to-end HTTPS/API response.
+The next check is the read-only licensing terms endpoint from the Oracle host.
+No licence issuance, activation, terms acceptance, migrations or application
+service start is included in this milestone.
