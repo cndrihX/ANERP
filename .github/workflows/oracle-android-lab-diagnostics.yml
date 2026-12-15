@@ -96,5 +96,22 @@ jobs:
           else
             echo "GOOGLE_ANDROID_REPOSITORY=UNREACHABLE"
           fi
+          echo "=== ANDROID LAB STATE (READ ONLY) ==="
+          LAB="$HOME/android-lab"
+          SDK="$HOME/android-sdk"
+          df -h "$HOME" /
+          du -sh "$LAB" "$SDK" 2>/dev/null || true
+          echo "--- SDK command line tools ---"
+          find "$SDK/cmdline-tools" -maxdepth 4 -type f \( -name android -o -name sdkmanager -o -name avdmanager \) -printf '%m %p\n' 2>/dev/null | sort || true
+          echo "--- installed emulator/system image packages ---"
+          find "$SDK/emulator" "$SDK/system-images" -mindepth 1 -maxdepth 3 -type d -printf '%p\n' 2>/dev/null | head -80 || true
+          echo "--- virtual devices ---"
+          find "$HOME/.android/avd" -maxdepth 2 -mindepth 1 -printf '%p\n' 2>/dev/null | head -80 || true
+          echo "--- Android processes ---"
+          ps -eo pid,etime,comm,args | grep -E '[e]mulator|[a]vdmanager|[s]dkmanager|[a]ndroid sdk|[a]vdroot|[j]ava' | head -40 || true
+          echo "--- lab report tail ---"
+          if [[ -s "$LAB/reports/Oreshnik-Android-Magisk-report.txt" ]]; then
+            tail -60 "$LAB/reports/Oreshnik-Android-Magisk-report.txt"
+          fi
           REMOTE
           echo "Read-only host inspection completed."
