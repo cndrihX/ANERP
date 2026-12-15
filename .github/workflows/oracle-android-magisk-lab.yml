@@ -446,9 +446,15 @@ jobs:
           nohup "$EMULATOR" -avd "$AVD_NAME" -no-window -no-audio -no-boot-anim \
             -gpu swiftshader_indirect -accel on -memory 4096 -cores 2 -no-snapshot \
             > "$EMULATOR_LOG" 2>&1 </dev/null &
-          echo "$!" > "$LAB_ROOT/emulator.pid"
+          EMULATOR_PID="$!"
+          echo "$EMULATOR_PID" > "$LAB_ROOT/emulator.pid"
           BOOTED="no"
           for attempt in $(seq 1 180); do
+            if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
+              echo "FAIL: emulator process exited before Android boot completed."
+              tail -160 "$EMULATOR_LOG" || true
+              exit 16
+            fi
             if "$ADB" -s emulator-5554 get-state >/dev/null 2>&1; then
               BOOT_STATUS="$("$ADB" -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
               if [[ "$BOOT_STATUS" == "1" ]]; then
