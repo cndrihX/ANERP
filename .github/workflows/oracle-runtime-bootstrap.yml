@@ -236,6 +236,90 @@ jobs:
           REMOTE
           echo "Immutable source release delivered. The application is not yet activated."
 
+      - name: Verify protected staging issuer and environment before preparation
+        shell: bash
+        env:
+          HOST: ${{ secrets.ORACLE_SSH_HOST }}
+          USER: ${{ secrets.ORACLE_SSH_USER }}
+          RELEASE_ID: ${{ steps.package.outputs.release_id }}
+        run: |
+          set -euo pipefail
+          [[ "$USER" == "rocky" && "$HOST" =~ ^[A-Za-z0-9.-]+$ ]]
+          ssh -i "$HOME/.ssh/oracle_admin_key" -p 22 \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \
+            -o UserKnownHostsFile="$HOME/.ssh/oracle_admin_known_hosts" -o ConnectTimeout=20 \
+            "$USER@$HOST" "sudo -n bash -s -- '$RELEASE_ID'" <<'REMOTE'
+          set -Eeuo pipefail
+          release_id="$1"
+          [[ "$release_id" =~ ^[0-9a-f]{12}$ ]]
+          [[ "$(hostname -s)" == "anerp-linux" ]]
+          root="/opt/anerp"
+          release="$root/releases/$release_id"
+          env_file="$root/.env"
+          [[ -d "$release" && -f "$release/docker-compose.yml" && -f "$release/docker-compose.oracle.yml" ]]
+          [[ -f "$env_file" && ! -L "$env_file" ]]
+          [[ "$(stat -c '%U:%G:%a' "$env_file")" == "root:root:600" ]]
+
+          python3 - "$env_file" <<'PY'
+          import re
+          import sys
+          from pathlib import Path
+
+          expected = {
+              "ANERP_LICENSE_URL": "https://anerp-web-git-feat-sandbox-session-lifecycle-casndrih.vercel.app",
+              "ANERP_LICENSE_KEY_ID": "anerp-license-staging-v1",
+              "ANERP_LICENSE_PUBLIC_KEY": "/var/www/html/config/anerp-license-staging-public-key.pem",
+              "APP_ENV": "production",
+              "APP_DEBUG": "false",
+          }
+          values = {}
+          for line in Path(sys.argv[1]).read_text(encoding="utf-8").splitlines():
+              if line.lstrip().startswith("#") or "=" not in line:
+                  continue
+              key, value = line.split("=", 1)
+              key = key.strip()
+              if key.startswith("export "):
+                  key = key[7:].strip()
+              if key in expected or key == "ANERP_LICENSE_PROTECTION_BYPASS_SECRET":
+                  values.setdefault(key, []).append(value.strip().strip('"').strip("'"))
+
+          for key, value in expected.items():
+              if values.get(key) != [value]:
+                  raise SystemExit("Protected Oracle staging environment mismatch: " + key)
+          for key in expected:
+              if len(values.get(key, [])) != 1:
+                  raise SystemExit("Duplicate or missing protected setting: " + key)
+
+          bypass = values.get("ANERP_LICENSE_PROTECTION_BYPASS_SECRET", [])
+          if len(bypass) > 1:
+              raise SystemExit("Duplicate staging bypass secret settings.")
+          if bypass and bypass[0] and not re.fullmatch(r"[A-Za-z0-9]{32}", bypass[0]):
+              raise SystemExit("Staging bypass secret is malformed.")
+          print("ORACLE_STAGING_ISSUER_PROFILE=VERIFIED")
+          print("ORACLE_ENV_FILE=ROOT_600")
+          print("STAGING_BYPASS_SECRET=" + ("CONFIGURED" if bypass and bypass[0] else "PENDING_SECURE_PROVISIONING"))
+          PY
+
+          COMPOSE=(
+            docker compose
+            --project-name anerp
+            --project-directory "$release"
+            --env-file "$env_file"
+            --file "$release/docker-compose.yml"
+            --file "$release/docker-compose.oracle.yml"
+          )
+          "${COMPOSE[@]}" config --quiet
+          profile="$("${COMPOSE[@]}" config --format json | python3 -c 'import json,sys; e=json.load(sys.stdin).get("services",{}).get("app",{}).get("environment",{}); print("|".join([e.get("ANERP_LICENSE_URL",""),e.get("ANERP_LICENSE_KEY_ID",""),e.get("ANERP_LICENSE_PUBLIC_KEY",""),e.get("APP_ENV",""),str(e.get("APP_DEBUG","")).lower()]))')"
+          expected="https://anerp-web-git-feat-sandbox-session-lifecycle-casndrih.vercel.app|anerp-license-staging-v1|/var/www/html/config/anerp-license-staging-public-key.pem|production|false"
+          [[ "$profile" == "$expected" ]] || {
+            echo "Docker Compose staging issuer/application environment mismatch." >&2
+            exit 1
+          }
+          echo "COMPOSE_STAGING_ISSUER_PROFILE=VERIFIED"
+          echo "NO_APPLICATION_OR_DATABASE_START=CONFIRMED"
+          REMOTE
+
       - name: Prepare persistent directories, PostgreSQL, Redis and images
         shell: bash
         env:
