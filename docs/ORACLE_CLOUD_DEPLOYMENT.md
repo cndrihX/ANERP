@@ -322,3 +322,61 @@ The result is **pre-activation checks passed**, not end-to-end OVA activation.
    reconnect validation only after successful activation.
 4. Keep production credentials and the production issuer entirely separate.
    Do not treat these Preview checks as production readiness or customer UAT.
+
+
+## Signed commercial blueprint central registration — 15 December 2026
+
+The commercial blueprint installation path now shares the central licensing
+authority used by ordinary OVA key activation:
+
+- OVA first boot verifies the matching signed licence artefact and blueprint
+  manifest, stages a retry-safe installation identity, and submits their exact
+  signatures to the Preview/production issuer selected by the installation
+  environment.
+- The issuer accepts a claim only when both artefacts match a paid commercial
+  proposal and the company, subscription, plan, start date and expiry are valid.
+  The issuer binds one installation ID, hardware fingerprint and activation
+  secret; a different installation cannot claim the same licence.
+- The first-boot wizard retrieves the currently published EULA, Service Terms
+  and Privacy Policy, requires the installer to identify the authorised
+  representative and record acceptance of each current document version, and
+  fails closed when the required documents are unavailable.
+- Commercial-artifact installations use the same central validation route as
+  key-activated installations. A central 402/403/404 response locks the OVA;
+  temporary connectivity failures may use only the configured offline grace.
+  The signed artefacts remain immutable proof of the paid setup, not a bypass
+  around subsequent suspension, revocation or expiry.
+- The local encrypted pending registration preserves its installation identity
+  for safe first-boot retries if the issuer response is interrupted or the local
+  company transaction must be retried.
+
+Automated evidence on 15 December 2026:
+
+- OVA CI on commit
+  `9a3b006bfbe9fc739568a5abb332fa229cb7451a`: 363 passed, 2 skipped,
+  2,944 assertions; PostgreSQL RLS integration as NOBYPASSRLS: 20 passed,
+  60 assertions; container build passed.
+- The subsequent OVA workflow commit `d9dbe31bcf103daa2f3fda1f87f5590e49f457b7`
+  also passed CI, container build and security checks.
+- Security checks passed secret scanning, container vulnerability scanning
+  and PHP dependency audit.
+- Rocky Linux Playwright run
+  [49476361313](https://github.com/cndrihX/ANERP/actions/runs/49476361313)
+  passed 13 protected-Preview login-rendering and anonymous-access checks against
+  WEB commit `bd1d2b443581ed008a0b78c124ed8fc58304ab43`.
+
+**Not yet an executed live import:** the Preview database has no paid commercial
+proposal or signed deliverables, the OVA HTTPS API has not been published and
+started, and the first-boot representative acceptance has not occurred. The
+automated tests exercise the registration and revoke-lock logic with synthetic
+fixtures; they do not claim an actual paid receipt, production blueprint import,
+or customer OVA activation. The OVA immutable source release
+`9a3b006bfbe9` was transferred and checksum-verified on Oracle, but it was not
+activated and no application services or migrations were started.
+
+Before the first live commercial import, provision the isolated OVA API behind
+validated HTTPS, configure the Preview `ANERP_API_BASE_URL`, create a paid
+test proposal through an authorised test payment path, accept the current
+documents through the first-boot wizard as the authorised representative, and
+verify the imported company, initial owner and post-import licence checks. Keep
+the production issuer, payment credentials and production database separate.
