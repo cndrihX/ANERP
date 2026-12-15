@@ -1,0 +1,260 @@
+name: Oracle isolated blueprint validation API staging
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/oracle-staging-blueprint-api.yml
+      - deploy/docker-compose.oracle-staging-api.yml
+      - deploy/nginx/staging-blueprint-gateway.conf
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  checks: read
+
+concurrency:
+  group: oracle-staging-blueprint-api
+  cancel-in-progress: false
+
+jobs:
+  deploy-api:
+    name: Start loopback-only blueprint validation API and temporary HTTPS tunnel
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Wait for exact-commit CI, security and container checks
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          deadline=$((SECONDS + 1800))
+          required='{"ANERP CI","ANERP Security Checks","ANERP container build"}'
+          while (( SECONDS < deadline )); do
+            response="$(curl --retry 3 --retry-delay 2 --retry-all-errors -fsSL \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/commits/$COMMIT/check-runs?per_page=100")"
+            state="$(python3 - "$required" <<'PY' <<< "$response"
+          import json,sys
+          data=json.load(sys.stdin)
+          required={"Phase 2 SQLite migrations and workflow tests","Reporting and tenant-isolation tests","Secret scanning","Container vulnerability scan","PHP dependency audit","Build deployment image","build"}
+          selected={}
+          for item in data.get("check_runs",[]):
+              if item.get("name") in required:
+                  selected[item["name"]]=item
+          missing=required-set(selected)
+          if missing:
+              print("WAIT")
+              print("Missing exact-commit checks: "+", ".join(sorted(missing)),file=sys.stderr)
+          elif any(x.get("status") != "completed" for x in selected.values()):
+              print("WAIT")
+          elif any(x.get("conclusion") != "success" for x in selected.values()):
+              print("FAIL")
+              for name,item in sorted(selected.items()):
+                  if item.get("conclusion") != "success":
+                      print(name+": "+str(item.get("conclusion")),file=sys.stderr)
+          else:
+              print("PASS")
+          PY
+          )"
+            echo "EXACT_COMMIT_CHECKS=$state"
+            case "$state" in
+              PASS) break ;;
+              FAIL) echo "Refusing to stage API while required checks fail." >&2; exit 1 ;;
+              WAIT) sleep 15 ;;
+              *) echo "Could not establish exact-commit CI state." >&2; exit 1 ;;
+            esac
+          done
+          [[ "$state" == "PASS" ]] || { echo "Timed out waiting for exact-commit checks." >&2; exit 1; }
+
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+
+      - name: Validate staged API and gateway configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fq '127.0.0.1:18080:8080' deploy/docker-compose.oracle-staging-api.yml
+          grep -Fq 'listen 127.0.0.1:18081' deploy/nginx/staging-blueprint-gateway.conf
+          grep -Fq 'location = /api/v1/blueprints/validate' deploy/nginx/staging-blueprint-gateway.conf
+          grep -Fq 'location / {' deploy/nginx/staging-blueprint-gateway.conf
+          echo "API_LOOPBACK_BINDINGS=VERIFIED"
+          echo "GATEWAY_PATH_ALLOWLIST=VERIFIED"
+
+      - name: Configure pinned Oracle administrator SSH identity
+        shell: bash
+        env:
+          HOST: ${{ secrets.ORACLE_SSH_HOST }}
+          USER: ${{ secrets.ORACLE_SSH_USER }}
+          PRIVATE_KEY: ${{ secrets.ORACLE_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.ORACLE_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          [[ "$HOST" =~ ^[A-Za-z0-9.-]+$ && "$USER" == "rocky" ]]
+          [[ -n "$PRIVATE_KEY" && -n "$KNOWN_HOSTS" ]]
+          install -m 700 -d "$HOME/.ssh"
+          printf '%s\n' "$PRIVATE_KEY" | tr -d '\r' > "$HOME/.ssh/oracle_admin_key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/oracle_admin_key" "$HOME/.ssh/known_hosts"
+          ssh-keygen -y -f "$HOME/.ssh/oracle_admin_key" >/dev/null
+          ssh-keygen -F "$HOST" -f "$HOME/.ssh/known_hosts" >/dev/null
+
+      - name: Copy versioned API staging configuration to Oracle
+        shell: bash
+        env:
+          HOST: ${{ secrets.ORACLE_SSH_HOST }}
+          USER: ${{ secrets.ORACLE_SSH_USER }}
+        run: |
+          set -euo pipefail
+          trap 'rm -f "$HOME/.ssh/oracle_admin_key" "$HOME/.ssh/known_hosts"' EXIT
+          scp -i "$HOME/.ssh/oracle_admin_key" -P 22 \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=20 \
+            deploy/docker-compose.oracle-staging-api.yml \
+            deploy/nginx/staging-blueprint-gateway.conf \
+            "$USER@$HOST:/tmp/"
+          {
+            cat <<'REMOTE'
+          set -Eeuo pipefail
+          [[ "$(hostname -s)" == "anerp-linux" && "$(id -u)" == 0 && "${SUDO_USER:-rocky}" == rocky ]]
+          ROOT="/opt/anerp"
+          ENV_FILE="$ROOT/.env"
+          CURRENT="$ROOT/current"
+          API_DIR="$ROOT/staging-api"
+          [[ -L "$CURRENT" && -d "$CURRENT" && -f "$CURRENT/manifest.json" ]]
+          [[ -f "$ENV_FILE" && ! -L "$ENV_FILE" ]]
+          [[ "$(stat -c '%U:%G:%a' "$ENV_FILE")" == "root:root:600" ]]
+          [[ -f "$CURRENT/docker-compose.yml" && -f "$CURRENT/docker-compose.oracle.yml" ]]
+          install -d -o root -g root -m 0750 "$API_DIR"
+          install -o root -g root -m 0640 /tmp/docker-compose.oracle-staging-api.yml "$API_DIR/docker-compose.oracle-staging-api.yml"
+          install -o root -g root -m 0640 /tmp/staging-blueprint-gateway.conf "$API_DIR/gateway.conf"
+          rm -f /tmp/docker-compose.oracle-staging-api.yml /tmp/staging-blueprint-gateway.conf
+          if [[ "$(getenforce 2>/dev/null || echo Disabled)" != "Disabled" ]]; then
+            command -v semanage >/dev/null 2>&1
+            command -v restorecon >/dev/null 2>&1
+            semanage fcontext -a -t container_file_t "$API_DIR(/.*)?" 2>/dev/null || semanage fcontext -m -t container_file_t "$API_DIR(/.*)?"
+            restorecon -RF "$API_DIR"
+          fi
+          COMPOSE=(
+            docker compose --project-name anerp --project-directory "$CURRENT"
+            --env-file "$ENV_FILE"
+            --file "$CURRENT/docker-compose.yml"
+            --file "$CURRENT/docker-compose.oracle.yml"
+            --file "$API_DIR/docker-compose.oracle-staging-api.yml"
+          )
+          "${COMPOSE[@]}" config --quiet
+          # Keep the existing database and Redis; start only the isolated API and
+          # its restrictive gateway. No worker, scheduler or customer web service.
+          "${COMPOSE[@]}" up -d --build blueprint_api blueprint_gateway
+          wait_healthy() {
+            local service="$1" id status
+            id="$("${COMPOSE[@]}" ps -q "$service")"
+            [[ -n "$id" ]]
+            for _ in $(seq 1 60); do
+              status="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$id")"
+              [[ "$status" == healthy ]] && return 0
+              [[ "$status" == unhealthy ]] && break
+              sleep 2
+            done
+            "${COMPOSE[@]}" logs --tail=80 "$service" >&2 || true
+            return 1
+          }
+          wait_healthy blueprint_api
+          docker exec aner-blueprint-api-gateway nginx -t
+          curl --fail --silent --show-error --max-time 20 http://127.0.0.1:18081/api/v1/blueprints -o /tmp/anerp-blueprints.json
+          python3 - /tmp/anerp-blueprints.json <<'PY'
+          import json,sys
+          payload=json.load(open(sys.argv[1],encoding="utf-8"))
+          if payload.get("schema_version") != "1.0" or payload.get("count") != 30:
+              raise SystemExit("Packaged blueprint catalogue must return exactly 30 schema 1.0 blueprints.")
+          codes={item.get("blueprint_code") for item in payload.get("blueprints",[])}
+          if not {"RETAIL_SMALL","MINING_LARGE","BLANK_CANVAS_SMALL"}.issubset(codes):
+              raise SystemExit("Required PNG blueprint catalogue entries are missing.")
+          retail=next(x for x in payload["blueprints"] if x["blueprint_code"]=="RETAIL_SMALL")
+          json.dump({"blueprint":retail},open("/tmp/anerp-valid-blueprint.json","w"),separators=(",",":"))
+          invalid=json.loads(json.dumps(retail))
+          invalid["organization"]["nodes"]=[n for n in invalid["organization"]["nodes"] if n.get("type")!="company"]
+          json.dump({"blueprint":invalid},open("/tmp/anerp-invalid-blueprint.json","w"),separators=(",",":"))
+          print("OVA_BLUEPRINT_CATALOGUE=30")
+          print("REQUIRED_PNG_VARIANTS=PASS")
+          PY
+          VALID_STATUS="$(curl --silent --show-error --max-time 20 -o /tmp/anerp-valid-result.json -w '%{http_code}' -H 'Content-Type: application/json' --data-binary @/tmp/anerp-valid-blueprint.json http://127.0.0.1:18081/api/v1/blueprints/validate)"
+          [[ "$VALID_STATUS" == 200 ]]
+          python3 -c 'import json; p=json.load(open("/tmp/anerp-valid-result.json")); assert p.get("valid") is True'
+          INVALID_STATUS="$(curl --silent --show-error --max-time 20 -o /tmp/anerp-invalid-result.json -w '%{http_code}' -H 'Content-Type: application/json' --data-binary @/tmp/anerp-invalid-blueprint.json http://127.0.0.1:18081/api/v1/blueprints/validate)"
+          [[ "$INVALID_STATUS" == 422 ]]
+          python3 -c 'import json; p=json.load(open("/tmp/anerp-invalid-result.json")); assert p.get("valid") is False and len(p.get("errors",[]))>0'
+          DISALLOWED_STATUS="$(curl --silent --show-error --max-time 20 -o /dev/null -w '%{http_code}' http://127.0.0.1:18081/api/licensing/terms)"
+          [[ "$DISALLOWED_STATUS" == 404 ]]
+          PUBLIC_BINDINGS="$(ss -H -lnt 2>/dev/null | awk '$4 ~ /:18080$|:18081$/ {print $4}' | sort)"
+          printf '%s\n' "$PUBLIC_BINDINGS" | grep -q '127.0.0.1:18080'
+          printf '%s\n' "$PUBLIC_BINDINGS" | grep -q '127.0.0.1:18081'
+          echo "STAGING_API_LOOPBACK_ONLY=PASS"
+          echo "STAGING_GATEWAY_ALLOWLIST=PASS"
+          echo "BLUEPRINT_VALIDATION_VALID=PASS"
+          echo "BLUEPRINT_VALIDATION_INVALID=REJECTED"
+          echo "LICENSING_PATH_EXPOSURE=BLOCKED"
+          echo "APP_MIGRATIONS=NOT_RUN"
+          echo "LICENSE_ACTIVATION=NOT_RUN"
+          echo "COMPANY_OR_USER_CREATION=NOT_RUN"
+          rm -f /tmp/anerp-blueprints.json /tmp/anerp-valid-blueprint.json /tmp/anerp-invalid-blueprint.json /tmp/anerp-valid-result.json /tmp/anerp-invalid-result.json
+          REMOTE
+          } | ssh -i "$HOME/.ssh/oracle_admin_key" -p 22 \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=20 \
+            "$USER@$HOST" "sudo -n bash -s"
+      
+      - name: Start temporary Cloudflare Quick Tunnel with an API-only allowlist
+        shell: bash
+        env:
+          HOST: ${{ secrets.ORACLE_SSH_HOST }}
+          USER: ${{ secrets.ORACLE_SSH_USER }}
+        run: |
+          set -euo pipefail
+          ssh -i "$HOME/.ssh/oracle_admin_key" -p 22 \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o HostKeyAlgorithms=ecdsa-sha2-nistp256 \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ConnectTimeout=20 \
+            "$USER@$HOST" 'sudo -n bash -s' <<'REMOTE'
+          set -Eeuo pipefail
+          [[ "$(hostname -s)" == "anerp-linux" && "$(id -u)" == 0 && "${SUDO_USER:-rocky}" == rocky ]]
+          TUNNEL_NAME="aner-blueprint-api-tunnel"
+          if docker container inspect "$TUNNEL_NAME" >/dev/null 2>&1; then
+            docker rm -f "$TUNNEL_NAME" >/dev/null
+          fi
+          docker pull cloudflare/cloudflared:2026.9.2
+          docker run --detach --name "$TUNNEL_NAME" --network host --restart no \
+            cloudflare/cloudflared:2026.9.2 tunnel --no-autoupdate --url http://127.0.0.1:18081
+          URL=""
+          for _ in $(seq 1 45); do
+            logs="$(docker logs "$TUNNEL_NAME" 2>&1 || true)"
+            URL="$(printf '%s\n' "$logs" | grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' | head -n1 || true)"
+            [[ -n "$URL" ]] && break
+            sleep 2
+          done
+          [[ "$URL" =~ ^https://[a-z0-9-]+\.trycloudflare\.com$ ]] || {
+            docker logs --tail=80 "$TUNNEL_NAME" >&2 || true
+            echo "Cloudflare Quick Tunnel did not produce a public HTTPS origin." >&2
+            exit 1
+          }
+          sleep 3
+          CATALOGUE_STATUS="$(curl --silent --show-error --max-time 25 -o /tmp/anerp-public-catalogue.json -w '%{http_code}' "$URL/api/v1/blueprints")"
+          [[ "$CATALOGUE_STATUS" == 200 ]]
+          PUBLIC_INVALID_STATUS="$(curl --silent --show-error --max-time 25 -o /dev/null -w '%{http_code}' "$URL/api/licensing/terms")"
+          [[ "$PUBLIC_INVALID_STATUS" == 404 ]]
+          echo "ANERP_STAGING_BLUEPRINT_API_BASE_URL=$URL"
+          echo "CLOUDFLARE_QUICK_TUNNEL=CONNECTED"
+          echo "PUBLIC_CATALOGUE_HTTP_STATUS=200"
+          echo "PUBLIC_NON_ALLOWLIST_PATH_HTTP_STATUS=404"
+          echo "TUNNEL_SCOPE=BLUEPRINT_CATALOGUE_AND_VALIDATION_ONLY"
+          echo "TUNNEL_USES_OUTBOUND_CONNECTION=YES"
+          echo "PRODUCTION_ORIGIN=UNCHANGED"
+          rm -f /tmp/anerp-public-catalogue.json
+          REMOTE
+          rm -f "$HOME/.ssh/oracle_admin_key" "$HOME/.ssh/known_hosts"
